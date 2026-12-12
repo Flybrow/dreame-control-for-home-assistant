@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.1 — 2026-12-12
 
 - **Full cleaning in several passes** (Control tab): the number of passes is now offered for a full cleaning too. With 2 or 3 passes, all the rooms of the floor shown are cleaned, in their order (the robot does not repeat its own full cleaning; areas outside rooms are not cleaned).
 

@@ -1,6 +1,6 @@
 # Journal des modifications
 
-## Non publié
+## 1.6.1 — 2026-12-12
 
 - **Nettoyage complet en plusieurs passages** (onglet Contrôle) : le nombre de passages est aussi proposé pour un nettoyage complet. Avec 2 ou 3 passages, toutes les pièces de l'étage affiché sont nettoyées, dans leur ordre (le robot ne répète pas son propre nettoyage complet ; les endroits hors des pièces ne sont pas nettoyés).
 

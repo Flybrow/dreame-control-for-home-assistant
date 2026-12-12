@@ -102,7 +102,7 @@ export const renderScheduleSettings = (ctx: ScheduleEditorCtx, d: SimpleSchedule
       if ((!sel && saved === undefined) || (choices.length < 2 && saved === undefined)) return nothing;
       return renderChoice(
         nothing,
-        sel ? entityLabel(sel, ctx.device?.name) : key,
+        sel ? entityLabel(sel, ctx.device) : key,
         [{ value: null as string | null, label: keep }, ...choices.map((o) => ({ value: o as string | null, label: sel ? ctx.format(sel, o) : o }))],
         typeof saved === "string" ? saved : null,
         (value) => set(key, value),
@@ -114,7 +114,7 @@ export const renderScheduleSettings = (ctx: ScheduleEditorCtx, d: SimpleSchedule
       if (!sw && saved === undefined) return nothing;
       return renderChoice(
         nothing,
-        sw ? entityLabel(sw, ctx.device?.name) : key,
+        sw ? entityLabel(sw, ctx.device) : key,
         [
           { value: null as boolean | null, label: keep },
           { value: true as boolean | null, label: sw ? ctx.format(sw, "on") : "on" },

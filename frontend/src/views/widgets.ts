@@ -65,13 +65,22 @@ export const renderRepeats = (iconTpl: unknown, label: string, current: number, 
   );
 
 /**
- * Titre d'une section repliable : « Titre (nombre) » et un chevron, puis sa description, toujours
- * visible. Le contenu (affiché par l'appelant quand `open`) est désigné par `contentId`.
+ * Titre d'une section repliable : « Titre (nombre) » et un chevron (précédés d'une icône
+ * facultative), puis sa description. Le contenu (affiché par l'appelant quand `open`) est désigné
+ * par `contentId`.
  */
-export const renderFoldHeader = (title: string, count: number | undefined, description: string, open: boolean, contentId: string, onToggle: () => unknown) =>
+export const renderFoldHeader = (
+  title: string,
+  count: number | undefined,
+  description: string,
+  open: boolean,
+  contentId: string,
+  onToggle: () => unknown,
+  iconTpl: unknown = nothing,
+) =>
   html`<h3 class="block-title fold-title">
       <button class="fold" aria-expanded=${open ? "true" : "false"} aria-controls=${contentId} @click=${onToggle}>
-        <span class="grow">${count === undefined ? title : `${title} (${count})`}</span>
+        ${iconTpl}<span class="grow">${count === undefined ? title : `${title} (${count})`}</span>
         <span class="chevron ${open ? "open" : ""}">${icon(mdiChevronDown, 20)}</span>
       </button>
     </h3>

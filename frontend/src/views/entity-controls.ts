@@ -2,10 +2,10 @@
 // Les libellés et valeurs viennent des traductions de l'intégration (HA).
 
 import { html, nothing } from "lit";
+import type { DeviceInfo } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { renderSegmented, renderSwitch } from "./widgets";
 
-/** Libellé d'une entité sans le nom de l'appareil en préfixe. */
 /**
  * Refus de HA : le champ reprend la valeur réelle (Lit ne réécrit pas une valeur
  * inchangée, le select ou le curseur garderait sinon la valeur refusée).
@@ -22,10 +22,18 @@ const quiet = (call: Promise<unknown>): void => {
   call.catch(() => undefined);
 };
 
-export const entityLabel = (obj: HassEntity, deviceName?: string): string => {
+/** Noms de l'appareil qui peuvent préfixer ceux de ses entités. */
+export type DeviceNames = Pick<DeviceInfo, "name" | "device_name">;
+
+/**
+ * Libellé d'une entité sans le nom de l'appareil en préfixe : celui de l'appareil dans HA (renommé
+ * par l'utilisateur, il préfixe les noms des entités) ou le titre de l'intégration.
+ */
+export const entityLabel = (obj: HassEntity, device?: DeviceNames): string => {
   const name: string = obj.attributes.friendly_name ?? obj.entity_id;
-  if (deviceName && name.startsWith(`${deviceName} `)) {
-    const rest = name.slice(deviceName.length + 1);
+  for (const prefix of [device?.device_name, device?.name]) {
+    if (!prefix || !name.startsWith(`${prefix} `)) continue;
+    const rest = name.slice(prefix.length + 1);
     return rest.charAt(0).toUpperCase() + rest.slice(1);
   }
   return name;

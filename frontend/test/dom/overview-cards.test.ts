@@ -68,7 +68,7 @@ describe("carte Entretien", () => {
       sensors: { dust_bag_status: "sensor.robot_dust_bag_status" },
     });
     const sections = opened(el);
-    expect(rows(el)[0].textContent).toContain("sac à poussière · «check»");
+    expect(rows(el)[0].textContent).toContain("Sac à poussière · «check»");
     expect(rows(el)[0].querySelector(".warn")).not.toBeNull();
     rows(el)[0].click();
     expect(sections).toEqual(["settings"]);
@@ -78,7 +78,7 @@ describe("carte Entretien", () => {
     const states = [entity("sensor.robot_low_water_warning", "no_water_left", { friendly_name: "Robot eau" }), entity("switch.robot_auto_water_refilling", "on")];
     const sensors = { low_water_warning: "sensor.robot_low_water_warning" };
     const { el: off } = await mount("dc-care-card", [states[0]], { sensors });
-    expect(rows(off)[0].textContent).toContain("eau · «no_water_left»");
+    expect(rows(off)[0].textContent).toContain("Eau · «no_water_left»");
     const { el: on } = await mount("dc-care-card", states, { sensors, switches: { auto_water_refilling: "switch.robot_auto_water_refilling" } });
     expect(rows(on).map((r) => r.textContent!.trim())).toEqual([fr("all_good")]);
   });
@@ -107,7 +107,7 @@ describe("carte Entretien", () => {
         },
       },
     );
-    expect(rows(el).map((r) => r.textContent!.trim())).toEqual(["brosse principale · 8 %", "filtre · 10 %"]);
+    expect(rows(el).map((r) => r.textContent!.trim())).toEqual(["Brosse principale · 8 %", "Filtre · 10 %"]);
   });
 
   it("seuil réglé dans les notifications (30 %) : appliqué ; changé ensuite : relu sans recharger la page", async () => {
@@ -118,12 +118,12 @@ describe("carte Entretien", () => {
       threshold: () => ({ settings: { consumable_threshold: threshold } }),
     });
     expect(callWS).toHaveBeenCalledWith({ type: "dreame_control/settings/get", entry_id });
-    expect(rows(el).map((r) => r.textContent!.trim())).toEqual(["brosse · 25 %"]);
+    expect(rows(el).map((r) => r.textContent!.trim())).toEqual(["Brosse · 25 %"]);
     threshold = 20;
     // Changement pour un autre appareil : ignoré.
     forgetWearThreshold("autre");
     await settle(el);
-    expect(rows(el).map((r) => r.textContent!.trim())).toEqual(["brosse · 25 %"]);
+    expect(rows(el).map((r) => r.textContent!.trim())).toEqual(["Brosse · 25 %"]);
     forgetWearThreshold(entry_id);
     await settle(el);
     expect(rows(el).map((r) => r.textContent!.trim())).toEqual([fr("all_good")]);

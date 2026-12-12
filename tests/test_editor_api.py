@@ -775,6 +775,42 @@ async def test_describe_devices_exposes_robot_id(hass):
     assert described[0]["robot_id"] == devices.robot_id("aa:bb:cc:dd:ee:01", "instance-1")
 
 
+async def test_describe_devices_gives_the_device_display_name(hass):
+    # Appareil renommé dans HA : les noms des entités commencent par ce nom-là (« Dreame D10 Plus
+    # Mode de nettoyage »), pas par le titre de l'intégration : l'interface doit pouvoir le retirer.
+    from homeassistant.helpers import device_registry as dr
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.dreame_control.const import DOMAIN
+    from custom_components.dreame_control.control import devices
+
+    entry = MockConfigEntry(domain=DOMAIN, title="DreameBot D10 Plus")
+    entry.add_to_hass(hass)
+    registry = dr.async_get(hass)
+    # Un autre appareil de la même entrée (zones nommées, par exemple) ne compte pas.
+    registry.async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, "AA_zones")}, name="Zones")
+    item = registry.async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, "AA")}, name="DreameBot D10 Plus")
+    device = SimpleNamespace(mac="AA", name="Robot", info=None, capability=SimpleNamespace())
+    with patch.object(devices, "loaded_coordinators", return_value={entry.entry_id: SimpleNamespace(device=device)}), patch.object(
+        devices, "entities_of", return_value={}
+    ):
+        assert devices.describe_devices(hass)[0]["device_name"] == "DreameBot D10 Plus"
+        registry.async_update_device(item.id, name_by_user="Dreame D10 Plus")
+        described = devices.describe_devices(hass)[0]
+    assert described["device_name"] == "Dreame D10 Plus"
+    assert described["name"] == "DreameBot D10 Plus"
+
+
+async def test_describe_devices_without_registry_device(hass):
+    from custom_components.dreame_control.control import devices
+
+    device = SimpleNamespace(mac="AA", name="Robot", info=None, capability=SimpleNamespace())
+    with patch.object(devices, "loaded_coordinators", return_value={"e1": SimpleNamespace(device=device)}), patch.object(
+        devices, "entities_of", return_value={}
+    ):
+        assert devices.describe_devices(hass)[0]["device_name"] is None
+
+
 async def test_setup_control_reads_the_instance_salt(hass):
     # Le sel est l'identifiant de l'instance de HA (stable tant que HA n'est pas réinstallé).
     from homeassistant.helpers import instance_id

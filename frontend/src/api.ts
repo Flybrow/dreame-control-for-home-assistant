@@ -10,6 +10,8 @@ export const DOMAIN = "dreame_control";
 export interface DeviceInfo {
   entry_id: string;
   name: string;
+  /** Nom de l'appareil dans HA (renommé par l'utilisateur, sinon d'origine) : préfixe des noms des entités. */
+  device_name?: string | null;
   model: string | null;
   firmware: string | null;
   /** Entités par plateforme puis par clé (suffixe du unique_id). */

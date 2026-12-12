@@ -82,7 +82,7 @@ export class DcMaintenanceSection extends SectionBase {
       <div class="list">
         ${items.map(({ prefix, pct, time }) => {
           const value = Number(pct!.state);
-          const label = entityLabel(pct!, this.device?.name);
+          const label = entityLabel(pct!, this.device);
           const canReset = !!this._resetButton(prefix);
           return html`<div class="item">
             <div class="grow">

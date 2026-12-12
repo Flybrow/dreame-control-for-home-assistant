@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Lovelace card: cleaning settings collapsed** (Control tab): the "Cleaning settings" section (suction, cleaning mode, water…) is collapsed by default, with a summary of the current values below its title; tap it to show the settings. The Dreame Control page is unchanged.
+- **Fix — setting names**: after renaming the robot's device in Home Assistant, the settings showed its name in front of theirs ("Dreame D10 Plus Cleaning mode" instead of "Cleaning mode").
+
 ## 1.6.1 — 2026-12-12
 
 - **Full cleaning in several passes** (Control tab): the number of passes is now offered for a full cleaning too. With 2 or 3 passes, all the rooms of the floor shown are cleaned, in their order (the robot does not repeat its own full cleaning; areas outside rooms are not cleaned).

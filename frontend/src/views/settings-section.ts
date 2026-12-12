@@ -61,7 +61,7 @@ export class DcSettingsSection extends SectionBase {
       for (const [key, id] of Object.entries(device.entities[platform] ?? {})) {
         if (EXCLUDED.test(key) || !isUsable(hass.states[id])) continue;
         const group = GROUPS.find((g) => g.match.test(key))!.title;
-        if (query && !fold(`${entityLabel(hass.states[id], device.name)} ${this.t(group)}`).includes(query)) continue;
+        if (query && !fold(`${entityLabel(hass.states[id], device)} ${this.t(group)}`).includes(query)) continue;
         if (!grouped.has(group)) grouped.set(group, []);
         grouped.get(group)!.push({ key, id });
       }
@@ -90,7 +90,7 @@ export class DcSettingsSection extends SectionBase {
               return renderEntityControl(
                 hass,
                 obj,
-                entityLabel(obj, device.name),
+                entityLabel(obj, device),
                 DANGEROUS.test(key) ? (label) => this.t("confirm_action", { action: label }) : undefined,
               );
             })}

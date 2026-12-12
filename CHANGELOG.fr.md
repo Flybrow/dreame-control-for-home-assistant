@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## Non publié
+
+- **Carte Lovelace : réglages du nettoyage repliés** (onglet Contrôle) : la section « Réglages du nettoyage » (aspiration, mode de nettoyage, eau…) est repliée par défaut, avec le résumé des valeurs actuelles sous son titre ; la toucher affiche les réglages. La page Dreame Control ne change pas.
+- **Correction — noms des réglages** : après avoir renommé l'appareil du robot dans Home Assistant, les réglages affichaient son nom devant le leur (« Dreame D10 Plus Mode de nettoyage » au lieu de « Mode de nettoyage »).
+
 ## 1.6.1 — 2026-12-12
 
 - **Nettoyage complet en plusieurs passages** (onglet Contrôle) : le nombre de passages est aussi proposé pour un nettoyage complet. Avec 2 ou 3 passages, toutes les pièces de l'étage affiché sont nettoyées, dans leur ordre (le robot ne répète pas son propre nettoyage complet ; les endroits hors des pièces ne sont pas nettoyés).

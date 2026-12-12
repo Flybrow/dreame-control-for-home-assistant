@@ -329,7 +329,7 @@ export class DcEditorSection extends SectionBase {
     const id = this.device?.entities[platform]?.[key];
     const obj = id ? this.hass?.states[id] : undefined;
     if (!this.hass || !isUsable(obj)) return nothing;
-    return renderEntityControl(this.hass, obj, label ?? entityLabel(obj, this.device?.name));
+    return renderEntityControl(this.hass, obj, label ?? entityLabel(obj, this.device));
   }
 
   private _cap(name: string): boolean {

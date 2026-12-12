@@ -7,6 +7,7 @@ import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { icon, mdiAlertCircle, mdiCheckCircle, mdiChevronRight, mdiWrench } from "../icons";
 import { WEAR_THRESHOLD } from "./format";
+import { entityLabel } from "./entity-controls";
 import { stationAlerts } from "./station-rules";
 import type { Section } from "./sections";
 import { cardStyles, openSection } from "./overview-shared";
@@ -60,7 +61,7 @@ export class DcCareCard extends LitElement {
     const autoRefill = !!refill && this.hass?.states[refill]?.state === "on";
     for (const id of stationAlerts(sensors, (entityId) => this.hass?.states[entityId]?.state, autoRefill)) {
       const s = this.hass!.states[id];
-      const name = String(s.attributes.friendly_name ?? id).replace(`${this.device?.name} `, "");
+      const name = entityLabel(s, this.device);
       alerts.push({ text: `${name} · ${this.hass?.formatEntityState?.(s) ?? s.state}`, error: false, section: "settings" });
     }
     for (const [key, id] of Object.entries(sensors)) {
@@ -68,7 +69,7 @@ export class DcCareCard extends LitElement {
       const s = this.hass?.states[id];
       const value = Number(s?.state);
       if (s?.attributes.unit_of_measurement === "%" && !Number.isNaN(value) && value <= this._threshold) {
-        alerts.push({ text: `${String(s.attributes.friendly_name ?? key).replace(`${this.device?.name} `, "")} · ${value} %`, error: false });
+        alerts.push({ text: `${entityLabel(s, this.device)} · ${value} %`, error: false });
       }
     }
     return alerts;

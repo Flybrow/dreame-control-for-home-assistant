@@ -4,6 +4,7 @@ import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { callDreame, callVacuum, errorText, isAdmin, selectOption } from "../api";
 import { icon, mdiDelete, mdiPencil, mdiBroom, mdiBullseye, mdiFan, mdiGamepad, mdiMapMarker, mdiHomeImportOutline, mdiPause, mdiPlay, mdiPlus, mdiRepeat, mdiStop } from "../icons";
+import type { HassEntity } from "../ha-types";
 import type { MapTapDetail } from "../map/map-view";
 import { normalized, pointAt, rectAround, type Shape } from "../map/shapes";
 import { hasZone, mapObjects, objectZoneAt, type MapObject, type Rect } from "../map/object-zone";
@@ -14,7 +15,7 @@ import { zonesAfterObjectTap } from "./zone-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { canResume, isAvailable, replacesTask, vacuumActions } from "./vacuum-actions";
 import { sectionStyles } from "./styles";
-import { renderChoice, renderError, renderRepeats, renderRoomButtons, renderSegmented } from "./widgets";
+import { renderChoice, renderError, renderFoldBody, renderFoldHeader, renderRepeats, renderRoomButtons, renderSegmented } from "./widgets";
 import { entityLabel, isUsable } from "./entity-controls";
 import { QUICK_SELECTS } from "./clean-settings";
 import "./remote-control";
@@ -33,6 +34,8 @@ export class DcCleanSection extends SectionBase {
   @state() private _zones: Shape[] = [];
   @state() private _repeats = 1;
   @state() private _remote = false;
+  /** Carte Lovelace : « Réglages du nettoyage » repliés à chaque affichage, dépliés au toucher. */
+  @state() private _settingsOpen = false;
 
   @state() private _target?: Shape;
   /** Zone posée d'office en passant en mode Zone, pas encore touchée : un meuble touché la remplace. */
@@ -259,7 +262,7 @@ export class DcCleanSection extends SectionBase {
       const options: string[] = sel.attributes.options;
       return renderChoice(
         nothing,
-        entityLabel(sel, this.device?.name),
+        entityLabel(sel, this.device),
         options.map((o) => ({ value: o, label: this.format(sel, o) })),
         sel.state,
         (option) => this.hass && selectOption(this.hass, sel.entity_id, option),
@@ -280,6 +283,29 @@ export class DcCleanSection extends SectionBase {
     );
   }
 
+  /** Valeurs actuelles des réglages (aspiration, modes), résumé de la section repliée. */
+  private _settingsSummary(): string {
+    return [this.entity("select", "suction_level"), ...QUICK_SELECTS.map((key) => this.entity("select", key))]
+      .filter((sel): sel is HassEntity => isUsable(sel) && sel.state !== "unknown" && Array.isArray(sel.attributes.options))
+      .map((sel) => this.format(sel, sel.state))
+      .join(" · ");
+  }
+
+  /**
+   * « Réglages du nettoyage » : toujours affichés sur la page Dreame Control (console) ; repliables
+   * sur la carte Lovelace, repliés par défaut avec le résumé des valeurs actuelles.
+   */
+  private _renderSettings(settings: unknown[]) {
+    if (!settings.length) return nothing;
+    const title = this.t("block_clean_settings");
+    if (this.hasAttribute("console")) return html`<div class="block"><h3 class="block-title">${icon(mdiFan, 18)} ${title}</h3>${settings}</div>`;
+    const open = this._settingsOpen;
+    return html`<div class="block">
+      ${renderFoldHeader(title, undefined, open ? "" : this._settingsSummary(), open, "dc-clean-settings", () => (this._settingsOpen = !open), icon(mdiFan, 18))}
+      ${renderFoldBody(open, "dc-clean-settings", settings)}
+    </div>`;
+  }
+
   /** Pièces en boutons : sélection possible au clavier et aux lecteurs d'écran, pas seulement sur la carte. */
   private _renderRoomList() {
     return renderRoomButtons(this.model?.rooms ?? [], this._selected, this.t("mode_rooms"), (detail) => this.onMapTap(detail));
@@ -297,7 +323,7 @@ export class DcCleanSection extends SectionBase {
       <div class="row-label">${this.t("shortcuts")}</div>
       <div class="actions">
         ${shortcuts.map(({ id, state }) => {
-          const name = entityLabel(state, this.device?.name);
+          const name = entityLabel(state, this.device);
           return html`<span class="shortcut">
             <button class="btn outline" @click=${() => this.hass?.callService("button", "press", { entity_id: state.entity_id }).catch(() => undefined)}>${name}</button>
             ${admin
@@ -414,9 +440,7 @@ export class DcCleanSection extends SectionBase {
           : nothing}
       </div>
       </div>
-      ${settings.length
-        ? html`<div class="block"><h3 class="block-title">${icon(mdiFan, 18)} ${this.t("block_clean_settings")}</h3>${settings}</div>`
-        : nothing}
+      ${this._renderSettings(settings)}
       ${this._renderShortcuts() !== nothing ? html`<div class="block">${this._renderShortcuts()}</div>` : nothing}
       <div class="block">${this._renderRemote()}</div>
     `;

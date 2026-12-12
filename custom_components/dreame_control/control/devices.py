@@ -119,6 +119,9 @@ def describe_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
                 "name": entry.title if entry else device.name,
                 "model": getattr(device.info, "model", None) if device.info else None,
                 "firmware": getattr(device.info, "firmware_version", None) if device.info else None,
+                # Nom de l'appareil dans HA (celui choisi par l'utilisateur s'il l'a renommé) : les
+                # noms des entités commencent par lui, l'interface le retire de leurs libellés.
+                "device_name": device_display_name(hass, entry_id, device.mac),
                 "entities": entities,
                 # Appareils du même robot (Dreame Control et, le cas échéant, Dreame Vacuum) :
                 # sert à retrouver toutes les automatisations qui le concernent.
@@ -148,6 +151,13 @@ def robot_id(mac: str | None, salt: str = "") -> str | None:
     if not mac:
         return None
     return hashlib.sha256(f"{salt}:{mac.lower()}".encode()).hexdigest()[:16]
+
+
+def device_display_name(hass: HomeAssistant, entry_id: str, mac: str) -> str | None:
+    """Nom affiché de l'appareil du robot dans HA (renommé par l'utilisateur, sinon d'origine)."""
+    items = dr.async_entries_for_config_entry(dr.async_get(hass), entry_id)
+    item = next((d for d in items if (DOMAIN, mac) in d.identifiers), None)
+    return (item.name_by_user or item.name) if item else None
 
 
 def robot_device_ids(hass: HomeAssistant, entry_id: str, mac: str) -> list[str]:

@@ -26,7 +26,7 @@ import{s as t,i as e,_ as s,r as i,t as a,a7 as n,W as o,ao as r,T as l,ap as d,
           ${"rooms"===this._mode?x`<div class="hint">${this._selection().size?this.t("rooms_selected",{count:this._selection().size}):this.t("select_rooms")}</div>
                 ${C(this.model?.rooms??[],this._selection(),this.t("mode_rooms"),t=>this.onMapTap(t))}`:z}`}
       ${T(I(N,18),this.t("suction"),b.map((t,e)=>({value:e,label:i?this.format(i,t):t})),t.suction,t=>this._patch({suction:t}))}
-      ${a?T(I(M,18),O(a,this.device?.name),g.map((t,e)=>({value:e+1,label:this.format(a,t)})),t.water,t=>this._patch({water:t})):z}
+      ${a?T(I(M,18),O(a,this.device),g.map((t,e)=>({value:e+1,label:this.format(a,t)})),t.water,t=>this._patch({water:t})):z}
       <div class="actions">
         <button
           class="btn primary big"
@@ -296,7 +296,7 @@ import{s as t,i as e,_ as s,r as i,t as a,a7 as n,W as o,ao as r,T as l,ap as d,
       ${zt(I(St,18),this.t("passes"),e.repeats,t=>this._patch({repeats:t}))}
       ${P(e)&&!a?x`<div class="hint">${this.t("passes_all_rooms")}</div>`:z}
       ${s&&i.length?T(I(N,18),this.t("suction"),[{value:null,label:this.t("unchanged")},...i.map(t=>({value:t,label:this.format(s,t)}))],e.suction,t=>this._patch({suction:t})):z}
-      ${((t,e,s)=>{const i=t.t("keep_setting"),a=(s,i)=>{const a={...e.settings};null===i?delete a[s]:a[s]=i,t.patch({settings:a})},n=[...W.map(s=>{const n=t.entity("select",s),o=e.settings[s],r=(Array.isArray(n?.attributes.options)?n.attributes.options:[]).filter(t=>"string"==typeof t&&"unavailable"!==t),l="string"!=typeof o||r.includes(o)?r:[...r,o];return!n&&void 0===o||l.length<2&&void 0===o?z:T(z,n?O(n,t.device?.name):s,[{value:null,label:i},...l.map(e=>({value:e,label:n?t.format(n,e):e}))],"string"==typeof o?o:null,t=>a(s,t))}),...B.map(s=>{const n=t.entity("switch",s),o=e.settings[s];return n||void 0!==o?T(z,n?O(n,t.device?.name):s,[{value:null,label:i},{value:!0,label:n?t.format(n,"on"):"on"},{value:!1,label:n?t.format(n,"off"):"off"}],"boolean"==typeof o?o:null,t=>a(s,t)):z})].filter(t=>t!==z);return n.length?x`<details class="settings" ?open=${s}>
+      ${((t,e,s)=>{const i=t.t("keep_setting"),a=(s,i)=>{const a={...e.settings};null===i?delete a[s]:a[s]=i,t.patch({settings:a})},n=[...W.map(s=>{const n=t.entity("select",s),o=e.settings[s],r=(Array.isArray(n?.attributes.options)?n.attributes.options:[]).filter(t=>"string"==typeof t&&"unavailable"!==t),l="string"!=typeof o||r.includes(o)?r:[...r,o];return!n&&void 0===o||l.length<2&&void 0===o?z:T(z,n?O(n,t.device):s,[{value:null,label:i},...l.map(e=>({value:e,label:n?t.format(n,e):e}))],"string"==typeof o?o:null,t=>a(s,t))}),...B.map(s=>{const n=t.entity("switch",s),o=e.settings[s];return n||void 0!==o?T(z,n?O(n,t.device):s,[{value:null,label:i},{value:!0,label:n?t.format(n,"on"):"on"},{value:!1,label:n?t.format(n,"off"):"off"}],"boolean"==typeof o?o:null,t=>a(s,t)):z})].filter(t=>t!==z);return n.length?x`<details class="settings" ?open=${s}>
     <summary>${t.t("schedule_settings")}</summary>
     <div class="hint">${t.t("schedule_settings_hint")}</div>
     ${n}

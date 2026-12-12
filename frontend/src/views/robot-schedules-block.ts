@@ -290,7 +290,7 @@ export class DcRobotSchedules extends SectionBase {
       ${water
         ? renderChoice(
             icon(mdiWater, 18),
-            entityLabel(water, this.device?.name),
+            entityLabel(water, this.device),
             WATER_CODES.map((key, i) => ({ value: i + 1, label: this.format(water, key) })),
             d.water,
             (value) => this._patch({ water: value }),

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.2 — 2026-12-12
 
 - **Lovelace card: cleaning settings collapsed** (Control tab): the "Cleaning settings" section (suction, cleaning mode, water…) is collapsed by default, with a summary of the current values below its title; tap it to show the settings. The Dreame Control page is unchanged.
 - **Fix — setting names**: after renaming the robot's device in Home Assistant, the settings showed its name in front of theirs ("Dreame D10 Plus Cleaning mode" instead of "Cleaning mode").

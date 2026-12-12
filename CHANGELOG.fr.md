@@ -1,6 +1,6 @@
 # Journal des modifications
 
-## Non publié
+## 1.6.2 — 2026-12-12
 
 - **Carte Lovelace : réglages du nettoyage repliés** (onglet Contrôle) : la section « Réglages du nettoyage » (aspiration, mode de nettoyage, eau…) est repliée par défaut, avec le résumé des valeurs actuelles sous son titre ; la toucher affiche les réglages. La page Dreame Control ne change pas.
 - **Correction — noms des réglages** : après avoir renommé l'appareil du robot dans Home Assistant, les réglages affichaient son nom devant le leur (« Dreame D10 Plus Mode de nettoyage » au lieu de « Mode de nettoyage »).

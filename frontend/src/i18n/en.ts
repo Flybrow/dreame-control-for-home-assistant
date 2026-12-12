@@ -304,6 +304,7 @@ export const en = {
   schedule_other_map: "other map: runs only when it is selected",
   passes_count: "{count} passes",
   passes_all_rooms: "Several passes: the rooms of the floor shown when saving are cleaned, in their order (a full cleaning cannot be repeated). Save again after changing the rooms.",
+  passes_all_now: "Several passes: all the rooms of the floor shown are cleaned, in their order (the robot does not repeat a full cleaning; areas outside rooms are not cleaned).",
   schedule_rooms_outdated: "rooms changed since: save again",
   settings_count: "{count} setting(s)",
   keep_setting: "Don't change",

@@ -306,6 +306,7 @@ export const de: Strings = {
   schedule_other_map: "andere Karte: läuft nur, wenn sie ausgewählt ist",
   passes_count: "{count} Durchgänge",
   passes_all_rooms: "Mehrere Durchgänge: Die Räume der beim Speichern angezeigten Etage werden in ihrer Reihenfolge gereinigt (eine Komplettreinigung lässt sich nicht wiederholen). Nach Änderungen an den Räumen erneut speichern.",
+  passes_all_now: "Mehrere Durchgänge: Alle Räume der angezeigten Etage werden in ihrer Reihenfolge gereinigt (der Roboter wiederholt keine Komplettreinigung; Bereiche außerhalb der Räume werden nicht gereinigt).",
   schedule_rooms_outdated: "Räume seitdem geändert: erneut speichern",
   settings_count: "{count} Einstellung(en)",
   keep_setting: "Nicht ändern",

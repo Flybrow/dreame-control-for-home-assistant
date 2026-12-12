@@ -306,6 +306,7 @@ export const it: Strings = {
   schedule_other_map: "altra mappa: parte solo se è selezionata",
   passes_count: "{count} passaggi",
   passes_all_rooms: "Più passaggi: vengono pulite le stanze del piano mostrato al salvataggio, nel loro ordine (una pulizia completa non si può ripetere). Salva di nuovo dopo aver modificato le stanze.",
+  passes_all_now: "Più passaggi: vengono pulite tutte le stanze del piano mostrato, nel loro ordine (il robot non ripete una pulizia completa; le aree fuori dalle stanze non vengono pulite).",
   schedule_rooms_outdated: "stanze modificate da allora: salva di nuovo",
   settings_count: "{count} impostazione/i",
   keep_setting: "Non cambiare",

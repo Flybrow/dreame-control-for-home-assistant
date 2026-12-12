@@ -11,6 +11,7 @@ import { errorText, isAdmin, vacuumEntityOf } from "../api";
 import { icon, mdiDelete, mdiFan, mdiOpenInNew, mdiPencil, mdiPlayCircleOutline, mdiPlus, mdiRepeat } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
 import { zonesOf } from "../map/local-map";
+import { allRoomsOf } from "../map/room-order";
 import { newShapeId, normalized, rectAround, type Shape } from "../map/shapes";
 import {
   allRoomsPasses,
@@ -45,7 +46,7 @@ import type { StringKey } from "../i18n";
 import "./robot-schedules-block";
 import { renderNamedZonePicker, renderScheduleSettings, type ScheduleEditorCtx } from "./schedule-editor-parts";
 import { awayOnCustomPresence, renderConditionsBlock, renderWhenBlock } from "./schedule-editor-blocks";
-import { advancedSummary, allRoomsOf, foreignSummary, scheduleSummary, type SummaryCtx } from "./schedule-summary";
+import { advancedSummary, foreignSummary, scheduleSummary, type SummaryCtx } from "./schedule-summary";
 import { schedulesStyles } from "./schedules-section.styles";
 import { conditionValid, triggerValid } from "./schedule-rules";
 import type { DcRobotSchedules } from "./robot-schedules-block";

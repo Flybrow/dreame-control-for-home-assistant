@@ -306,6 +306,7 @@ export const nl: Strings = {
   schedule_other_map: "andere kaart: start alleen als die geselecteerd is",
   passes_count: "{count} rondes",
   passes_all_rooms: "Meerdere rondes: de ruimtes van de verdieping die bij het opslaan wordt getoond, worden in hun volgorde schoongemaakt (een volledige schoonmaak kan niet herhaald worden). Sla opnieuw op na het wijzigen van de ruimtes.",
+  passes_all_now: "Meerdere rondes: alle ruimtes van de getoonde verdieping worden in hun volgorde schoongemaakt (de robot herhaalt geen volledige schoonmaak; plekken buiten de ruimtes worden niet schoongemaakt).",
   schedule_rooms_outdated: "ruimtes sindsdien gewijzigd: opnieuw opslaan",
   settings_count: "{count} instelling(en)",
   keep_setting: "Niet wijzigen",

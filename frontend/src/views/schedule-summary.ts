@@ -4,6 +4,7 @@
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import type { StringKey } from "../i18n";
 import type { MapModel } from "../map/model";
+import { allRoomsOf } from "../map/room-order";
 import { allRoomsPasses, scheduleFloor, usesMap, type ForeignParts, type RobotAutomation, type SimpleSchedule } from "./automations";
 import { describeAutomation, describeCondition, describeTrigger, type DescribeContext } from "./automation-describe";
 import { weekdayNames } from "./format";
@@ -18,10 +19,6 @@ export interface SummaryCtx {
   /** Étages connus du robot. */
   floors: number[];
 }
-
-/** Pièces de l'étage affiché, dans leur ordre de nettoyage (masquées exclues). */
-export const allRoomsOf = (model: MapModel | undefined): number[] =>
-  [...(model?.rooms ?? [])].filter((r) => !r.hidden).sort((a, b) => a.order - b.order || a.id - b.id).map((r) => r.id);
 
 /** Contexte du résumé lisible des déclencheurs et conditions. */
 export const describeCtxOf = (ctx: Pick<SummaryCtx, "hass" | "t" | "format">): DescribeContext => {

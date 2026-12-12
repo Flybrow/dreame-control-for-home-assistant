@@ -306,6 +306,7 @@ export const es: Strings = {
   schedule_other_map: "otro mapa: solo se ejecuta si está seleccionado",
   passes_count: "{count} pasadas",
   passes_all_rooms: "Varias pasadas: se limpian las habitaciones de la planta mostrada al guardar, en su orden (una limpieza completa no se puede repetir). Vuelve a guardar tras cambiar las habitaciones.",
+  passes_all_now: "Varias pasadas: se limpian todas las habitaciones de la planta mostrada, en su orden (el robot no repite una limpieza completa; las zonas fuera de las habitaciones no se limpian).",
   schedule_rooms_outdated: "habitaciones cambiadas desde entonces: vuelve a guardar",
   settings_count: "{count} ajuste(s)",
   keep_setting: "No cambiar",

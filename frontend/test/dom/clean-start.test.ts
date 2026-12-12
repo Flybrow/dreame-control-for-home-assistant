@@ -137,3 +137,92 @@ describe("« Démarrer » selon le mode", () => {
     expect(callService.mock.calls).toEqual([["vacuum", "start", { entity_id: "vacuum.robot" }]]);
   });
 });
+
+describe("« Nettoyage complet » avec plusieurs passages", () => {
+  const hint = (el: Section) => el.shadowRoot!.textContent!.includes("toutes les pièces de l'étage affiché");
+  const pressed = (el: Section, text: string) => buttons(el).find((b) => b.textContent!.trim() === text)?.getAttribute("aria-pressed");
+
+  it("passages proposés en mode complet ; 1× (par défaut) : nettoyage complet du robot", async () => {
+    const { el, callService } = await mount();
+    expect(pressed(el, "1×")).toBe("true");
+    expect(hint(el)).toBe(false);
+    startButton(el).click();
+    await settle(el);
+    expect(callService.mock.calls).toEqual([["vacuum", "start", { entity_id: "vacuum.robot" }]]);
+  });
+
+  it("2× : toutes les pièces de l'étage affiché, dans leur ordre, avec les passages (et l'explication)", async () => {
+    const { el, callService } = await mount();
+    await click(el, "2×");
+    expect(hint(el)).toBe(true);
+    expect(startButton(el).textContent!.trim()).toBe("Démarrer");
+    startButton(el).click();
+    await settle(el);
+    expect(callService.mock.calls).toEqual([
+      ["dreame_control", "vacuum_clean_segment", { entity_id: "vacuum.robot", segments: [1, 2, 3], repeats: 2 }],
+    ]);
+  });
+
+  it("pièce masquée : exclue du nettoyage en plusieurs passages", async () => {
+    const { el, callService } = await mount();
+    const model = (el as unknown as { model: MapModel }).model;
+    model.rooms.find((r) => r.id === 2)!.hidden = true;
+    await click(el, "3×");
+    startButton(el).click();
+    await settle(el);
+    expect(callService.mock.calls).toEqual([
+      ["dreame_control", "vacuum_clean_segment", { entity_id: "vacuum.robot", segments: [1, 3], repeats: 3 }],
+    ]);
+  });
+
+  it("passages choisis en mode Pièces, retour au mode complet : le choix reste affiché et s'applique", async () => {
+    const { el, callService } = await mount();
+    await click(el, "Pièces");
+    await click(el, "2×");
+    await click(el, "Nettoyage complet");
+    expect(pressed(el, "2×")).toBe("true");
+    startButton(el).click();
+    await settle(el);
+    expect(callService.mock.calls).toEqual([
+      ["dreame_control", "vacuum_clean_segment", { entity_id: "vacuum.robot", segments: [1, 2, 3], repeats: 2 }],
+    ]);
+  });
+
+  it("carte sans pièces : pas de passages en mode complet, nettoyage complet", async () => {
+    const { el, callService } = await mount();
+    await click(el, "2×");
+    Object.assign(el, { model: undefined });
+    await settle(el);
+    expect(pressed(el, "2×")).toBeUndefined();
+    startButton(el).click();
+    await settle(el);
+    expect(callService.mock.calls).toEqual([["vacuum", "start", { entity_id: "vacuum.robot" }]]);
+  });
+
+  it("carte pas encore enregistrée : pas de passages en mode complet (le robot refuserait les pièces)", async () => {
+    const { el, callService } = await mount("docked", { has_saved_map: false });
+    expect(pressed(el, "2×")).toBeUndefined();
+    startButton(el).click();
+    await settle(el);
+    expect(callService.mock.calls).toEqual([["vacuum", "start", { entity_id: "vacuum.robot" }]]);
+  });
+
+  it("erreur sans tâche en cours : 2× démarre bien toutes les pièces (rien à reprendre)", async () => {
+    const { el, callService } = await mount("error", { started: false });
+    await click(el, "2×");
+    startButton(el).click();
+    await settle(el);
+    expect(callService.mock.calls).toEqual([
+      ["dreame_control", "vacuum_clean_segment", { entity_id: "vacuum.robot", segments: [1, 2, 3], repeats: 2 }],
+    ]);
+  });
+
+  it("en pause : « Reprendre » relance la tâche même avec 2× en mode complet", async () => {
+    const { el, callService } = await mount("paused", { started: true });
+    await click(el, "2×");
+    expect(startButton(el).textContent!.trim()).toBe("Reprendre");
+    startButton(el).click();
+    await settle(el);
+    expect(callService.mock.calls).toEqual([["vacuum", "start", { entity_id: "vacuum.robot" }]]);
+  });
+});

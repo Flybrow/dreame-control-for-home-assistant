@@ -9,6 +9,7 @@ import { normalized, pointAt, rectAround, type Shape } from "../map/shapes";
 import { hasZone, mapObjects, objectZoneAt, type MapObject, type Rect } from "../map/object-zone";
 import { furnitureLabel } from "../map/furniture-types";
 import { zonesOf } from "../map/local-map";
+import { allRoomsOf } from "../map/room-order";
 import { zonesAfterObjectTap } from "./zone-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { canResume, isAvailable, replacesTask, vacuumActions } from "./vacuum-actions";
@@ -172,6 +173,19 @@ export class DcCleanSection extends SectionBase {
     this._zones = [...this._zones, rectAround(x + shift, y - shift, DEFAULT_ZONE_SIZE, "zone")];
   }
 
+  /**
+   * Pièces d'un nettoyage complet en plusieurs passages (étage affiché) ; aucune sans carte
+   * enregistrée : le robot refuse alors un nettoyage par pièces.
+   */
+  private _fullRooms(): number[] {
+    return this.vacuum?.attributes.has_saved_map === false ? [] : allRoomsOf(this.model);
+  }
+
+  /** Mode complet avec plusieurs passages : les pièces de l'étage affiché, sinon aucune. */
+  private _allRoomsRepeated(): number[] {
+    return this._mode === "all" && this._repeats > 1 ? this._fullRooms() : [];
+  }
+
   /** Démarrer : bouton bloqué jusqu'à la réponse (pas de double envoi sur un double-clic). */
   private async _start(): Promise<void> {
     if (this._sending) return;
@@ -190,7 +204,11 @@ export class DcCleanSection extends SectionBase {
     if (!vac || !this.hass) return;
     // Même condition que le libellé « Reprendre » : seule une tâche interrompue reprend ;
     // une erreur sans tâche en cours démarre la sélection choisie.
-    if (canResume(vac) || this._mode === "all") {
+    const rooms = this._allRoomsRepeated();
+    if (!canResume(vac) && rooms.length) {
+      // Le robot ne répète pas son nettoyage complet : toutes les pièces, en plusieurs passages.
+      await callDreame(this.hass, "vacuum_clean_segment", vac.entity_id, { segments: rooms, repeats: this._repeats });
+    } else if (canResume(vac) || this._mode === "all") {
       await callVacuum(this.hass, "start", vac.entity_id);
     } else if (this._mode === "zone" && this._zones.length) {
       await callDreame(this.hass, "vacuum_clean_zone", vac.entity_id, {
@@ -380,7 +398,10 @@ export class DcCleanSection extends SectionBase {
               <button class="btn primary big" ?disabled=${!this._target || this._sending || !isAvailable(vac)} @click=${() => this._point(true)}>${icon(mdiBullseye, 18)} ${this.t("clean_spot")}</button>
             </div>`
         : nothing}
-      ${this._mode !== "all" ? renderRepeats(icon(mdiRepeat, 18), this.t("passes"), this._repeats, (n) => (this._repeats = n)) : nothing}
+      ${this._mode !== "all" || this._fullRooms().length
+        ? renderRepeats(icon(mdiRepeat, 18), this.t("passes"), this._repeats, (n) => (this._repeats = n))
+        : nothing}
+      ${this._allRoomsRepeated().length && !paused ? html`<div class="hint">${this.t("passes_all_now")}</div>` : nothing}
       <div class="actions" style="flex-wrap:nowrap">
         ${actions.main.service === "pause"
           ? html`<button class="btn primary big" ?disabled=${!actions.main.enabled} @click=${() => this._call("pause")}>${icon(mdiPause)} ${this.t("pause")}</button>`

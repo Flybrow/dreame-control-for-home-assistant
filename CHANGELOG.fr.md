@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## Non publié
+
+- **Nettoyage complet en plusieurs passages** (onglet Contrôle) : le nombre de passages est aussi proposé pour un nettoyage complet. Avec 2 ou 3 passages, toutes les pièces de l'étage affiché sont nettoyées, dans leur ordre (le robot ne répète pas son propre nettoyage complet ; les endroits hors des pièces ne sont pas nettoyés).
+
 ## 1.6.0 — 2026-12-12
 
 - **Image de fond de la carte** (Carte & zones › Image de fond) : un plan de votre logement affiché sur la carte, par étage, sur tous vos écrans. Faites glisser sa poignée centrale pour la placer, tirez un coin pour la taille ; quart de tour, rotation fine, opacité, « Ajuster à la carte ». Gardée dans Home Assistant : le robot ne la voit pas.

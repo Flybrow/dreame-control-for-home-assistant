@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Full cleaning in several passes** (Control tab): the number of passes is now offered for a full cleaning too. With 2 or 3 passes, all the rooms of the floor shown are cleaned, in their order (the robot does not repeat its own full cleaning; areas outside rooms are not cleaned).
+
 ## 1.6.0 — 2026-12-12
 
 - **Map background image** (Map & zones › Background image): a plan of your home shown on the map, per floor, on all your screens. Drag its centre handle to place it, pull a corner to resize it; quarter turn, fine rotation, opacity, "Fit to map". Kept in Home Assistant: the robot does not see it.

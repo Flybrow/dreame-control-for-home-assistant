@@ -306,6 +306,7 @@ export const fr: Strings = {
   schedule_other_map: "autre carte : ne part que si elle est sélectionnée",
   passes_count: "{count} passages",
   passes_all_rooms: "Plusieurs passages : les pièces de l'étage affiché au moment de l'enregistrement sont nettoyées, dans leur ordre (un nettoyage complet ne se répète pas). Réenregistrez après avoir modifié les pièces.",
+  passes_all_now: "Plusieurs passages : toutes les pièces de l'étage affiché sont nettoyées, dans leur ordre (le robot ne répète pas un nettoyage complet ; les endroits hors des pièces ne sont pas nettoyés).",
   schedule_rooms_outdated: "pièces modifiées depuis : à réenregistrer",
   settings_count: "{count} réglage(s)",
   keep_setting: "Ne pas changer",

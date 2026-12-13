@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- **Correction — progression avec plusieurs passages** : le robot annonce la surface distincte nettoyée et fait ses passages pièce par pièce ; la surface ne bouge donc plus pendant les passages supplémentaires de chaque pièce, et la progression restait bloquée (vers 95 %, « reste ≈ 1 m² »). L'intégration retient maintenant les passages demandés quand le nettoyage est lancé depuis Home Assistant (interface, programmations, automatisations, quelle que soit la cible) et le temps passé sans hausse de surface : la progression continue d'avancer (passages supplémentaires estimés d'après la vitesse du premier, 99 % au plus avant la fin), avec « Passage 2/3 » pour une pièce ou « 3 passages » pour plusieurs. Lancé depuis l'appli Dreame ou une programmation du robot : « Passage supplémentaire en cours » quand la surface ne bouge plus depuis 5 minutes.
 - **Robot de la carte en direct sur son vrai trajet** : entre deux positions envoyées par le robot (toutes les 2 à 4 s), il suit les points de son trajet au lieu d'une ligne droite (virages et demi-tours respectés, tourné dans le sens de la marche), et le trajet dessiné le suit image par image. Toujours environ une position de retard sur le robot réel, comme les données dont il dépend.
 - **Passages rangés dans les réglages du nettoyage** (onglet Contrôle) : le nombre de passages est le premier élément de la section « Réglages du nettoyage » ; sur la carte Lovelace, le résumé de la section repliée l'indique (« Passages 2× · Turbo · … »).
 

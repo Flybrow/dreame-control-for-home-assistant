@@ -24,9 +24,22 @@ export interface DeviceInfo {
   robot_id?: string;
 }
 
+/**
+ * Nettoyage en cours suivi par l'intégration : passages demandés au lancement depuis Home
+ * Assistant (`null` : lancé autrement), temps de nettoyage (min) à la dernière hausse de surface,
+ * minutes déjà passées sans hausse de surface (périodes closes).
+ */
+export interface TaskInfo {
+  repeats: number | null;
+  area_at: number | null;
+  stall?: number;
+}
+
 export interface MapEvent {
   map: RawMap;
   names: Record<string, string>;
+  /** Absent hors nettoyage. */
+  task?: TaskInfo | null;
 }
 
 const fetchDevices = (hass: HomeAssistant) =>

@@ -232,7 +232,7 @@ export abstract class ViewBase extends DcElement {
   // --- Données --------------------------------------------------------------
 
   private _updateProgress(): void {
-    this._progress = this._tracker.update(this._model, this._vacuum);
+    this._progress = this._tracker.update(this._model, this._vacuum, this._lastMap?.task);
     // États des pièces pour les étiquettes : nouvel objet seulement s'ils changent.
     const rooms = this._progress?.rooms ?? [];
     const key = rooms.map((r) => `${r.id}:${r.state}`).join(",");

@@ -19,6 +19,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from ..const import LOGGER
 from ..dreame.map import DreameVacuumMapRenderer
 from .const import DATA_MAP_STREAMS, MAP_KEEPALIVE
+from .task_passes import get_task
 
 Send = Callable[[str], None]
 # Événement demandant au client de se réabonner (même format que dans websocket_api).
@@ -43,7 +44,7 @@ def async_subscribe(
         hass,
         (entry_id, map_index, icon_set),
         coordinator,
-        lambda on_empty: MapStream(hass, coordinator, map_index, icon_set, on_empty),
+        lambda on_empty: MapStream(hass, coordinator, map_index, icon_set, on_empty, entry_id),
         send,
     )
 
@@ -68,8 +69,18 @@ class MapStream:
     # Tant qu'un client regarde la carte en direct, elle est redemandée au robot.
     keepalive = True
 
-    def __init__(self, hass: HomeAssistant, coordinator, map_index: int, icon_set: int, on_empty: Callable[[MapStream], Any]) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        coordinator,
+        map_index: int,
+        icon_set: int,
+        on_empty: Callable[[MapStream], Any],
+        entry_id: str | None = None,
+    ) -> None:
         self._hass = hass
+        # Appareil du nettoyage en cours suivi (passages) : envoyé avec la carte.
+        self._entry_id = entry_id
         self.coordinator = coordinator
         self._map_index = map_index
         self._icon_set = icon_set
@@ -200,7 +211,7 @@ class MapStream:
                     self._signature = None
                     return
                 payload = await self._hass.async_add_executor_job(self._build, device, map_data)
-                self._deliver(payload)
+                self._deliver(self._with_task(payload))
                 self._failed_signature = None
                 if not self._pending:
                     return
@@ -217,6 +228,14 @@ class MapStream:
             self._signature = None
         finally:
             self._rendering = False
+
+    def _with_task(self, payload: str | None) -> str | None:
+        """Ajoute le nettoyage en cours (passages demandés, fin de la hausse de surface)."""
+        task = get_task(self._hass, self._entry_id) if self._entry_id else None
+        info = task.as_dict() if task else None
+        if payload is None or info is None or not payload.endswith("}"):
+            return payload
+        return payload[:-1] + ',"task":' + json.dumps(info) + "}"
 
     def _build(self, device, map_data) -> str:
         # Sans les icônes de la carte (resources) : l'interface ne s'en sert pas, et elles

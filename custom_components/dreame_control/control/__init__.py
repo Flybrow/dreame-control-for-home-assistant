@@ -25,6 +25,7 @@ from .notifier import Notifier
 from .panel import async_hide_panel, async_setup_panel, async_show_panel
 from .robot_ops import forget_edit_lock
 from .settings import async_load_settings, async_remove_settings
+from .task_passes import DATA_TASKS, TaskPasses
 from .websocket_api import async_setup_websocket
 
 DATA_NOTIFIERS = f"{DOMAIN}_notifiers"
@@ -79,6 +80,12 @@ async def async_setup_entry_control(hass: HomeAssistant, entry: ConfigEntry) -> 
         LOGGER.exception("Dreame Control : notifications non préparées pour %s", entry.title)
     # Indépendant des notifications : une erreur de l'un ne prive pas de l'autre.
     try:
+        task = TaskPasses(hass, entry.entry_id)
+        hass.data.setdefault(DATA_TASKS, {})[entry.entry_id] = task
+        task.start()
+    except Exception:  # noqa: BLE001 - le robot reste utilisable
+        LOGGER.exception("Dreame Control : suivi des passages non préparé pour %s", entry.title)
+    try:
         if DATA_ASSIST not in hass.data:
             hass.data[DATA_ASSIST] = async_setup_assist(hass)
     except Exception:  # noqa: BLE001 - le robot reste utilisable
@@ -90,6 +97,8 @@ def async_unload_entry_control(hass: HomeAssistant, entry: ConfigEntry) -> None:
     notifier = hass.data.get(DATA_NOTIFIERS, {}).pop(entry.entry_id, None)
     if notifier:
         notifier.stop()
+    if task := hass.data.get(DATA_TASKS, {}).pop(entry.entry_id, None):
+        task.stop()
     forget_edit_lock(hass, entry.entry_id)
     # Les cartes ouvertes se réabonneront au nouveau coordinateur.
     for reload in list(hass.data.get(DATA_STREAMS, {}).pop(entry.entry_id, ())):

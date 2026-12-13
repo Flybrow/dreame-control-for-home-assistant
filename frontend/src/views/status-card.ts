@@ -17,6 +17,17 @@ export class DcStatusCard extends LitElement {
   @property({ attribute: false }) device?: DeviceInfo;
   @property({ attribute: false }) progress?: CleaningProgress;
 
+  /** Après le pourcentage : passages (en cours / nombre) ou surface restante. */
+  private _progressDetail(p: CleaningProgress, remaining: number) {
+    const t = (k: StringKey, vars?: Record<string, string | number>) => localize(this.hass, k, vars);
+    const left = t("progress_remaining", { area: remaining });
+    if (p.extraPass) return t("progress_extra_pass");
+    if (!p.passes) return left;
+    if (p.pass === undefined) return t("progress_passes", { passes: p.passes });
+    const pass = t("progress_pass", { pass: p.pass, passes: p.passes });
+    return p.pass > 1 ? pass : `${pass} · ${left}`;
+  }
+
   /** Nettoyage en cours : barre d'avancement, surface restante, pièces (✓ terminées, ● en cours). */
   private _renderProgress(p: CleaningProgress) {
     const t = (k: StringKey, vars?: Record<string, string | number>) => localize(this.hass, k, vars);
@@ -26,7 +37,7 @@ export class DcStatusCard extends LitElement {
       <div class="progress-head">
         <span>${t("progress_title")}</span>
         <span class="sub">
-          ${pct !== undefined ? html`<b>${pct} %</b> · ${t("progress_remaining", { area: remaining })}` : html`${p.cleaned} m²`}
+          ${pct !== undefined ? html`<b>${pct} %</b> · ${this._progressDetail(p, remaining)}` : html`${p.cleaned} m²`}
         </span>
       </div>
       ${pct !== undefined ? html`<div class="bar"><div style="width:${pct}%"></div></div>` : nothing}

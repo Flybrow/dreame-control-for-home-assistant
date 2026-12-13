@@ -193,6 +193,21 @@ describe("carte État", () => {
     expect(rooms[1].querySelector(".dot")).not.toBeNull();
   });
 
+  it("plusieurs passages : « Passage 1/3 » avec la surface restante, puis « Passage 2/3 » ; « 2 passages » ; passage supplémentaire", async () => {
+    const base = { rooms: [], total: 20, cleaned: 10 };
+    const sub = async (progress: CleaningProgress) => {
+      const { el } = await mount("dc-status-card", [vac("cleaning")], { progress });
+      return el.shadowRoot!.querySelector(".progress .sub")!.textContent!.replace(/\s+/g, " ").trim();
+    };
+    expect(await sub({ ...base, ratio: 1 / 6, pass: 1, passes: 3 })).toBe(
+      `17 % · ${fr("progress_pass", { pass: 1, passes: 3 })} · ${fr("progress_remaining", { area: 10 })}`,
+    );
+    expect(await sub({ ...base, ratio: 0.5, pass: 2, passes: 3 })).toBe(`50 % · ${fr("progress_pass", { pass: 2, passes: 3 })}`);
+    // Plusieurs pièces : nombre de passages, sans passage en cours ; passages inconnus : passage supplémentaire.
+    expect(await sub({ ...base, ratio: 0.4, passes: 2 })).toBe(`40 % · ${fr("progress_passes", { passes: 2 })}`);
+    expect(await sub({ ...base, ratio: 0.5, extraPass: true })).toBe(`50 % · ${fr("progress_extra_pass")}`);
+  });
+
   it("progression sans surface prévue (zone) : surface nettoyée seule, pas de barre ni de pièces", async () => {
     const { el } = await mount("dc-status-card", [vac("cleaning")], { progress: { rooms: [], total: 0, cleaned: 3, ratio: undefined } });
     const p = el.shadowRoot!.querySelector(".progress")!;

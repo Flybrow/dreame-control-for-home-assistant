@@ -54,6 +54,8 @@ describe("Réglages du nettoyage sur la carte Lovelace", () => {
   it("repliés par défaut : bouton fermé, réglages inertes, résumé des valeurs actuelles", async () => {
     const el = await mount();
     expect(fold(el)!.textContent).toContain("Réglages du nettoyage");
+    // Encadré de la carte Lovelace (styles.ts) : l'en-tête repliable est un enfant direct du bloc.
+    expect(root(el).querySelector(".block > .fold-title > button.fold")).toBe(fold(el));
     expect(fold(el)!.getAttribute("aria-expanded")).toBe("false");
     expect(fold(el)!.getAttribute("aria-controls")).toBe("dc-clean-settings");
     expect(body(el)!.classList.contains("open")).toBe(false);

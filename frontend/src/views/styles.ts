@@ -381,6 +381,29 @@ export const sectionStyles = css`
       transition: none;
     }
   }
+  /* Carte Lovelace : une section repliable est un encadré teinté, chevron en pastille, pour qu'on
+     voie qu'elle s'ouvre (la page dédiée présente déjà chaque bloc en carte). L'en-tête doit être
+     un enfant direct du bloc (vérifié par les tests) ; sans :has, pas d'encadré, la pastille reste. */
+  :host(:not([console])) .block:has(> .fold-title) {
+    padding: 12px;
+    border-radius: 12px;
+    background: rgba(127, 127, 127, 0.05);
+    background: color-mix(in srgb, var(--primary-text-color) 5%, transparent);
+  }
+  :host(:not([console])) .fold .chevron {
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: rgba(127, 127, 127, 0.1);
+    background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
+  }
+  :host(:not([console])) .fold:hover .chevron {
+    background: rgba(127, 127, 127, 0.16);
+    background: color-mix(in srgb, var(--primary-text-color) 14%, transparent);
+  }
   :host([console]) .block-title {
     font-size: 16px;
     text-transform: none;

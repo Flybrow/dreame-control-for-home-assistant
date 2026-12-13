@@ -75,6 +75,8 @@ describe("programmations du robot", () => {
   it("liste : heure, jours, pièces de la carte, aspiration", async () => {
     const { el } = await setup();
     expect($$(el, ".item .title").map((t) => t.textContent)).toEqual(["10:30", "20:09"]);
+    // Encadré de la carte Lovelace (styles.ts) : l'en-tête repliable est un enfant direct du bloc.
+    expect($(el, ".block > .fold-title > button.fold")).not.toBeNull();
     const subs = $$(el, ".item .sub").map((t) => t.textContent);
     expect(subs[0]).toMatch(/^sam\..*#1, #2 · turbo$/);
     expect(subs[1]).toMatch(/^Tous les jours · /);

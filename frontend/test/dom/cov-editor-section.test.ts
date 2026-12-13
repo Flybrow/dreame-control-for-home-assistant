@@ -100,6 +100,8 @@ describe("droits et outils proposés", () => {
     expect(tools(el)).toEqual([fr("tool_no_go"), fr("tool_no_mop"), fr("tool_wall"), fr("tool_carpet"), fr("tool_threshold"), fr("tool_cleaning_zone"), fr("tool_curtain")]);
     const { el: plain } = await setup();
     expect(tools(plain)).toEqual([fr("tool_no_go"), fr("tool_wall"), fr("tool_cleaning_zone")]);
+    // Encadré de la carte Lovelace (styles.ts) : l'en-tête repliable est un enfant direct du bloc.
+    expect(root(plain).querySelectorAll(".block > .fold-title > button.fold")).toHaveLength(2);
   });
 });
 

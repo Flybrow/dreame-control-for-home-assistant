@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## Non publié
+
+- **Carte Lovelace : sections repliables plus visibles** : les sections repliables (réglages du nettoyage, programmations Home Assistant et du robot, gestion des zones et de la carte) sont présentées dans un encadré teinté, avec la flèche dans une pastille ronde. La page Dreame Control ne change pas.
+
 ## 1.6.2 — 2026-12-12
 
 - **Carte Lovelace : réglages du nettoyage repliés** (onglet Contrôle) : la section « Réglages du nettoyage » (aspiration, mode de nettoyage, eau…) est repliée par défaut, avec le résumé des valeurs actuelles sous son titre ; la toucher affiche les réglages. La page Dreame Control ne change pas.

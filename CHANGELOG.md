@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Lovelace card: collapsible sections easier to spot**: the collapsible sections (cleaning settings, Home Assistant and robot schedules, zone and map management) are shown in a tinted box, with the arrow in a round badge. The Dreame Control page is unchanged.
+
 ## 1.6.2 — 2026-12-12
 
 - **Lovelace card: cleaning settings collapsed** (Control tab): the "Cleaning settings" section (suction, cleaning mode, water…) is collapsed by default, with a summary of the current values below its title; tap it to show the settings. The Dreame Control page is unchanged.

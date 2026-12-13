@@ -165,6 +165,8 @@ afterEach(() => {
 describe("Planning : liste des programmations", () => {
   it("interrupteur d'une programmation : coupée si elle est active (état réel de HA), puis liste relue", async () => {
     const { el, callService, callWS } = await setup({ autos: [simple("automation.matin", "matin", "Matin")] });
+    // Encadré de la carte Lovelace (styles.ts) : l'en-tête repliable est un enfant direct du bloc.
+    expect(el.shadowRoot.querySelector(".block > .fold-title > button.fold")).not.toBeNull();
     await openList(el);
     const reads = callWS.mock.calls.filter(([m]) => m.type === "search/related").length;
     await click(el, el.shadowRoot.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Matin"]'));

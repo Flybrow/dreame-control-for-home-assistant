@@ -298,6 +298,30 @@ def patch_coordinator() -> None:
             "        if self._device.status.auto_emptying_not_performed and previous_value is not None:\n",
             "coordinator.py",
         )
+        # Fin de nettoyage dans la cloche de HA : heure de fin, surface et durée sous le titre
+        # (plusieurs « Nettoyage terminé » identiques ne se distinguaient pas) ; pas de
+        # notification pour la fausse fin à 0 m² et 0 min du départ (comme sur le téléphone).
+        t = replace_once(
+            t,
+            "            if self._device.status.cleanup_completed:\n"
+            "                self._create_persistent_notification(\n"
+            "                    f\"### {self._localize_notification('cleanup_completed')}\", NOTIFICATION_ID_CLEANUP_COMPLETED\n"
+            "                )\n",
+            "            if self._device.status.cleanup_completed:\n"
+            "                from homeassistant.util import dt as dt_util\n"
+            "\n"
+            "                from .control.task_summary import finished_line, is_false_start\n"
+            "\n"
+            "                job = self._device.status.job or {}\n"
+            "                area, minutes = job.get(\"cleaned_area\"), job.get(\"cleaning_time\")\n"
+            "                if not is_false_start(area, minutes):\n"
+            "                    self._create_persistent_notification(\n"
+            "                        f\"### {self._localize_notification('cleanup_completed')}\\n\\n\"\n"
+            "                        + finished_line(self.hass.config.language, area, minutes, dt_util.now()),\n"
+            "                        NOTIFICATION_ID_CLEANUP_COMPLETED,\n"
+            "                    )\n",
+            "coordinator.py",
+        )
         # Publicité de la Dreame Vacuum Card (non reprise) : bloc retiré, lien compris.
         t = regex_sub(
             t,

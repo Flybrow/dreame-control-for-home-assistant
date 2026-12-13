@@ -418,7 +418,10 @@ Persistent notifications (Home Assistant bell), 5 types chosen in the
 options: cleaning finished, consumable, information (auto-empty skipped,
 resume delayed by "Do not disturb"…), warning (including water tank almost
 empty), error. On top of these: the draining result and a new map waiting for
-your choice. Dismissing the warning also clears it on the robot.
+your choice. Dismissing the warning also clears it on the robot. "Cleaning
+finished" gives the end time, area and duration ("Finished at 15:43: 21 m² in
+34 min."); the false end the robot sometimes reports when a cleaning starts
+(0 m², 0 min) is not notified.
 
 ## 12. Voice commands (Assist)
 

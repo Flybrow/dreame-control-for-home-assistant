@@ -333,9 +333,18 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
     def _task_status_changed(self, previous_value=None) -> None:
         if previous_value is not None:
             if self._device.status.cleanup_completed:
-                self._create_persistent_notification(
-                    f"### {self._localize_notification('cleanup_completed')}", NOTIFICATION_ID_CLEANUP_COMPLETED
-                )
+                from homeassistant.util import dt as dt_util
+
+                from .control.task_summary import finished_line, is_false_start
+
+                job = self._device.status.job or {}
+                area, minutes = job.get("cleaned_area"), job.get("cleaning_time")
+                if not is_false_start(area, minutes):
+                    self._create_persistent_notification(
+                        f"### {self._localize_notification('cleanup_completed')}\n\n"
+                        + finished_line(self.hass.config.language, area, minutes, dt_util.now()),
+                        NOTIFICATION_ID_CLEANUP_COMPLETED,
+                    )
                 self._fire_event("task_status", self._device.status.job)
 
             elif previous_value == 0 and not self._device.status.fast_mapping and not self._device.status.cruising:

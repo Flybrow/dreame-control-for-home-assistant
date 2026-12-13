@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Home Assistant "Cleaning finished" notification** (bell): it now gives the end time, area and duration ("Finished at 15:43: 21 m² in 34 min."), to tell several cleanings apart in the list. The false end the robot sometimes reports when a cleaning starts (0 m², 0 min) no longer creates a notification, as on the phone. Home Assistant languages the interface is not translated into: "15:43 · 21 m² · 34 min".
 - **Documentation**: FEATURES.md describes progress with several passes (and its limits, in Good to know), passes first in the cleaning settings, the robot following its path and the box around the Lovelace card's foldable sections; README: progress with several passes tested on the D10 Plus; CONTRIBUTING.md: how the online demo is published.
 
 ## 1.6.4 — 2026-12-13

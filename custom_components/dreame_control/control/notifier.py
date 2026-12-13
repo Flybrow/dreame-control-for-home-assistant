@@ -18,6 +18,7 @@ from homeassistant.helpers.entity_registry import EVENT_ENTITY_REGISTRY_UPDATED
 from ..const import DOMAIN, LOGGER
 from .devices import entities_of
 from .settings import Settings
+from .task_summary import area_time, is_false_start
 
 ACTION_PREFIX = "DREAME_CONTROL"
 EVENT_ACTION = "mobile_app_notification_action"
@@ -30,7 +31,6 @@ FINISHED_REPEAT_WINDOW = 60
 TEXTS = {
     "en": {
         "finished": "Cleaning finished",
-        "finished_body": "{area} m² in {time} min.",
         "error": "Robot vacuum: problem",
         "consumable": "{name}: {value} % left",
         "consumable_body": "Time to replace it.",
@@ -40,7 +40,6 @@ TEXTS = {
     },
     "fr": {
         "finished": "Nettoyage terminé",
-        "finished_body": "{area} m² en {time} min.",
         "error": "Aspirateur : problème",
         "consumable": "{name} : {value} % restants",
         "consumable_body": "Il est temps de le remplacer.",
@@ -49,14 +48,6 @@ TEXTS = {
         "dock": "Base",
     },
 }
-
-
-def _is_zero(value: Any) -> bool:
-    """Valeur nulle (0, « 0 », « 0.0 ») ; une valeur absente ou illisible ne l'est pas."""
-    try:
-        return float(value) == 0
-    except (TypeError, ValueError):
-        return False
 
 
 # Délai avant un nouvel essai d'alerte qu'aucune cible n'a reçue (secondes).
@@ -86,8 +77,13 @@ class Notifier:
         # Dernière fin de tâche notifiée : (surface, durée) et instant.
         self._last_finished: tuple[tuple[str, str], float] | None = None
 
+    def _language(self) -> str:
+        """Langue des notifications du téléphone : celle de HA si elle est traduite, sinon l'anglais."""
+        language = (self._hass.config.language or "en").split("-")[0]
+        return language if language in TEXTS else "en"
+
     def _texts(self) -> dict[str, str]:
-        return TEXTS.get((self._hass.config.language or "en").split("-")[0], TEXTS["en"])
+        return TEXTS[self._language()]
 
     def _entities(self) -> dict[str, dict[str, str]]:
         # Calculé une fois, puis à chaque changement du registre (renommage, bascule…).
@@ -135,9 +131,7 @@ class Notifier:
             area = self._value(ents, "cleaned_area")
         if minutes is None:
             minutes = self._value(ents, "cleaning_time")
-        # Au départ d'un nettoyage, le robot renvoie encore un moment « tâche terminée » :
-        # l'amont émet alors une fin de tâche avec durée et surface remises à zéro.
-        if _is_zero(minutes) and _is_zero(area):
+        if is_false_start(area, minutes):
             self._last_finished = None
             return
         key = (str(area), str(minutes))
@@ -148,7 +142,7 @@ class Notifier:
         camera = ents.get("camera", {}).get("map_map")
         self._notify(
             self._texts()["finished"],
-            self._texts()["finished_body"].format(area=area if area is not None else "?", time=minutes if minutes is not None else "?"),
+            f"{area_time(self._language(), area, minutes)}.",
             {"image": f"/api/camera_proxy/{camera}"} if camera else {},
             "finished",
         )

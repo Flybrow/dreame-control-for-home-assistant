@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- **Notification « Nettoyage terminé » de Home Assistant** (cloche) : elle indique maintenant l'heure de fin, la surface et la durée (« Terminé à 15:43 : 21 m² en 34 min. »), pour distinguer plusieurs fins de nettoyage dans la liste. La fausse fin que le robot signale parfois au départ d'un nettoyage (0 m², 0 min) ne crée plus de notification, comme sur le téléphone. Langues de Home Assistant sans traduction de l'interface : « 15:43 · 21 m² · 34 min ».
 - **Documentation** : FEATURES.fr.md décrit la progression avec plusieurs passages (et ses limites, dans Bon à savoir), les passages en tête des réglages du nettoyage, le robot qui suit son trajet et l'encadré des sections repliables de la carte Lovelace ; README : progression avec plusieurs passages testée sur le D10 Plus ; CONTRIBUTING.fr.md : publication de la démo en ligne.
 
 ## 1.6.4 — 2026-12-13

@@ -450,7 +450,10 @@ les options : nettoyage terminé, consommable, information (vidage automatique
 non effectué, reprise différée par « Ne pas déranger »…), avertissement (dont
 réservoir d'eau presque vide), erreur. S'y ajoutent le résultat de la vidange
 et la nouvelle carte en attente de votre choix. Fermer l'avertissement
-l'efface aussi sur le robot.
+l'efface aussi sur le robot. « Nettoyage terminé » indique l'heure de fin, la
+surface et la durée (« Terminé à 15:43 : 21 m² en 34 min. ») ; la fausse fin
+que le robot signale parfois au départ d'un nettoyage (0 m², 0 min) n'est pas
+notifiée.
 
 ## 12. Commandes vocales (Assist)
 

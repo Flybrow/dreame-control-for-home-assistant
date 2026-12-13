@@ -88,3 +88,46 @@ def test_restore_without_robot_answer_raises_a_real_refusal():
         assert err.value.translation_placeholders == {"error": "no response"}
         # Statut « en cours » posé puis remis à sa valeur d'avant.
         assert update_property.call_args_list[-1].args == (DreameVacuumProperty.MAP_RECOVERY_STATUS, 0, False)
+
+
+def test_cleanup_completed_notification_gives_end_time_and_area():
+    # Fin de nettoyage dans la cloche de HA : l'heure de fin, la surface et la durée suivent
+    # le titre (sans elles, plusieurs « Nettoyage terminé » identiques ne se distinguaient pas).
+    from datetime import datetime
+    from unittest.mock import patch
+
+    job = {"cleaned_area": 21, "cleaning_time": 34, "completed": True}
+    fake = SimpleNamespace(
+        _device=SimpleNamespace(status=SimpleNamespace(cleanup_completed=True, job=job, fast_mapping=False, cruising=False)),
+        hass=SimpleNamespace(config=SimpleNamespace(language="fr")),
+        _create_persistent_notification=MagicMock(),
+        _fire_event=MagicMock(),
+        _localize_notification=lambda key: "Nettoyage terminé",
+    )
+    with patch("homeassistant.util.dt.now", return_value=datetime(2026, 12, 13, 15, 43, 7)):
+        DreameVacuumDataUpdateCoordinator._task_status_changed(fake, 2)
+    content, notification_id = fake._create_persistent_notification.call_args.args
+    assert content == "### Nettoyage terminé\n\nTerminé à 15:43 : 21 m² en 34 min."
+    assert notification_id == "cleanup_completed"
+    fake._fire_event.assert_called_once_with("task_status", job)
+
+    # Anglais, et valeurs inconnues : point d'interrogation plutôt qu'une erreur.
+    fake.hass.config.language = "en"
+    fake._device.status.job = {"completed": True}
+    fake._create_persistent_notification.reset_mock()
+    with patch("homeassistant.util.dt.now", return_value=datetime(2026, 12, 13, 9, 5)):
+        DreameVacuumDataUpdateCoordinator._task_status_changed(fake, 2)
+    assert fake._create_persistent_notification.call_args.args[0].endswith("\n\nFinished at 09:05: ? m² in ? min.")
+
+    # Fausse fin du départ (0 m², 0 min) : pas de notification, l'événement reste émis.
+    fake._device.status.job = {"cleaned_area": 0, "cleaning_time": 0, "completed": True}
+    fake._create_persistent_notification.reset_mock()
+    fake._fire_event.reset_mock()
+    DreameVacuumDataUpdateCoordinator._task_status_changed(fake, 2)
+    fake._create_persistent_notification.assert_not_called()
+    fake._fire_event.assert_called_once_with("task_status", fake._device.status.job)
+
+    # Premier relevé au démarrage (valeur précédente inconnue) : pas de notification.
+    fake._create_persistent_notification.reset_mock()
+    DreameVacuumDataUpdateCoordinator._task_status_changed(fake, None)
+    fake._create_persistent_notification.assert_not_called()

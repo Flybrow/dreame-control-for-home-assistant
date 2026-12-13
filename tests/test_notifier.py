@@ -404,3 +404,23 @@ async def test_action_ignored_without_vacuum_entity(hass):
     await hass.async_block_till_done()
     assert not start
     notifier.stop()
+
+
+async def test_finished_phone_text_in_a_single_language(hass):
+    # Notification du téléphone traduite en anglais et en français seulement : pour une autre
+    # langue, le texte reste en anglais comme le titre (pas de titre anglais et de texte espagnol).
+    notify = async_mock_service(hass, "notify", "mobile_app_phone")
+    hass.config.language = "es"
+    notifier, _ = await _setup(hass)
+    hass.bus.async_fire(EVENT_TASK, {"entity_id": "vacuum.robot", "completed": True, "cleaned_area": 21, "cleaning_time": 34})
+    await hass.async_block_till_done()
+    assert notify[0].data["title"] == "Cleaning finished"
+    assert notify[0].data["message"] == "21 m² in 34 min."
+    notifier.stop()
+    hass.config.language = "fr"
+    notifier, _ = await _setup(hass)
+    hass.bus.async_fire(EVENT_TASK, {"entity_id": "vacuum.robot", "completed": True, "cleaned_area": 21, "cleaning_time": 35})
+    await hass.async_block_till_done()
+    assert notify[-1].data["title"] == "Nettoyage terminé"
+    assert notify[-1].data["message"] == "21 m² en 35 min."
+    notifier.stop()

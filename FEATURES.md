@@ -30,6 +30,7 @@ limits, see the [README](README.md).
 18. [Integration options](#18-integration-options)
 19. [Safe changes](#19-safe-changes)
 20. [Comfort and accessibility](#20-comfort-and-accessibility)
+21. [Good to know](#21-good-to-know)
 
 ---
 
@@ -538,3 +539,77 @@ In *Settings → Devices & services → Dreame Control → Configure*:
   it is back.
 - **After an update**, an already open page offers to reload.
 - **Keyboard** friendly (remote control, menus, Escape to close).
+
+## 21. Good to know
+
+- **Live map rate**: the cloud sends a new robot position every ~2.5–4 s
+  (Xiaomi accounts); the robot glides between positions, about one position
+  behind reality, like the app.
+- **Recovery maps**: most robots keep only 3 versions, each map change pushes
+  out the oldest one. Zones and walls are also saved in Home Assistant (30
+  versions).
+- **Notifications**: if Dreame Vacuum is installed too, both integrations send
+  notifications; turn them off in the options of one of them. An error already
+  present when Home Assistant starts is not notified, and the "auto empty not
+  performed (Do not disturb)" information is only reported when it happens.
+- **Protected map changes**: admins only, in the Dreame Control interface and
+  for the Home Assistant actions that change the map or the robot deeply
+  (`dreame_control.vacuum_delete_map`, `vacuum_restore_map`,
+  `vacuum_merge_segments`, `vacuum_set_restricted_zone`, `vacuum_set_property`,
+  `vacuum.send_command`…) when a user calls them, directly or through a script
+  they run; automations still can, and everyday actions (cleaning,
+  rooms, go to a point) stay open to everyone; refused right away when the robot is offline; one at a
+  time per robot (double click, two tabs); a command refused by the robot is
+  reported as such. If the map changes while editing (another floor), the edit
+  is dropped instead of being written to the wrong map. Before a merge, split or
+  restore, the robot backs up its map when the model supports it (not the D10
+  Plus); without a real confirmation of that backup, you choose whether to go
+  on. Deleting a map or mapping again cannot be undone (the recovery versions of
+  that map go with it): a confirmation says so, and these actions are refused
+  while cleaning, like merging, splitting or renaming a room and switching
+  maps. Carpets, thresholds, furniture and curtains also go through the server
+  (one change at a time, floor checked, robot backup first when the model
+  supports it), but the robot does not acknowledge them; hidden rooms, floor
+  type and carpet settings too (one change at a time, floor and connection
+  checked). The new map choice after mapping also goes through the server,
+  where the robot's answer is checked. Zones and renames are only reported
+  "saved" once the robot acknowledges them; otherwise the interface says they
+  were sent but not yet confirmed. Restoring a version of another floor selects
+  that floor to back it up: if the restore does not go through, the previous
+  floor is selected again. A recovery version is restored by its file: if that version no
+  longer exists, the restore is refused.
+- **Voice commands**: only rooms of the selected map are recognised, by name
+  (up to 3 per sentence); a sentence without a known room ("clean the dishes")
+  is left to other intents. "Start /
+  stop the vacuum" and "send the vacuum home" only work when Home Assistant has a single
+  vacuum.
+- **Backup file**: import lists the schedules before confirming, updates
+  without duplicates, brings the zone versions back into the history and
+  refuses zones from another robot or another map. From another robot, only
+  full-clean schedules are taken over (room numbers and zones make no sense
+  elsewhere).
+- **Switching from Dreame Vacuum**: `dreame_vacuum.*` actions in automations
+  targeting this robot are rewritten to `dreame_control.*`; automations that
+  refer to the device or to an entity by its internal id (device triggers and
+  actions) are listed to be fixed by hand; triggers on this robot's
+  `dreame_vacuum_*` events become `dreame_control_*`. If fixing the automations is
+  interrupted (tab closed), it can be run again from the same browser.
+- **Several floors**: a room or zone schedule only runs when its map is
+  selected on the robot; its rooms can only be changed from that floor.
+- **Schedule times**: in the Home Assistant time zone (shown in Schedules when
+  it differs from the device's). An "advanced" automation (changed in HA
+  outside the Schedules template) is never rewritten by Dreame Control and asks
+  for confirmation before running.
+- **Background image and named cleaning zones**: saved per floor
+  in Home Assistant (the image among its uploaded images); the robot does not
+  know about them. Deleting a map from Dreame Control deletes them too.
+  Administrators only, like the other map changes.
+- **On phones**: one finger scrolls the page, two fingers pan and zoom the map;
+  zones, furniture and other shapes move with one finger.
+- **Wall tablet**: the map pauses when the tab has been hidden for 30 s and
+  resumes as soon as it comes back.
+- **After an update**: an already open page offers to reload. If a tab cannot
+  be loaded (connection lost, or old files replaced by the update), it says so
+  and also offers to reload.
+- **Reduced motion**: when your system asks for it (accessibility setting), the
+  interface's animations are turned off.

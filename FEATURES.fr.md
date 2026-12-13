@@ -31,6 +31,7 @@ l'installation et les limites connues, voir le [README](README.fr.md).
 18. [Options de l'intégration](#18-options-de-lintégration)
 19. [Sécurité des modifications](#19-sécurité-des-modifications)
 20. [Confort et accessibilité](#20-confort-et-accessibilité)
+21. [Bon à savoir](#21-bon-à-savoir)
 
 ---
 
@@ -578,3 +579,88 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
   reprend dès qu'il revient.
 - **Après une mise à jour**, une page déjà ouverte propose de se recharger.
 - Utilisable **au clavier** (télécommande, menus, Échap pour fermer).
+
+## 21. Bon à savoir
+
+- **Cadence de la carte en direct** : le cloud envoie une nouvelle position
+  toutes les ~2,5 à 4 s (comptes Xiaomi) ; le robot glisse d'une position à
+  l'autre, avec environ une position de retard, comme dans l'appli.
+- **Cartes de récupération** : la plupart des robots n'en gardent que 3, chaque
+  modification de carte chasse la plus ancienne. Les zones et murs sont aussi
+  sauvegardés dans Home Assistant (30 versions).
+- **Notifications** : si Dreame Vacuum est aussi installé, les deux
+  intégrations envoient des notifications ; désactivez-les dans les options de
+  l'une d'elles. Une erreur déjà présente au démarrage de Home Assistant n'est
+  pas notifiée, et l'information « vidage automatique non effectué (Ne pas
+  déranger) » n'est signalée qu'au moment où elle se produit.
+- **Modifications de carte protégées** : réservées aux administrateurs, dans
+  l'interface Dreame Control et pour les actions Home Assistant qui modifient la
+  carte ou le robot en profondeur (`dreame_control.vacuum_delete_map`,
+  `vacuum_restore_map`, `vacuum_merge_segments`, `vacuum_set_restricted_zone`,
+  `vacuum_set_property`, `vacuum.send_command`…) quand un utilisateur les
+  appelle, directement ou par un script qu'il lance ; les automatisations le
+  peuvent toujours, et les actions de tous les jours (nettoyer, pièces, aller
+  à un point) restent ouvertes à tous ; refusées tout de suite si le
+  robot est hors ligne ; une seule à la fois par robot (double clic, deux
+  onglets) ; une commande refusée par le robot est signalée comme telle. Si la
+  carte change pendant l'édition (autre étage), l'édition est abandonnée plutôt
+  qu'écrite sur la mauvaise carte. Avant une fusion, une division ou une
+  restauration, la carte est sauvegardée par le robot quand le modèle le permet
+  (pas sur le D10 Plus) ; sans confirmation réelle de cette sauvegarde, vous
+  choisissez de continuer ou non. Supprimer une carte ou relancer une
+  cartographie est irréversible (les versions de récupération de cette carte
+  disparaissent avec elle) : une confirmation le rappelle, et ces actions sont
+  refusées pendant un nettoyage, comme la fusion, la division, le renommage
+  d'une pièce et le changement de carte. Tapis, seuils, meubles et
+  rideaux passent aussi par le serveur (une modification à la fois, étage
+  vérifié, sauvegarde du robot avant quand le modèle le permet), mais le robot
+  n'en accuse pas réception ; pièces masquées, type de sol et réglages des
+  tapis aussi (une modification à la fois, étage et connexion vérifiés). Le
+  choix de la nouvelle carte après une cartographie passe aussi par le serveur,
+  et la réponse du robot y est vérifiée. Les zones et les renommages ne sont
+  annoncés « enregistrés » qu'avec l'accusé de réception du robot ; sinon
+  l'interface indique qu'ils sont envoyés mais pas encore confirmés.
+  Restaurer une version d'un autre étage sélectionne cet étage pour le
+  sauvegarder : si la restauration n'aboutit pas, l'étage d'avant est
+  resélectionné. Une
+  version de récupération est restaurée d'après son fichier : si cette version
+  n'existe plus, la restauration est refusée.
+- **Commandes vocales** : seules les pièces de la carte sélectionnée sont
+  reconnues, par leur nom (jusqu'à 3 par phrase) ; une phrase sans pièce connue
+  (« nettoie la vaisselle ») est laissée aux autres intentions. « Lance / arrête l'aspirateur » et « renvoie-le à la base » ne
+  fonctionnent que s'il n'y a qu'un aspirateur dans Home Assistant.
+- **Sauvegarde dans un fichier** : l'import montre la liste des programmations
+  avant de confirmer, met à jour sans doublon, reprend les versions de zones
+  dans l'historique et refuse les zones d'un autre robot ou d'une autre carte.
+  Depuis un autre robot, seules les programmations de nettoyage complet sont
+  reprises (les numéros de pièce et les zones n'ont pas de sens ailleurs).
+- **Bascule depuis Dreame Vacuum** : les actions `dreame_vacuum.*` des
+  automatisations qui visent ce robot sont réécrites en `dreame_control.*` ;
+  celles qui désignent l'appareil ou une entité par son identifiant interne
+  (déclencheurs et actions « appareil ») sont listées pour être corrigées à la
+  main ; les déclencheurs sur les événements `dreame_vacuum_*` de ce robot
+  deviennent `dreame_control_*`. Si la correction des automatisations est
+  interrompue (onglet fermé),
+  elle peut être relancée depuis le même navigateur.
+- **Plusieurs étages** : une programmation par pièces ou zones ne part que si
+  sa carte est sélectionnée sur le robot ; ses pièces ne se modifient que
+  depuis cet étage.
+- **Heures des programmations** : celles du fuseau horaire de Home Assistant
+  (rappelé dans le Planning s'il diffère de celui de l'appareil). Une
+  automatisation « avancée » (modifiée dans HA hors du modèle du Planning)
+  n'est jamais réécrite par Dreame Control, et demande confirmation avant d'être
+  lancée.
+- **Image de fond et zones de nettoyage nommées** : enregistrées par
+  étage dans Home Assistant (l'image dans ses images téléversées) ; le robot
+  ne les connaît pas. Supprimer une carte depuis Dreame Control les supprime
+  aussi. Réservés aux administrateurs, comme les autres modifications de
+  carte.
+- **Sur téléphone** : un doigt fait défiler la page, deux doigts déplacent et
+  zooment la carte ; les zones, meubles et autres formes se déplacent à un doigt.
+- **Tablette murale** : la carte se met en pause quand l'onglet est caché depuis
+  30 s, et reprend dès qu'il revient.
+- **Après une mise à jour** : une page déjà ouverte propose de se recharger.
+  Si un onglet ne peut pas être chargé (connexion perdue, ou anciens fichiers
+  remplacés par la mise à jour), il le dit et propose aussi de recharger.
+- **Moins d'animations** : si votre système le demande (réglage
+  d'accessibilité), les animations de l'interface sont coupées.

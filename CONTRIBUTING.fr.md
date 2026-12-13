@@ -1,0 +1,56 @@
+# Développer Dreame Control
+
+[![English](https://img.shields.io/badge/lang-English-lightgrey)](CONTRIBUTING.md) [![Français](https://img.shields.io/badge/lang-Fran%C3%A7ais-blue)](CONTRIBUTING.fr.md)
+
+Construction, tests et vérifications. Pour les fonctions, voir le
+[README](README.fr.md) et [FEATURES.fr.md](FEATURES.fr.md) ; bugs et idées
+sont les bienvenus dans les [issues](https://github.com/Flybrow/dreame-control-for-home-assistant/issues).
+
+- `scripts/sync_upstream.py [tag]` régénère le backend de l'appareil depuis
+  Tasshack/dreame-vacuum (version dans `upstream/VERSION`, commit vérifié dans
+  `upstream/COMMIT`), sans la carte payante ; chaque transformation est vérifiée
+  et échoue clairement si l'amont change.
+- Interface : `frontend/` (TypeScript + Lit) : `npm ci && npm run build`. Le
+  bundle est versionné dans `custom_components/dreame_control/control/www/` :
+  un point d'entrée chargé sur chaque page de Home Assistant, servi sous
+  `/dreame_control_static/<empreinte>/dreame-control.js`, et des morceaux
+  chargés à la demande (`chunks/`, langues et onglets moins utilisés). Le build
+  échoue en cas de dépendance circulaire entre modules.
+- **Vérifications** : `scripts/check.sh` lance les vérifications locales
+  (types, tests de l'interface avec Vitest — dont des tests de composants dans
+  un DOM, `frontend/test/dom/` — et leur couverture, bundle à jour, analyse statique ruff, tests
+  pytest ; `CHECK_SYNC=1` ajoute le contrôle du code amont généré).
+  Le CI fait de même, plus hassfest et la validation HACS, avec les tests Python sur la version minimale annoncée
+  (2026.10) et sur la plus récente que l'outil de test de Home Assistant
+  propose (il suit HA avec retard), charge l'intégration avec la **dernière**
+  version publiée de Home Assistant (`scripts/import_check.py`, qui échoue si pip n'a pas pu installer cette
+  dernière version), et vérifie que
+  le code amont généré correspond au script de synchro ; il tourne aussi chaque
+  semaine sans nouveau commit.
+  Couverture des tests : `npm run coverage` (dans `frontend/`) affiche celle de
+  l'interface par fichier, `pytest --cov` celle du serveur (code propre au
+  projet, pas le code amont généré) ; `scripts/check.sh` et le CI échouent sous
+  les planchers fixés dans `frontend/vitest.config.mjs` et `.coveragerc`, à
+  relever quand des tests sont ajoutés. Un test de contrat vérifie que
+  chaque commande et action appelée par l'interface existe côté serveur, et un
+  autre que les fichiers de workflow du CI sont valides.
+- **Comparaison visuelle** (CI, job `visual`) : 13 scènes du mode démo
+  (`frontend/demo/visual.mjs`) comparées aux images de référence de
+  `frontend/visual/baseline/` ; le CI échoue au-delà de 0,1 % de pixels
+  différents et joint les captures et les différences. Les références sont
+  produites par le CI (Ubuntu 24.04, Chrome de Puppeteer à version fixe) : après
+  un changement voulu de l'interface, `scripts/visual_baseline.sh` reprend les
+  captures du dernier passage en échec ; les regarder avant de les commiter.
+  `npm run visual` compare aussi en local (les polices diffèrent hors du CI).
+- Démo avec un logement fictif : `npm run build`, puis servir `frontend/demo/`
+  et ouvrir `index.html?dark=1` (`&narrow=1`, `&tab=1`, `&lang=en`, `&card=1`,
+  `&loading=1`…).
+  `BROWSER=<chemin de Chrome ou Edge> npm run shots` régénère les captures du
+  README (français et anglais) et signale toute erreur JavaScript, une carte
+  vide ou un mauvais onglet (`SHOTS_DIR=<dossier>` pour écrire ailleurs).
+- `scripts/smoke_ha.py` : contrôle **en lecture seule** d'un Home Assistant
+  après une mise à jour (carte, étage, conditions et dernières traces des
+  programmations, journal) ; l'abonnement à la carte demande une carte au
+  robot ; `HA_INSECURE=1` pour un certificat auto-signé. Jeton d'un compte
+  **administrateur** requis : une lecture refusée est signalée comme problème.
+  Les messages de Dreame Vacuum (s'il est installé) ne sont pas comptés.

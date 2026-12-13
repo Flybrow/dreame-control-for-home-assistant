@@ -3,7 +3,7 @@
 ## Non publié
 
 - **Carte Lovelace : sections repliables plus visibles** : les sections repliables (réglages du nettoyage, programmations Home Assistant et du robot, gestion des zones et de la carte) sont présentées dans un encadré teinté, avec la flèche dans une pastille ronde. La page Dreame Control ne change pas.
-- **Dépôt renommé** en `Flybrow/dreame-control-for-home-assistant` (les anciens liens redirigent ; dépôt personnalisé HACS : rien à faire, ou le rajouter avec la nouvelle adresse). **Démo en ligne** dans le navigateur (logement fictif) : https://flybrow.github.io/dreame-control-for-home-assistant/?lang=fr. README : aperçu animé et liste des modèles compatibles.
+- **Dépôt renommé** en `Flybrow/dreame-control-for-home-assistant` (les anciens liens redirigent ; dépôt personnalisé HACS : rien à faire, ou le rajouter avec la nouvelle adresse). **Démo en ligne** dans le navigateur (logement fictif) : https://flybrow.github.io/dreame-control-for-home-assistant/?lang=fr. README raccourci, avec un aperçu animé et les modèles compatibles ; les conseils passent dans FEATURES.fr.md (Bon à savoir), le développement dans CONTRIBUTING.fr.md.
 
 ## 1.6.2 — 2026-12-12
 

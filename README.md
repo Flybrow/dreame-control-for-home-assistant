@@ -1,18 +1,22 @@
-# Dreame Control
+# Dreame Control for Home Assistant
 
-[![English](https://img.shields.io/badge/lang-English-blue)](README.md) [![Français](https://img.shields.io/badge/lang-Fran%C3%A7ais-lightgrey)](README.fr.md)
+[![English](https://img.shields.io/badge/lang-English-blue)](README.md) [![Français](https://img.shields.io/badge/lang-Fran%C3%A7ais-lightgrey)](README.fr.md) [![Live demo](https://img.shields.io/badge/demo-try%20it%20online-03a9f4)](https://flybrow.github.io/dreame-control-for-home-assistant/?lang=en) [![HACS](https://img.shields.io/badge/HACS-Custom-41BDF5)](https://hacs.xyz/) [![Release](https://img.shields.io/github/v/release/Flybrow/dreame-control-for-home-assistant)](https://github.com/Flybrow/dreame-control-for-home-assistant/releases)
 
-A free, all-in-one Home Assistant integration for Dreame robot vacuums, with a
-complete visual interface: live map, room / zone cleaning, map editor,
-schedules, settings, maintenance and history — everything the mobile app does,
-in your Home Assistant theme.
+A free, all-in-one Home Assistant integration for Dreame robot vacuums (also
+MOVA, TROUVER and Xiaomi Mi Home models), with a complete visual interface and
+Lovelace map card: live map, room / zone cleaning, map editor, schedules,
+settings, maintenance and history — everything the mobile app does, in your
+Home Assistant theme.
 
-![Live map and room cleaning](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/en/clean-dark.png)
+![Live map, room cleaning, 3D view, map editor, schedules and settings](https://raw.githubusercontent.com/Flybrow/dreame-control-for-home-assistant/main/assets/en/demo.gif)
+
+**[Try the live demo](https://flybrow.github.io/dreame-control-for-home-assistant/?lang=en)** in
+your browser (fictitious home, nothing to install).
 
 > **Version 1.6.2.** Used daily on a DreameBot D10 Plus; features specific to
 > other models (camera, mop washing, carpet recognition…) are not yet
 > confirmed everywhere (see [Tested](#tested)). Feedback welcome in the
-> [issues](https://github.com/Flybrow/ha-dreame-control/issues).
+> [issues](https://github.com/Flybrow/dreame-control-for-home-assistant/issues).
 
 ## Features
 
@@ -98,19 +102,42 @@ Full list, tab by tab: [FEATURES.md](FEATURES.md).
 
 | Map editor | Schedules | Phone |
 |---|---|---|
-| ![Editor](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/en/editor-dark.png) | ![Schedules](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/en/planning-light.png) | ![Phone](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/en/phone-light.png) |
+| ![Editor](https://raw.githubusercontent.com/Flybrow/dreame-control-for-home-assistant/main/assets/en/editor-dark.png) | ![Schedules](https://raw.githubusercontent.com/Flybrow/dreame-control-for-home-assistant/main/assets/en/planning-light.png) | ![Phone](https://raw.githubusercontent.com/Flybrow/dreame-control-for-home-assistant/main/assets/en/phone-light.png) |
 
 | 3D view | Settings (with search) | Dashboard tile |
 |---|---|---|
-| ![3D view](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/en/3d-dark.png) | ![Settings](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/en/settings-dark.png) | ![Tile](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/en/tile-light.png) |
+| ![3D view](https://raw.githubusercontent.com/Flybrow/dreame-control-for-home-assistant/main/assets/en/3d-dark.png) | ![Settings](https://raw.githubusercontent.com/Flybrow/dreame-control-for-home-assistant/main/assets/en/settings-dark.png) | ![Tile](https://raw.githubusercontent.com/Flybrow/dreame-control-for-home-assistant/main/assets/en/tile-light.png) |
 
 *Screenshots show a fictional home (demo mode).*
+
+## Compatible models
+
+Dreame Control uses the device backend of
+[Dreame Vacuum](https://github.com/Tasshack/dreame-vacuum) (version in
+[`upstream/VERSION`](upstream/VERSION)), so it targets the same robots, on a
+Dreamehome, Xiaomi Mi Home, MOVAhome or TROUVER account. For example:
+
+- **Dreame**: D9, D10 Plus, D10s, D20, D30, L10 / L10s (Pro, Ultra, Heat),
+  L20 Ultra, L30 / L40 / L50 / L60 Ultra, X10 / X20 / X30 / X40 / X50 / X60
+  (Pro, Ultra, Master), Z10 Pro, W10 / W20, S10 to S60, F9 / F10 / F20, Matrix10.
+- **Xiaomi (Mi Home)**: Mi Robot Vacuum-Mop (2, 2 Pro+, 2 Ultra), X10, X10+,
+  X20+, Omni 2, Omni M30S, S10+, 1T.
+- **MOVA**: E, G, L, M, P, S, V and Z series (P10 Pro Ultra, E30 Ultra,
+  V50 Ultra, Z60 Ultra…).
+- **TROUVER**: E10 to E50, M1, P50, P70, S10, S70, V50, Z50 to Z70.
+
+Full list with model codes:
+[supported devices](https://dreame-vacuum.tasshack.com/guide/more/supported-devices)
+(the most recent models may need a newer version of the backend). Tested daily
+on a **DreameBot D10 Plus** only: the interface adapts to what each model
+reports, and anything wrong on yours is welcome in the
+[issues](https://github.com/Flybrow/dreame-control-for-home-assistant/issues).
 
 ## Installation
 
 1. HACS → search for **Dreame Control**. If it is not listed yet (inclusion in
    the default catalogue pending): *Custom repositories* → add
-   `https://github.com/Flybrow/ha-dreame-control`, type *Integration*.
+   `https://github.com/Flybrow/dreame-control-for-home-assistant`, type *Integration*.
 2. Download **Dreame Control**, restart Home Assistant (2026.10 or newer).
 3. *Settings → Devices & services → Add integration → Dreame Control*.
    - If **Dreame Vacuum** is installed, choose *Import from Dreame Vacuum*:

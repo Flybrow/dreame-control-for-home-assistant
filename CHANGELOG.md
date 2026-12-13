@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Lovelace card: collapsible sections easier to spot**: the collapsible sections (cleaning settings, Home Assistant and robot schedules, zone and map management) are shown in a tinted box, with the arrow in a round badge. The Dreame Control page is unchanged.
+- **Repository renamed** to `Flybrow/dreame-control-for-home-assistant` (old links redirect; HACS custom repository: nothing to do, or re-add it with the new address). **Live demo** in the browser (fictitious home): https://flybrow.github.io/dreame-control-for-home-assistant/?lang=en. README: animated overview and list of compatible models.
 
 ## 1.6.2 — 2026-12-12
 

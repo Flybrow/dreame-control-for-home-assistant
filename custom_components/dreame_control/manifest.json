@@ -16,9 +16,9 @@
     "panel_custom",
     "websocket_api"
   ],
-  "documentation": "https://github.com/Flybrow/ha-dreame-control",
+  "documentation": "https://github.com/Flybrow/dreame-control-for-home-assistant",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/Flybrow/ha-dreame-control/issues",
+  "issue_tracker": "https://github.com/Flybrow/dreame-control-for-home-assistant/issues",
   "requirements": [
     "numpy",
     "pycryptodome",

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.5 — 2026-12-13
 
 - **Fixes (audit)**:
   - Switching robots while both are cleaning: the previous robot's progress (percentage, ticked rooms) no longer stays shown for the other one.

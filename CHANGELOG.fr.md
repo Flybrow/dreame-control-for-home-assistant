@@ -1,6 +1,6 @@
 # Journal des modifications
 
-## Non publié
+## 1.6.5 — 2026-12-13
 
 - **Corrections (audit)** :
   - Changement de robot pendant deux nettoyages : la progression (pourcentage, pièces cochées) du robot précédent ne reste plus affichée pour l'autre.

@@ -135,6 +135,11 @@ export class DcSchedulesSection extends SectionBase {
   /** Liste illisible : pas de nombre dans le titre (« 0 » serait faux). */
   @state() private _listFailed = false;
 
+  /** Éditeur de HA depuis l'éditeur : quitter la page perd les modifications en cours. */
+  private _openDraftInHa(id: string | undefined) {
+    if (!this.isDirty() || confirm(this.t("unsaved_confirm"))) openInHa(id);
+  }
+
   isDirty(): boolean {
     return (!!this._draft && this._changed) || (this._robotEditing && !!this._robot?.isDirty());
   }
@@ -505,7 +510,7 @@ export class DcSchedulesSection extends SectionBase {
       </div>
       ${draft.source?.id
         ? html`<div class="actions">
-            <button class="btn" @click=${() => openInHa(draft.source!.id)}>${icon(mdiOpenInNew, 18)} ${this.t("open_in_ha")}</button>
+            <button class="btn" @click=${() => this._openDraftInHa(draft.source!.id)}>${icon(mdiOpenInNew, 18)} ${this.t("open_in_ha")}</button>
             <button class="btn danger" @click=${() => this._delete(draft.source!).then((done) => done && this._close())}>${icon(mdiDelete, 18)} ${this.t("delete")}</button>
           </div>`
         : nothing}

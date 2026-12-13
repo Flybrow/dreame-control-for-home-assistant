@@ -393,7 +393,8 @@ export class MapModel {
       this.layers.set(type, runs);
       if (!room) continue;
       for (let i = 0; i + 2 < runs.length; i += 3) {
-        cells.set(room, (cells.get(room) ?? 0) + runs[i + 2]);
+        // Surface au sol : les murs de la pièce (100 + n) restent touchables mais ne comptent pas.
+        if (type < 100) cells.set(room, (cells.get(room) ?? 0) + runs[i + 2]);
         const sy = height - 1 - runs[i + 1];
         // Données hors grille ignorées (fill() avec un début négatif remplirait la fin).
         if (sy < 0 || sy >= height || runs[i] < 0 || runs[i] >= width) continue;

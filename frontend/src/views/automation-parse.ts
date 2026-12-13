@@ -32,6 +32,9 @@ export const parseEditable = (config: Record<string, any>): EditableSchedule | u
   const foreign: ForeignParts = { triggers: [], conditions: [] };
   const schedule = parseWith(config, foreign);
   if (!schedule || !(foreign.triggers.length || foreign.conditions.length)) return undefined;
+  // Plus aucun déclencheur à nous (heure remplacée dans HA) : l'éditeur ne pourrait ni
+  // l'enregistrer ni garder ses jours (leur condition suit nos déclencheurs) : personnalisée.
+  if (!schedule.timeEnabled && !schedule.triggers.length) return undefined;
   // Ajouts qui changeraient le sens de ce que réécrit l'éditeur : personnalisée.
   // - Un repère « dc: » imbriqué (dans un « ou », un « non »…) : l'éditeur ne le relit pas
   //   et en réécrirait un au premier niveau (« étage 3 OU X » deviendrait « étage 3 »).
@@ -94,6 +97,8 @@ const parseWith = (config: Record<string, any>, foreign?: ForeignParts): SimpleS
       continue;
     }
     if (!isExtraTriggerId(tr.id) && (tr.trigger ?? tr.platform) === "time") {
+      // Heure désactivée dans HA : l'éditeur la montrerait active (et l'agenda annoncerait un départ).
+      if (tr.enabled === false) return undefined;
       const at: unknown[] = Array.isArray(tr.at) ? tr.at : [tr.at];
       if (timeTrigger || !at.length || !at.every((t) => typeof t === "string" && /^\d{2}:\d{2}(:\d{2})?$/.test(t))) return undefined;
       timeTrigger = true;
@@ -138,7 +143,7 @@ const parseWith = (config: Record<string, any>, foreign?: ForeignParts): SimpleS
       s.conditions.push(extra);
     }
     else if (c.alias === "dc:map") {
-      const mapId = mapOfTemplate(c.value_template);
+      const mapId = mapOfCondition(c);
       if (mapId === undefined) return undefined;
       s.mapId = mapId;
     } else return undefined;
@@ -163,6 +168,9 @@ const parseWith = (config: Record<string, any>, foreign?: ForeignParts): SimpleS
       if (SCHEDULE_SELECTS.includes(key) && service === "select.select_option" && typeof a.data?.option === "string") s.settings[key] = a.data.option;
       else if (SCHEDULE_SWITCHES.includes(key) && (service === "switch.turn_on" || service === "switch.turn_off")) s.settings[key] = service === "switch.turn_on";
       else return undefined;
+    } else if ((a.alias === "dc:clean_all" || a.alias === "dc:clean") && a.enabled === false) {
+      // Nettoyage désactivé dans HA : pas représentable (rien ne partirait).
+      return undefined;
     } else if (a.alias === "dc:clean_all") {
       // Nettoyage complet en plusieurs passages (toutes les pièces de l'étage).
       if (clean || (a.action ?? a.service) !== "dreame_control.vacuum_clean_segment") return undefined;
@@ -238,7 +246,18 @@ export const timeoutHours = (timeout: unknown): number | undefined => {
 };
 
 
-/** Étage comparé dans le modèle de la condition de carte (`… | int(-1) == 3`). */
+/** Condition de carte telle que la génère le Planning (`state_attr(…, 'selected_map_id') | int(-1) == 3`).
+ * Désactivée ou changée dans HA (« == 3 or … == 4 ») : pas représentable, sinon le réenregistrement
+ * la réécrirait. */
+const MAP_TEMPLATE = /^\{\{ state_attr\('[^']+', 'selected_map_id'\) \| int\(-1\) == (\d+) \}\}$/;
+const mapOfCondition = (c: Record<string, any>): number | undefined => {
+  // « enabled: true » : laissé par HA quand la condition est réactivée.
+  if (c.condition !== "template" || c.enabled === false || !Object.keys(c).every((k) => ["alias", "condition", "value_template", "enabled"].includes(k))) return undefined;
+  const match = MAP_TEMPLATE.exec(String(c.value_template ?? ""));
+  return match ? Number(match[1]) : undefined;
+};
+
+/** Étage comparé dans le modèle de la condition de carte (`… | int(-1) == 3`), pour l'agenda. */
 export function mapOfTemplate(template: unknown): number | undefined {
   const match = /==\s*(\d+)/.exec(String(template ?? ""));
   return match ? Number(match[1]) : undefined;

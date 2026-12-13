@@ -91,6 +91,25 @@ describe("RobotAnimator", () => {
     expect(frames).toHaveLength(1);
   });
 
+  it("cap passant ±180° puis même position reçue de nouveau : pas de nouvelle animation", () => {
+    const anim = new RobotAnimator(vi.fn(), vi.fn());
+    const prev = model({ x: 0, y: 0, angle: 170 });
+    anim.update(prev);
+    // 170° → -170° : le plus court chemin passe par 180° (angle mémorisé déroulé : 190°).
+    anim.update(model({ x: 1000, y: 0, angle: -170 }), prev);
+    frame(1000 + 2500);
+    expect(anim.animating).toBe(false);
+    anim.update(model({ x: 1000, y: 0, angle: -170 }), prev);
+    expect(anim.animating).toBe(false);
+    expect(frames).toHaveLength(0);
+    // Pendant l'animation aussi : même cible à 360° près, pas relancée.
+    anim.update(model({ x: 2000, y: 0, angle: -170 }), prev);
+    frame(1000 + 2600);
+    const pose = anim.pose;
+    anim.update(model({ x: 2000, y: 0, angle: 190 }), prev);
+    expect(anim.pose).toBe(pose);
+  });
+
   it("carte retirée puis remise dans la page pendant l'animation : robot posé à sa cible", () => {
     const anim = new RobotAnimator(vi.fn(), vi.fn());
     const prev = model({ x: 0, y: 0, angle: 0 }, 3);

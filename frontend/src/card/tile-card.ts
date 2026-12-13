@@ -91,7 +91,7 @@ export class DreameControlTileCard extends LitElement {
     if (!this.hass || !device) return;
     // Focus rendu au bouton d'ouverture de la tuile à la fermeture (même après un clic souris).
     const opener = this.renderRoot.querySelector<HTMLElement>("button.badge") ?? undefined;
-    const popup = openPopup(this.hass, device, this._config?.name || device.name, opener);
+    const popup = openPopup(this.hass, device, this._name(device), opener);
     // Fenêtre fermée : plus aucune référence (sinon tout son contenu reste en mémoire).
     popup.addEventListener("closed", () => {
       if (this._popup === popup) this._popup = undefined;
@@ -107,10 +107,17 @@ export class DreameControlTileCard extends LitElement {
     this.hass?.callService("vacuum", service, { entity_id: vacuum }).catch(() => undefined);
   }
 
+  /** Nom affiché (tuile, bouton, fenêtre) : celui de la configuration, sauf quand le menu
+   * permet de choisir parmi plusieurs robots (nom du robot choisi). */
+  private _name(device: DeviceInfo): string {
+    const menu = this._config?.selector !== false && (this._devices ?? []).length > 1;
+    return (!menu && this._config?.name) || device.name;
+  }
+
   /** Nom du robot ; avec plusieurs robots, un menu pour en choisir un autre (sans ouvrir la fenêtre). */
   private _renderName(device: DeviceInfo) {
     const devices = this._devices ?? [];
-    const name = this._config?.name && devices.length < 2 ? this._config.name : device.name;
+    const name = this._name(device);
     if (this._config?.selector === false || devices.length < 2) return html`<div class="name">${name}</div>`;
     const stop = (e: Event) => e.stopPropagation();
     return html`<label class="name pick" @click=${stop} @pointerdown=${stop}>
@@ -159,7 +166,7 @@ export class DreameControlTileCard extends LitElement {
         <div class="head">
           <!-- Ouverture au clavier : un vrai bouton (la tuile contient d'autres boutons et une
                liste ; elle ne peut pas être elle-même un bouton). -->
-          <button class="badge" aria-label=${this._config?.name || device!.name} aria-haspopup="dialog">
+          <button class="badge" aria-label=${this._name(device!)} aria-haspopup="dialog">
             ${icon(mdiRobotVacuum, 22)}
           </button>
           <div class="text">

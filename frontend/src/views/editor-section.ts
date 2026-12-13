@@ -157,6 +157,8 @@ export class DcEditorSection extends SectionBase {
       this._roomsTool.onSplitChange(shape);
       return;
     }
+    // Forme disparue entre-temps (nouvelle carte pendant le geste, formes recréées) : sans effet.
+    if (!this._shapes.some((s) => s.id === shape.id)) return;
     this._shapes = this._shapes.map((s) => (s.id === shape.id ? shape : s));
     this._dirty = true;
   }
@@ -167,6 +169,7 @@ export class DcEditorSection extends SectionBase {
       this._roomsTool.onSplitDelete();
       return;
     }
+    if (!this._shapes.some((s) => s.id === shape.id)) return;
     this._shapes = this._shapes.filter((s) => s.id !== shape.id);
     this._dirty = true;
   }

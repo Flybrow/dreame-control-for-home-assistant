@@ -173,6 +173,27 @@ describe("tuile : choix du robot", () => {
     const { tile } = await mountTile({ selector: false }, states, { devices: two });
     expect(root(tile).querySelector("select")).toBeNull();
   });
+
+  it("menu désactivé avec plusieurs robots : nom configuré partout (tuile, bouton, fenêtre)", async () => {
+    const { tile } = await mountTile({ name: "Mon robot", selector: false }, states, { devices: two });
+    expect(root(tile).querySelector(".name")!.textContent).toBe("Mon robot");
+    expect(root(tile).querySelector("button.badge")!.getAttribute("aria-label")).toBe("Mon robot");
+    root(tile).querySelector<HTMLElement>("ha-card")!.click();
+    expect(popups()[0].heading).toBe("Mon robot");
+  });
+
+  it("autre robot choisi dans le menu : son nom partout (tuile, bouton, titre de la fenêtre)", async () => {
+    const { tile } = await mountTile({ name: "Mon robot" }, states, { devices: two });
+    const select = root(tile).querySelector("select")!;
+    select.value = "r2";
+    select.dispatchEvent(new Event("change"));
+    await settle(tile);
+    expect(root(tile).querySelector(".name span")!.textContent).toBe("Étage");
+    expect(root(tile).querySelector("button.badge")!.getAttribute("aria-label")).toBe("Étage");
+    root(tile).querySelector<HTMLElement>("ha-card")!.click();
+    expect(popups()[0].heading).toBe("Étage");
+    expect(popups()[0].device!.entry_id).toBe("r2");
+  });
 });
 
 describe("tuile : fenêtre", () => {

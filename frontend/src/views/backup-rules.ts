@@ -90,7 +90,8 @@ export const importablesOf = (automations: unknown[]): Importable[] =>
 
 /**
  * Empreinte d'une programmation : même heure, mêmes jours, même nettoyage, mêmes réglages
- * (puissance, passages, réglages du robot, présence, « pas deux fois ») = doublon. Le nom n'en fait pas partie.
+ * (puissance, passages, réglages du robot, présence et ses entités, zones nommées, « pas deux fois ») = doublon.
+ * Le nom n'en fait pas partie.
  */
 export const signature = (s: SimpleSchedule) =>
   JSON.stringify([
@@ -99,11 +100,13 @@ export const signature = (s: SimpleSchedule) =>
     s.mode,
     [...s.rooms].sort((a, b) => a - b),
     s.zones,
+    [...(s.namedZones ?? [])].sort(),
     s.mapId,
     s.suction,
     s.repeats,
     Object.entries(s.settings ?? {}).sort(([a], [b]) => a.localeCompare(b)),
     s.presence,
+    s.presenceEntities ? [...s.presenceEntities].sort() : null,
     s.presence === "wait" ? s.waitHours : null,
     s.notToday,
     s.timeEnabled,

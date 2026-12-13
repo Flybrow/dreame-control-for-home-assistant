@@ -315,6 +315,23 @@ describe("formes modifiées sur la carte", () => {
   });
 });
 
+describe("carte mise à jour pendant un geste", () => {
+  it("forme glissée puis relâchée après une nouvelle carte (formes recréées) : rien à enregistrer", async () => {
+    const { el } = await setup({ model: baseModel(3, { noGo: [[[0, 0], [100, 0], [100, 100], [0, 100]]] }) });
+    const [shape] = el.mapState().shapes;
+    // Zone changée ailleurs (autre écran, appli) : nouvelle carte, formes recréées.
+    el.model = baseModel(3, { noGo: [[[0, 0], [200, 0], [200, 200], [0, 200]]] });
+    await el.updateComplete;
+    expect(el.mapState().shapes[0].id).not.toBe(shape.id);
+    // Relâchement du geste commencé sur l'ancienne forme : sans effet.
+    el.onShapeChange({ ...shape, points: [10, 10, 110, 110] });
+    el.onShapeDelete(shape);
+    await el.updateComplete;
+    expect(el.isDirty()).toBe(false);
+    expect(el.mapState().shapes).toHaveLength(1);
+  });
+});
+
 describe("autre étage", () => {
   it("étage changé avec des modifications : abandonnées, et dit", async () => {
     const { el } = await setup();

@@ -131,3 +131,30 @@ def test_cleanup_completed_notification_gives_end_time_and_area():
     fake._create_persistent_notification.reset_mock()
     DreameVacuumDataUpdateCoordinator._task_status_changed(fake, None)
     fake._create_persistent_notification.assert_not_called()
+
+
+async def test_upstream_cleanup_keeps_named_zone_buttons(hass):
+    # Au démarrage, l'amont retire du registre les boutons qu'il ne connaît pas : les boutons
+    # des zones nommées (à nous) étaient supprimés puis recréés à chaque démarrage.
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.dreame_control.button import BUTTONS
+    from custom_components.dreame_control.const import DOMAIN
+    from custom_components.dreame_control.entity import remove_entities
+
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    reg = er.async_get(hass)
+    zone = reg.async_get_or_create(
+        "button", DOMAIN, "aa:bb_cleaning_zone_abc123", config_entry=entry,
+        suggested_object_id="robot_clean_sofa", translation_key="cleaning_zone",
+    )
+    gone = reg.async_get_or_create(
+        "button", DOMAIN, "aa:bb_old_button", config_entry=entry,
+        suggested_object_id="robot_old_button", translation_key="old_button",
+    )
+    remove_entities(hass, entry, SimpleNamespace(device=SimpleNamespace()), "button", BUTTONS)
+    assert reg.async_get(zone.entity_id) is not None
+    # Un vrai bouton disparu de l'amont est toujours retiré.
+    assert reg.async_get(gone.entity_id) is None

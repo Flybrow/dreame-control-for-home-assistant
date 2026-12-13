@@ -32,10 +32,14 @@ export const nextAt = (times: readonly string[], days: readonly number[], from =
   let next: Date | undefined;
   for (const time of times) {
     const [h, m] = time.split(":").map(Number);
-    for (let i = 0; i < 8; i++) {
+    // Deux semaines : un seul jour choisi, sauté au passage à l'heure d'été, renvoie à la suivante.
+    for (let i = 0; i < 15; i++) {
       const wall = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + i, h, m);
       const weekday = (new Date(wall).getUTCDay() + 6) % 7; // 0 = lundi
       const at = fromWallClock(wall, tz);
+      // Heure sautée au passage à l'heure d'été (02:30 n'existe pas ce jour-là) : comme HA, pas
+      // de départ ce jour-là.
+      if (wallClock(at, tz) !== wall) continue;
       if (at > from && days.includes(weekday)) {
         if (!next || at < next) next = at;
         break;

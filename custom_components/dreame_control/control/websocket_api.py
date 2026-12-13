@@ -16,7 +16,7 @@ from .const import DATA_STREAMS
 from .devices import DeviceNotFound, describe_devices, get_coordinator
 from .map_stream import RELOAD, async_subscribe, build_payload
 from .native_map import NoMapCamera, async_subscribe_native
-from .ws_util import error_text, log_failure, send_unknown_device
+from .ws_util import error_text, log_failure, send_unknown_device, ws_guard
 
 ERR_NOT_FOUND = "not_found"
 
@@ -146,14 +146,10 @@ def _open_stream(
     }
 )
 @websocket_api.async_response
+@ws_guard
 async def ws_history_map(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Carte d'un nettoyage passé (1 = le plus récent), avec son trajet."""
-    try:
-        coordinator = get_coordinator(hass, msg["entry_id"])
-    except DeviceNotFound:
-        send_unknown_device(connection, msg["id"])
-        return
-    device = coordinator.device
+    device = get_coordinator(hass, msg["entry_id"]).device
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
 

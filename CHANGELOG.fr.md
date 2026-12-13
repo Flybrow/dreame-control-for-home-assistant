@@ -2,6 +2,16 @@
 
 ## Non publié
 
+- **Corrections (audit)** :
+  - Changement de robot pendant deux nettoyages : la progression (pourcentage, pièces cochées) du robot précédent ne reste plus affichée pour l'autre.
+  - Planning : « Ouvrir dans HA » depuis l'éditeur demande confirmation s'il y a des modifications non enregistrées (elles étaient perdues sans prévenir).
+  - Planning : une programmation dont la condition d'étage, l'heure ou le nettoyage ont été désactivés ou modifiés dans Home Assistant devient « personnalisée » au lieu d'être réécrite au prochain enregistrement (et l'Agenda n'annonce plus un départ qui n'aura pas lieu) ; de même pour une programmation dont l'heure a été remplacée dans HA par un autre déclencheur.
+  - Agenda : une heure sautée au passage à l'heure d'été (02:30 le dernier dimanche de mars) n'est plus annoncée ce jour-là, comme Home Assistant.
+  - Import d'une sauvegarde : une programmation différente seulement par ses zones nommées ou les entités de sa présence n'est plus ignorée comme doublon.
+  - Tuile : avec plusieurs robots, le nom affiché, celui du bouton et le titre de la fenêtre sont toujours ceux du robot affiché.
+  - Boutons des zones de nettoyage nommées : ils ne sont plus supprimés puis recréés à chaque démarrage de Home Assistant.
+  - Carte en direct : plus de nouvelle animation inutile du robot quand son cap passe ±180° ; surface des pièces sans leurs murs (modèles qui les signalent) ; un geste sur une forme pendant l'arrivée d'une nouvelle carte ne marque plus l'éditeur comme modifié.
+  - Carte d'un nettoyage passé : une erreur de rendu affiche son vrai message au lieu de « Unknown error ».
 - **Notification « Nettoyage terminé » de Home Assistant** (cloche) : elle indique maintenant l'heure de fin, la surface et la durée (« Terminé à 15:43 : 21 m² en 34 min. »), pour distinguer plusieurs fins de nettoyage dans la liste. La fausse fin que le robot signale parfois au départ d'un nettoyage (0 m², 0 min) ne crée plus de notification, comme sur le téléphone. Langues de Home Assistant sans traduction de l'interface : « 15:43 · 21 m² · 34 min ».
 - **Documentation** : FEATURES.fr.md décrit la progression avec plusieurs passages (et ses limites, dans Bon à savoir), les passages en tête des réglages du nettoyage, le robot qui suit son trajet et l'encadré des sections repliables de la carte Lovelace ; README : progression avec plusieurs passages testée sur le D10 Plus ; CONTRIBUTING.fr.md : publication de la démo en ligne.
 

@@ -445,4 +445,24 @@ describe("Planning : programmation existante", () => {
     await click(el, buttons(el).find((b) => b.classList.contains("btn") && b.textContent!.trim() === fr("open_in_ha")));
     expect(pushState.mock.calls[0][2]).toBe("/config/automation/edit/matin");
   });
+
+  it("« Ouvrir dans HA » avec des modifications en cours : confirmation d'abord (refus : on reste)", async () => {
+    const pushState = vi.spyOn(history, "pushState").mockImplementation(() => undefined);
+    const confirm = vi.fn((_text: string) => false);
+    vi.stubGlobal("confirm", confirm);
+    const { el } = await setup({ autos: [simple("automation.matin", "matin", "Matin")] });
+    await openList(el);
+    await click(el, byLabel(el, itemLabel("edit", "Matin")));
+    const name = el.shadowRoot.querySelector<HTMLInputElement>('input[type="text"]')!;
+    name.value = "Matin modifié";
+    name.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    await el.updateComplete;
+    const open = () => buttons(el).find((b) => b.classList.contains("btn") && b.textContent!.trim() === fr("open_in_ha"));
+    await click(el, open());
+    expect(confirm).toHaveBeenCalledWith(fr("unsaved_confirm"));
+    expect(pushState).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    await click(el, open());
+    expect(pushState.mock.calls[0][2]).toBe("/config/automation/edit/matin");
+  });
 });

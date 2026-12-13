@@ -320,6 +320,14 @@ describe("nextOccurrence", () => {
     expect(next?.toISOString()).toBe("2026-03-29T08:00:00.000Z");
   });
 
+  it("heure sautée au passage à l'heure d'été (02:30 le 29 mars à Paris) : ce jour-là, pas de départ (comme HA)", () => {
+    const from = new Date(Date.UTC(2026, 2, 28, 12, 0));
+    // Tous les jours à 02:30 : le dimanche 29, 02:30 n'existe pas ; lundi 30, 02:30 (UTC+2).
+    expect(nextOccurrence(s({ time: "02:30", days: [0, 1, 2, 3, 4, 5, 6] }), from, "Europe/Paris")?.toISOString()).toBe("2026-03-30T00:30:00.000Z");
+    // Le dimanche seulement : le suivant.
+    expect(nextOccurrence(s({ time: "02:30", days: [6] }), from, "Europe/Paris")?.toISOString()).toBe("2026-04-05T00:30:00.000Z");
+  });
+
   it("jour choisi seulement, et aucun jour = jamais", () => {
     const from = new Date(Date.UTC(2026, 2, 2, 8, 0)); // lundi
     const wednesday = nextOccurrence(s({ time: "10:00", days: [2] }), from, "Europe/Paris");
@@ -615,5 +623,58 @@ describe("zones de nettoyage nommées", () => {
     const merged = mergeConfig(buildConfig(rooms(3), targets, "id1", "R"), buildConfig(named(["Canapé"]), targets, "id1", "R"));
     const clean = merged.actions.find((a: any) => a.alias === "dc:clean");
     expect(clean.data).toEqual({ zone: ["Canapé"], repeats: 2 });
+  });
+});
+
+describe("condition d'étage modifiée dans Home Assistant", () => {
+  const withMap = (change: (c: Record<string, any>) => void) => {
+    const config = buildConfig(rooms(3), targets, "id1", "R") as Record<string, any>;
+    change(conditionsOf(config).find((c) => c.alias === "dc:map")!);
+    return config;
+  };
+
+  it("telle que générée : relue (étage 3), aussi réactivée dans HA (« enabled: true » gardé)", () => {
+    expect(parseConfig(withMap(() => undefined))?.mapId).toBe(3);
+    expect(parseConfig(withMap((c) => (c.enabled = true)))?.mapId).toBe(3);
+  });
+
+  it("désactivée ou changée dans HA : personnalisée (jamais réécrite au réenregistrement)", () => {
+    const disabled = withMap((c) => (c.enabled = false));
+    const widened = withMap((c) => (c.value_template = c.value_template.replace("== 3 }}", "== 3 or state_attr('vacuum.robot', 'selected_map_id') | int(-1) == 4 }}")));
+    for (const config of [disabled, widened]) {
+      expect(parseConfig(config)).toBeUndefined();
+      expect(parseEditable(config)).toBeUndefined();
+    }
+  });
+});
+
+describe("heure ou nettoyage désactivés dans Home Assistant", () => {
+  const timeOf = (config: Record<string, any>) => (config.triggers as Array<Record<string, any>>).find((t) => t.trigger === "time")!;
+  const cleanOf = (config: Record<string, any>) => (config.actions as Array<Record<string, any>>).find((a) => a.alias === "dc:clean")!;
+
+  it("personnalisée (l'éditeur les montrerait actifs, l'agenda annoncerait un départ qui n'aura pas lieu)", () => {
+    for (const disable of [timeOf, cleanOf]) {
+      const config = buildConfig(rooms(3), targets, "id1", "R") as Record<string, any>;
+      disable(config).enabled = false;
+      expect(parseConfig(config)).toBeUndefined();
+      expect(parseEditable(config)).toBeUndefined();
+    }
+    // Agenda des personnalisées : heure désactivée, pas de prochain départ.
+    const config = buildConfig(rooms(3), targets, "id1", "R") as Record<string, any>;
+    timeOf(config).enabled = false;
+    expect(nextFromConfig(config, new Date("2026-12-14T08:00:00Z"), "Europe/Paris")).toBeUndefined();
+  });
+});
+
+describe("seul déclencheur ajouté dans Home Assistant", () => {
+  it("heure remplacée dans HA par un autre déclencheur : personnalisée (l'éditeur ne pourrait pas l'enregistrer)", () => {
+    const config = buildConfig({ ...rooms(3), days: [0, 1, 2, 3, 4, 5, 6] }, targets, "id1", "R") as Record<string, any>;
+    config.triggers = [{ trigger: "sun", event: "sunset" }];
+    expect(parseConfig(config)).toBeUndefined();
+    expect(parseEditable(config)).toBeUndefined();
+    // Avec l'heure gardée, l'ajout reste modifiable ici.
+    const kept = buildConfig({ ...rooms(3), days: [0, 1, 2, 3, 4, 5, 6] }, targets, "id1", "R") as Record<string, any>;
+    kept.triggers = [...kept.triggers, { trigger: "sun", event: "sunset" }];
+    expect(parseEditable(kept)?.foreign.triggers).toHaveLength(1);
   });
 });

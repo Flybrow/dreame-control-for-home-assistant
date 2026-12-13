@@ -285,6 +285,22 @@ def patch_vacuum() -> None:
     edit(WORK / "vacuum.py", fn)
 
 
+def patch_entity() -> None:
+    # Nettoyage du registre au démarrage : l'amont retire les boutons qu'il ne connaît pas.
+    # Les boutons des zones de nettoyage nommées (à nous) étaient supprimés puis recréés à
+    # chaque démarrage (et perdus si leur recréation échouait).
+    edit(
+        WORK / "entity.py",
+        lambda t: replace_once(
+            t,
+            '            and "_shortcut_" not in entity_id\n        ):\n',
+            '            and "_shortcut_" not in entity_id\n'
+            '            and "_cleaning_zone_" not in (entry.unique_id or "")\n        ):\n',
+            "entity.py",
+        ),
+    )
+
+
 def patch_coordinator() -> None:
     def fn(t: str) -> str:
         # Notification « collecte de poussière non effectuée » : seulement quand l'état y passe
@@ -522,6 +538,7 @@ def main() -> None:
         patch_button()
         patch_vacuum()
         patch_coordinator()
+        patch_entity()
         patch_device()
         patch_translations()
         write_manifest(upstream_manifest, tag)

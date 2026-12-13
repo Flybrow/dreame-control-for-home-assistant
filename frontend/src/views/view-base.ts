@@ -116,6 +116,11 @@ export abstract class ViewBase extends DcElement {
       this._localFeed.clear();
       this._model = undefined;
       this._lastMap = undefined;
+      // Progression du robot précédent : ni son pourcentage ni ses pièces terminées.
+      this._tracker = new ProgressTracker();
+      this._progress = undefined;
+      this._roomStates = undefined;
+      this._roomStatesKey = "";
       this._obstacle = undefined;
       this._hold = undefined;
       this._error = false;

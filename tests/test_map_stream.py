@@ -443,6 +443,28 @@ async def test_history_map_without_map_is_not_found(hass, hass_ws_client):
     assert read == [1, 2]
 
 
+async def test_history_map_render_failure_gives_the_real_error(hass, hass_ws_client):
+    """Rendu de la carte d'historique en échec : « failed » avec le vrai message (comme les
+    autres cartes ponctuelles), pas l'« Unknown error » de HA."""
+    from homeassistant.components.websocket_api import async_register_command
+
+    from custom_components.dreame_control.control import websocket_api
+
+    base = 1_765_000_000.0
+    device, _read = _history_device(base, {1: SimpleNamespace(last_updated=base)})
+
+    def broken(*_args, **_kwargs):
+        raise ValueError("carte illisible")
+
+    async_register_command(hass, websocket_api.ws_history_map)
+    client = await hass_ws_client(hass)
+    with serving(websocket_api, device), patch.object(websocket_api, "build_payload", broken):
+        await client.send_json({"id": 1, "type": "dreame_control/map/history", "entry_id": "e", "index": 1, "ts": base})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "failed"
+    assert "carte illisible" in msg["error"]["message"]
+
+
 # --- Rafraîchissement, carte absente, rendu inutile ---------------------------------
 
 

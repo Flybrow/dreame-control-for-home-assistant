@@ -108,8 +108,9 @@ export class RobotAnimator {
       this._settle(to ?? undefined);
       return;
     }
-    if (to.x === this._anim?.to.x && to.y === this._anim?.to.y && to.angle === this._anim?.to.angle) return;
-    if (to.x === this.pose.x && to.y === this.pose.y && to.angle === this.pose.angle) return;
+    // Angles comparés à 360° près : l'angle affiché est déroulé (190° pour un cap de -170°).
+    const same = (p?: Pose) => !!p && to.x === p.x && to.y === p.y && Math.abs(turn(to.angle, p.angle)) < 1e-6;
+    if (same(this._anim?.to) || same(this.pose)) return;
     const gap = now - this._lastPoseAt;
     if (this._lastPoseAt && gap < 10000) this._interval = this._interval * 0.6 + gap * 0.4;
     this._lastPoseAt = now;

@@ -169,6 +169,19 @@ describe("signature", () => {
     // Le nom ne compte pas : même programmation renommée = doublon.
     expect(signature(schedule({ name: "Autre" }))).toBe(base);
   });
+
+  it("zones nommées ou entités de présence différentes : pas un doublon (sinon jamais restaurée)", () => {
+    expect(signature(schedule({ mode: "named", namedZones: ["Cuisine"] }))).not.toBe(signature(schedule({ mode: "named", namedZones: ["Salon"] })));
+    expect(signature(schedule({ presence: "skip", presenceEntities: ["person.a"] }))).not.toBe(
+      signature(schedule({ presence: "skip", presenceEntities: ["person.b"] })),
+    );
+    expect(signature(schedule({ presence: "skip", presenceEntities: null }))).not.toBe(signature(schedule({ presence: "skip", presenceEntities: ["person.a"] })));
+    // Même ensemble dans un autre ordre : doublon.
+    expect(signature(schedule({ mode: "named", namedZones: ["A", "B"] }))).toBe(signature(schedule({ mode: "named", namedZones: ["B", "A"] })));
+    expect(signature(schedule({ presence: "skip", presenceEntities: ["person.a", "person.b"] }))).toBe(
+      signature(schedule({ presence: "skip", presenceEntities: ["person.b", "person.a"] })),
+    );
+  });
 });
 
 describe("newAutomationId", () => {

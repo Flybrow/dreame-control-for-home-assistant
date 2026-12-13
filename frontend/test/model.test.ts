@@ -195,3 +195,16 @@ describe("données hors grille", () => {
     expect(model.roomAt(1.5, 5.5)).toBe(0);
   });
 });
+
+describe("surface des pièces", () => {
+  it("cases de sol seulement : les murs d'une pièce (100 + n) restent touchables mais ne comptent pas", () => {
+    // Pièce 1 : 3 cases de sol (y=0) et 2 cases de mur (code 101, y=1).
+    const model = new MapModel(raw({ data: { "1": [0, 0, 3], "101": [0, 1, 2], "2": [4, 5, 3] } }), {});
+    const room = (id: number) => model.rooms.find((r) => r.id === id)!;
+    // 3 cases de 50 mm de côté.
+    expect(room(1).area).toBeCloseTo((3 * 50 * 50) / 1e6);
+    expect(room(2).area).toBeCloseTo((3 * 50 * 50) / 1e6);
+    // Toucher un mur de la pièce 1 la désigne toujours.
+    expect(model.roomAt(0.5, 10 - 1 - 1 + 0.5)).toBe(1);
+  });
+});

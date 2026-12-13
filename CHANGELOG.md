@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Fixes (audit)**:
+  - Switching robots while both are cleaning: the previous robot's progress (percentage, ticked rooms) no longer stays shown for the other one.
+  - Schedules: "Open in HA" from the editor asks to confirm when there are unsaved changes (they were silently lost).
+  - Schedules: a schedule whose floor condition, time or cleaning action was disabled or changed in Home Assistant becomes "custom" instead of being rewritten on the next save (and the Agenda no longer announces a run that will not happen); likewise for a schedule whose time was replaced in HA by another trigger.
+  - Agenda: a time skipped by the switch to summer time (02:30 on the last Sunday of March) is no longer announced that day, like Home Assistant.
+  - Backup import: a schedule that differs only by its named zones or its presence entities is no longer skipped as a duplicate.
+  - Tile: with several robots, the name shown, the button's name and the window title are always those of the robot shown.
+  - Named cleaning zone buttons: no longer removed and recreated at every Home Assistant start.
+  - Live map: no more useless robot animation when its heading crosses ±180°; room area without its walls (models that report them); a gesture on a shape while a new map arrives no longer marks the editor as changed.
+  - Map of a past cleaning: a rendering error shows its real message instead of "Unknown error".
 - **Home Assistant "Cleaning finished" notification** (bell): it now gives the end time, area and duration ("Finished at 15:43: 21 m² in 34 min."), to tell several cleanings apart in the list. The false end the robot sometimes reports when a cleaning starts (0 m², 0 min) no longer creates a notification, as on the phone. Home Assistant languages the interface is not translated into: "15:43 · 21 m² · 34 min".
 - **Documentation**: FEATURES.md describes progress with several passes (and its limits, in Good to know), passes first in the cleaning settings, the robot following its path and the box around the Lovelace card's foldable sections; README: progress with several passes tested on the D10 Plus; CONTRIBUTING.md: how the online demo is published.
 

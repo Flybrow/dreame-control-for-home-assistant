@@ -44,7 +44,9 @@ Build, tests and checks. For the features, see the [README](README.md) and
   differ outside CI).
 - Demo with a fictional home: `npm run build`, then serve `frontend/demo/` and
   open `index.html?dark=1` (`&narrow=1`, `&tab=1`, `&lang=en`, `&card=1`,
-  `&loading=1`…).
+  `&loading=1`…). The same demo is published online on GitHub Pages by
+  `.github/workflows/demo.yml`, on every push to `main` that touches
+  `frontend/` (or by hand from the Actions tab).
   `BROWSER=<path to Chrome or Edge> npm run shots` regenerates the README
   screenshots (French and English) and reports any JavaScript error, a blank
   map or a wrong tab (`SHOTS_DIR=<folder>` to write elsewhere).

@@ -44,7 +44,9 @@ sont les bienvenus dans les [issues](https://github.com/Flybrow/dreame-control-f
   `npm run visual` compare aussi en local (les polices diffèrent hors du CI).
 - Démo avec un logement fictif : `npm run build`, puis servir `frontend/demo/`
   et ouvrir `index.html?dark=1` (`&narrow=1`, `&tab=1`, `&lang=en`, `&card=1`,
-  `&loading=1`…).
+  `&loading=1`…). La même démo est publiée en ligne sur GitHub Pages par
+  `.github/workflows/demo.yml`, à chaque envoi sur `main` qui touche
+  `frontend/` (ou à la main depuis l'onglet Actions).
   `BROWSER=<chemin de Chrome ou Edge> npm run shots` régénère les captures du
   README (français et anglais) et signale toute erreur JavaScript, une carte
   vide ou un mauvais onglet (`SHOTS_DIR=<dossier>` pour écrire ailleurs).

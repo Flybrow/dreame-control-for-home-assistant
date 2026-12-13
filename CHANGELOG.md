@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Documentation**: FEATURES.md describes progress with several passes (and its limits, in Good to know), passes first in the cleaning settings, the robot following its path and the box around the Lovelace card's foldable sections; README: progress with several passes tested on the D10 Plus; CONTRIBUTING.md: how the online demo is published.
+
 ## 1.6.4 — 2026-12-13
 
 - **Fix — progress with several passes**: the robot reports the distinct area cleaned and does its passes room by room, so the area stops growing during the extra passes of each room, and the progress stayed stuck (around 95 %, "1 m² left") during them. The integration now remembers the passes asked when the cleaning is started from Home Assistant (interface, schedules, automations, whatever the target) and the time spent without the area growing: the progress keeps moving (extra passes estimated from the speed of the first, at most 99 % before the end), with "Pass 2/3" for one room or "3 passes" for several. Started from the Dreame app or a robot schedule: "Extra pass in progress" once the area has not moved for 5 minutes.

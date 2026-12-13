@@ -74,6 +74,10 @@ Configurable dans l'éditeur visuel :
 - **Sélecteur de robot** : pastilles pour changer de robot (seulement s'il y en
   a plusieurs).
 
+Sur la carte, les **sections repliables** (réglages du nettoyage,
+programmations…) sont dans un encadré cliquable avec un chevron rond, pour
+les repérer d'un coup d'œil.
+
 ### Tuile compacte (`custom:dreame-control-tile-card`)
 - Icône, nom (personnalisable s'il n'y a qu'un robot) et **ligne d'état** :
   pièce en cours, surface nettoyée, ⚡ pendant la charge.
@@ -94,7 +98,12 @@ Configurable dans l'éditeur visuel :
   réservoir d'eau sale plein, sac à vérifier, détergent bas).
 - **Progression** du nettoyage en cours : surface, durée, pourcentage,
   surface restante estimée, **pièces terminées cochées ✓** et pièce en cours
-  signalée.
+  signalée. Avec **plusieurs passages** demandés depuis Home Assistant
+  (Dreame Control, programmation, automatisation, Assist) : « Passage 2/3 »
+  pour une seule pièce, « 3 passages » pour plusieurs, et un pourcentage qui
+  continue d'avancer pendant les passages suivants (estimé au temps, 99 % au
+  plus avant la fin réelle, jamais en recul). Nettoyage lancé ailleurs (appli
+  Dreame…) dont la surface ne bouge plus : « Passage supplémentaire en cours ».
 
 ### Commandes
 - **Démarrer / Reprendre, Pause, Arrêter, Base** : boutons grisés quand
@@ -112,13 +121,19 @@ Configurable dans l'éditeur visuel :
   type et pièce) permet aussi de les cocher.
 - **Point** : touchez la carte, ajustez le repère, puis **Aller ici** ou
   **Nettoyer autour** (pendant un nettoyage, confirmation qu'il sera remplacé).
-- **Nombre de passages** pour les pièces, les zones et « Nettoyer autour ».
 
 ### Réglages du nettoyage
 Les réglages courants sont accessibles directement sous les commandes, selon
-le modèle : aspiration, CleanGenius et son mode, mode, eau, humidité de la
-serpillière, trajet, type de lavage. Tous les autres sont dans l'onglet
-Réglages.
+le modèle : **passages** (1 à 3, en tête), aspiration, CleanGenius et son mode,
+mode, eau, humidité de la serpillière, trajet, type de lavage. Tous les autres
+sont dans l'onglet Réglages.
+- **Passages** pour les pièces, les zones et « Nettoyer autour ». En nettoyage
+  complet, plusieurs passages nettoient toutes les pièces de l'étage affiché,
+  dans leur ordre (le robot ne répète pas un nettoyage complet ; les endroits
+  hors des pièces ne sont pas nettoyés), ce que rappelle un texte sous le
+  réglage.
+- Sur la carte de tableau de bord, la section est repliable et son titre
+  résume les réglages choisis (« Passages 2× · … »).
 
 ### Raccourcis
 Les raccourcis créés dans l'appli Dreame : **lancer**, **renommer**,
@@ -132,7 +147,9 @@ flèches, ou Z Q S D (W A S D en QWERTY). Relâchez pour arrêter.
 ## 4. La carte en direct
 
 ### Affichage
-- **Robot qui glisse en douceur** d'une position à l'autre, **trajet** et
+- **Robot qui glisse en douceur** d'une position à l'autre en **suivant les
+  points de son trajet** (virages, demi-tours), tourné dans le sens de la
+  marche, **trajet** et
   **surface déjà nettoyée** (bande translucide), pièces colorées avec leur nom,
   base, contours lissés.
 - **Destination** d'un « Aller ici » ou d'un nettoyage localisé en cours.
@@ -583,8 +600,20 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
 ## 21. Bon à savoir
 
 - **Cadence de la carte en direct** : le cloud envoie une nouvelle position
-  toutes les ~2,5 à 4 s (comptes Xiaomi) ; le robot glisse d'une position à
-  l'autre, avec environ une position de retard, comme dans l'appli.
+  toutes les ~2,5 à 4 s (comptes Xiaomi), et les points du trajet parcouru
+  entre deux ; le robot les suit d'une position à l'autre, avec environ une
+  position de retard (~3 s), comme dans l'appli.
+- **Progression avec plusieurs passages** : le robot annonce la surface
+  *distincte* nettoyée et fait ses passages pièce par pièce ; pendant les
+  passages supplémentaires d'une pièce, la surface ne bouge plus. Dreame
+  Control retient le nombre de passages demandé au lancement depuis Home
+  Assistant et mesure ce temps sans hausse de surface ; le pourcentage en
+  déduit le travail fait (un passage supplémentaire compté pour environ 0,6
+  fois la durée du premier). C'est une estimation : elle peut atteindre 99 %
+  un peu avant la fin, ou annoncer le passage suivant pendant que le robot
+  finit les recoins. Le nombre de passages n'est pas connu pour un nettoyage
+  lancé depuis l'appli Dreame, ni après un redémarrage de Home Assistant en
+  cours de nettoyage.
 - **Cartes de récupération** : la plupart des robots n'en gardent que 3, chaque
   modification de carte chasse la plus ancienne. Les zones et murs sont aussi
   sauvegardés dans Home Assistant (30 versions).

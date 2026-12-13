@@ -25,7 +25,8 @@ dans votre navigateur (logement fictif, rien à installer).
 - **Carte en direct** en 2D ou 3D, le robot qui se déplace en douceur sur son
   trajet ; appui long sur une pièce pour la nettoyer ou ouvrir ses réglages.
 - **Nettoyage** complet, par pièces (dans l'ordre où vous les touchez), par
-  zones ou à un point, avec passages et réglages ; télécommande.
+  zones ou à un point, avec passages et réglages ; progression pièce par pièce
+  et passage en cours ; télécommande.
 - **Éditeur de carte** : zones interdites et sans serpillière, murs virtuels,
   tapis, seuils ; pièces (renommer, diviser, fusionner, ordre, réglages par
   pièce), étages, cartes de récupération, plan en fond, zones de nettoyage
@@ -98,7 +99,7 @@ si vous n'en avez plus l'usage.
 
 | Fonction | État |
 |---|---|
-| Carte en direct, nettoyage pièces / zones, réglages, entretien, historique, programmations, éditeur (zones, murs), erreurs, télécommande, choix de la nouvelle carte après cartographie, restauration d'une carte de récupération | Testé (DreameBot D10 Plus) |
+| Carte en direct, nettoyage pièces / zones, réglages, entretien, historique, programmations, éditeur (zones, murs), erreurs, télécommande, choix de la nouvelle carte après cartographie, restauration d'une carte de récupération, progression avec plusieurs passages | Testé (DreameBot D10 Plus) |
 | Division / fusion de pièces, multi-étages | À confirmer |
 | Image de fond, zones de nettoyage nommées (bouton, action, Assist, Planning), zone créée en touchant un meuble | Nouveau, à confirmer (DreameBot D10 Plus) |
 | Tapis (type et nettoyage par tapis), seuils, meubles, photos d'obstacles et obstacles ignorés, raccourcis (lancer, renommer, supprimer), réglages de serpillière par pièce, position du routeur sur la carte Wi-Fi, cartographie complète | Modèles équipés uniquement, à confirmer |

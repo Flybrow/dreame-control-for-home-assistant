@@ -23,7 +23,8 @@ your browser (fictitious home, nothing to install).
 - **Live map** in 2D or 3D, the robot moving smoothly along its path; long
   press a room to clean it or open its settings.
 - **Cleaning** of the whole home, of rooms (in the order you tap them), zones or
-  a point, with passes and cleaning settings; remote control.
+  a point, with passes and cleaning settings; progress room by room and
+  current pass; remote control.
 - **Map editor**: no-go and no-mop zones, virtual walls, carpets, thresholds;
   rooms (rename, split, merge, order, per-room settings), floors, recovery
   maps, background plan, named cleaning zones; every zone save can be restored.
@@ -92,7 +93,7 @@ no longer need them.
 
 | Feature | Status |
 |---|---|
-| Live map, rooms / zone cleaning, settings, care, history, schedules, editor (zones, walls), errors, remote control, new map choice after mapping, recovery map restore | Tested (DreameBot D10 Plus) |
+| Live map, rooms / zone cleaning, settings, care, history, schedules, editor (zones, walls), errors, remote control, new map choice after mapping, recovery map restore, progress with several passes | Tested (DreameBot D10 Plus) |
 | Room split / merge, multi-floor | To be confirmed |
 | Background image, named cleaning zones (button, action, Assist, Schedules), zone created by tapping furniture | New, to be confirmed (DreameBot D10 Plus) |
 | Carpets (type and cleaning per carpet), thresholds, furniture, obstacle photos and ignored obstacles, shortcuts (run, rename, delete), per-room mop settings, router position on the Wi-Fi map, full mapping | Models with these features only, to be confirmed |

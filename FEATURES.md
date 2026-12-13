@@ -71,6 +71,9 @@ Set up in the visual editor:
 - **Height** (for example `600px`, empty = automatic);
 - **Robot selector**: chips to switch robots (only when there are several).
 
+On the card, **foldable sections** (cleaning settings, schedules…) sit in a
+clickable box with a round chevron, so you spot them at a glance.
+
 ### Compact tile (`custom:dreame-control-tile-card`)
 - Icon, name (customisable when there is a single robot) and a **status
   line**: current room, cleaned area, ⚡ while charging.
@@ -89,7 +92,12 @@ Set up in the visual editor:
   below the chosen threshold, station: clean water tank empty or missing,
   dirty water tank full, dust bag to check, detergent low).
 - **Progress** of the current cleaning: area, time, percentage, estimated
-  area left, **finished rooms ticked ✓** and current room marked.
+  area left, **finished rooms ticked ✓** and current room marked. With
+  **several passes** requested from Home Assistant (Dreame Control, schedule,
+  automation, Assist): "Pass 2/3" for a single room, "3 passes" for several,
+  and a percentage that keeps moving during the later passes (estimated from
+  time, 99 % at most before the real end, never going back). Cleaning started
+  elsewhere (Dreame app…) whose area no longer grows: "Extra pass in progress".
 
 ### Commands
 - **Start / Resume, Pause, Stop, Dock**: greyed out when the action makes no
@@ -106,12 +114,17 @@ Set up in the visual editor:
   furniture and rugs** (zones by name, then type and room) lets you tick them too.
 - **Point**: tap the map, adjust the marker, then **Go here** or **Clean
   around** (during a cleaning, you confirm it will be replaced).
-- **Number of passes** for rooms, zones and "Clean around".
 
 ### Cleaning settings
 The everyday settings are right below the commands, depending on the model:
-suction, CleanGenius and its mode, mode, water, mop humidity, route, mopping
-type. All the others are in the Settings tab.
+**passes** (1 to 3, first), suction, CleanGenius and its mode, mode, water, mop
+humidity, route, mopping type. All the others are in the Settings tab.
+- **Passes** for rooms, zones and "Clean around". In a full cleaning, several
+  passes clean all the rooms of the floor shown, in their order (the robot does
+  not repeat a full cleaning; areas outside rooms are not cleaned), as a note
+  below the setting reminds you.
+- On the dashboard card, the section folds and its title sums up the chosen
+  settings ("Passes 2× · …").
 
 ### Shortcuts
 Shortcuts created in the Dreame app: **start**, **rename**, **delete**
@@ -125,7 +138,8 @@ AZERTY). Release to stop.
 ## 4. The live map
 
 ### Display
-- **Robot gliding smoothly** from one position to the next, **path** and
+- **Robot gliding smoothly** from one position to the next **along the points
+  of its path** (turns, U-turns), facing where it goes, **path** and
   **area already cleaned** (translucent band), coloured rooms with their names,
   dock, smoothed outlines.
 - **Destination** of a running "Go here" or spot cleaning.
@@ -543,8 +557,19 @@ In *Settings → Devices & services → Dreame Control → Configure*:
 ## 21. Good to know
 
 - **Live map rate**: the cloud sends a new robot position every ~2.5–4 s
-  (Xiaomi accounts); the robot glides between positions, about one position
-  behind reality, like the app.
+  (Xiaomi accounts), with the points of the path travelled in between; the
+  robot follows them from one position to the next, about one position behind
+  reality (~3 s), like the app.
+- **Progress with several passes**: the robot reports the *distinct* area
+  cleaned and does its passes room by room; during a room's extra passes, the
+  area no longer grows. Dreame Control keeps the number of passes requested
+  when the cleaning was started from Home Assistant and measures that time
+  without area growth; the percentage works out the work done from it (an
+  extra pass counted as about 0.6 times the first one). It is an estimate: it
+  can reach 99 % a little before the end, or announce the next pass while the
+  robot is finishing the corners. The number of passes is not known for a
+  cleaning started from the Dreame app, nor after Home Assistant restarts
+  during a cleaning.
 - **Recovery maps**: most robots keep only 3 versions, each map change pushes
   out the oldest one. Zones and walls are also saved in Home Assistant (30
   versions).

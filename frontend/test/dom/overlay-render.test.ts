@@ -163,15 +163,19 @@ describe("tracé du robot", () => {
     const host = draw(renderPathBody(m, PAL, mapPoint(m), "red", 4));
     const d = [...host.querySelectorAll(":scope > path")].map((p) => p.getAttribute("d"));
     expect(d).toEqual(["M-5,-5 Q5,-5 10,-5 L15,-5"]);
-    const tail = draw(renderPathTail(m, mapPoint(m), "blue", { x: 300, y: 1000 }, 4)).querySelector("line.tail")!;
+    const tail = draw(renderPathTail(m, mapPoint(m), "blue", { x: 300, y: 1000 }, 4)).querySelector("polyline.tail")!;
     // Dernier point affiché : premier point de la seconde ligne (0, 1000).
-    expect(attrs(tail, "x1", "y1", "x2", "y2", "stroke")).toEqual(["-5", "95", "25", "95", "blue"]);
+    expect(attrs(tail, "points", "data-start", "stroke")).toEqual(["-5,95 25,95", "-5,95", "blue"]);
+    // Points du trajet atteints depuis : la fin du tracé passe par eux jusqu'au robot.
+    const through = draw(renderPathTail(m, mapPoint(m), "blue", { x: 300, y: 1000 }, 4, [[100, 1000], [200, 1000]])).querySelector("polyline.tail")!;
+    expect(through.getAttribute("points")).toBe("-5,95 5,95 15,95 25,95");
   });
 
-  it("aucun point affiché : pas de liaison au robot", () => {
+  it("aucun point dessiné (début du nettoyage) : la fin du tracé part des points atteints", () => {
     const m = model({ path: [line(1, 3)] });
-    expect(draw(renderPathTail(m, mapPoint(m), "blue", { x: 0, y: 0 }, 0)).querySelector("line")).toBeNull();
+    const tail = draw(renderPathTail(m, mapPoint(m), "blue", { x: 300, y: 0 }, 0, [[100, 0]])).querySelector("polyline.tail")!;
+    expect(attrs(tail, "points", "data-start")).toEqual(["5,-5 25,-5", ""]);
     const empty = model();
-    expect(draw(renderPathTail(empty, mapPoint(empty), "blue", { x: 0, y: 0 }, 10)).querySelector("line")).toBeNull();
+    expect(draw(renderPathTail(empty, mapPoint(empty), "blue", { x: 0, y: 0 }, 10)).querySelector("polyline")!.getAttribute("points")).toBe("-5,-5");
   });
 });

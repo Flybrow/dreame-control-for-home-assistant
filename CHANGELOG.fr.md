@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- **Robot de la carte en direct sur son vrai trajet** : entre deux positions envoyées par le robot (toutes les 2 à 4 s), il suit les points de son trajet au lieu d'une ligne droite (virages et demi-tours respectés, tourné dans le sens de la marche), et le trajet dessiné le suit image par image. Toujours environ une position de retard sur le robot réel, comme les données dont il dépend.
 - **Passages rangés dans les réglages du nettoyage** (onglet Contrôle) : le nombre de passages est le premier élément de la section « Réglages du nettoyage » ; sur la carte Lovelace, le résumé de la section repliée l'indique (« Passages 2× · Turbo · … »).
 
 ## 1.6.3 — 2026-12-13

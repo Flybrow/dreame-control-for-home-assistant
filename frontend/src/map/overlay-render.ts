@@ -115,14 +115,24 @@ const lastPathPoint = (model: MapModel, shown: number): [number, number] | undef
   return last;
 };
 
-/** Segment qui relie la fin du tracé au robot pendant son animation. */
-export const renderPathTail = (model: MapModel, pt: MapPoint, color: string, pose: { x: number; y: number }, shown: number) => {
+/**
+ * Fin du tracé pendant l'animation du robot : de son dernier point dessiné au robot, par les
+ * points du trajet déjà atteints (mis à jour image par image : `data-start` en garde le départ).
+ */
+export const renderPathTail = (
+  model: MapModel,
+  pt: MapPoint,
+  color: string,
+  pose: { x: number; y: number },
+  shown: number,
+  passed: ReadonlyArray<readonly [number, number]> = [],
+) => {
+  // Début du nettoyage (aucun point dessiné) : la fin du tracé part des points atteints.
   const end = lastPathPoint(model, shown);
-  if (!end) return nothing;
-  const [x1, y1] = pt(end[0], end[1]).split(",");
-  const [x2, y2] = pt(pose.x, pose.y).split(",");
-  return svg`<line class="tail" x1=${x1} y1=${y1} x2=${x2} y2=${y2} stroke=${color}
-      stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linecap="round" />`;
+  const start = end ? pt(end[0], end[1]) : "";
+  const points = [start, ...passed.map(([x, y]) => pt(x, y)), pt(pose.x, pose.y)].filter(Boolean).join(" ");
+  return svg`<polyline class="tail" data-start=${start} points=${points} fill="none" stroke=${color}
+      stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" />`;
 };
 
 /**

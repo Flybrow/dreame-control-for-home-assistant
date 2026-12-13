@@ -104,6 +104,134 @@ describe("RobotAnimator", () => {
     expect(anim.pathShown).toBe(Infinity);
   });
 
+  describe("suit le trajet réel entre deux positions", () => {
+    /** Carte avec un robot et un trajet (points en mm, un seul tronçon). */
+    const withPath = (robot: Pose, points: number[][]) => ({ robot, path: [{ type: 1, points: points.flat() }] }) as unknown as MapModel;
+    const start = [[-500, 0], [0, 0]];
+
+    it("virage : le robot passe par les points ajoutés au trajet (pas en diagonale), et le trajet affiché le suit", () => {
+      const redraw = vi.fn();
+      const anim = new RobotAnimator(vi.fn(), redraw);
+      const prev = withPath({ x: 0, y: 0, angle: 0 }, start);
+      anim.update(prev);
+      // Le robot est allé à droite puis vers le haut : 2 points ajoutés au trajet.
+      anim.update(withPath({ x: 1000, y: 1000, angle: 90 }, [...start, [1000, 0], [1000, 1000]]), prev);
+      expect(anim.pathShown).toBe(2);
+      // Mi-parcours (1 000 mm sur 2 000) : au coin, pas au milieu de la diagonale (500, 500).
+      frame(1000 + 1250);
+      expect(anim.pose!.x).toBeCloseTo(1000);
+      expect(anim.pose!.y).toBeCloseTo(0);
+      // Coin atteint : il prolonge le trajet, sans redessiner tout le trajet.
+      expect(anim.pathShown).toBe(2);
+      expect(anim.passed).toEqual([[1000, 0]]);
+      expect(redraw).not.toHaveBeenCalled();
+      // Aux trois quarts : sur le second tronçon.
+      frame(1000 + 1875);
+      expect(anim.pose!.x).toBeCloseTo(1000);
+      expect(anim.pose!.y).toBeCloseTo(500);
+      frame(1000 + 2500);
+      expect(anim.pose).toEqual({ x: 1000, y: 1000, angle: 90 });
+      expect(anim.pathShown).toBe(Infinity);
+      expect(anim.passed).toEqual([]);
+      expect(redraw).toHaveBeenCalledOnce();
+    });
+
+    it("demi-tour : le robot reste dans le sens de la bande, et tourne au bout (pas en avance)", () => {
+      const anim = new RobotAnimator(vi.fn(), vi.fn());
+      const prev = withPath({ x: 0, y: 0, angle: 0 }, start);
+      anim.update(prev);
+      // Bande vers l'est, 200 mm vers le haut, retour vers l'ouest : 2 200 mm en 2,5 s.
+      anim.update(withPath({ x: 0, y: 200, angle: 180 }, [...start, [1000, 0], [1000, 200], [0, 200]]), prev);
+      frame(1000 + (2500 * 800) / 2200); // 800 mm : encore sur la bande, loin du bout
+      expect(anim.pose!.angle).toBeCloseTo(0);
+      frame(1000 + (2500 * 1700) / 2200); // 1 700 mm : sur la bande retour
+      expect(anim.pose!.angle).toBeCloseTo(180);
+      frame(1000 + 2500);
+      expect(anim.pose).toEqual({ x: 0, y: 200, angle: 180 });
+    });
+
+    it("angle annoncé sans rapport avec le dernier tronçon (autre convention) : rotation régulière", () => {
+      const anim = new RobotAnimator(vi.fn(), vi.fn());
+      const prev = withPath({ x: 0, y: 0, angle: 0 }, start);
+      anim.update(prev);
+      anim.update(withPath({ x: 1000, y: 1000, angle: -90 }, [...start, [1000, 0], [1000, 1000]]), prev);
+      frame(1000 + 1250);
+      expect(anim.pose!.angle).toBeCloseTo(-45);
+    });
+
+    it("plus de 60 points ajoutés (rattrapage) : ligne droite", () => {
+      const anim = new RobotAnimator(vi.fn(), vi.fn());
+      const prev = withPath({ x: 0, y: 0, angle: 0 }, start);
+      anim.update(prev);
+      const many = Array.from({ length: 61 }, (_, i) => [1000, i * 10]);
+      anim.update(withPath({ x: 1000, y: 1000, angle: 0 }, [...start, ...many]), prev);
+      frame(1000 + 1250);
+      expect(anim.pose!.x).toBeCloseTo(500);
+      expect(anim.pose!.y).toBeCloseTo(500);
+    });
+
+    it("nouvelle position après des points atteints : trajet dessiné jusqu'à eux, sans trou ni doublon", () => {
+      const anim = new RobotAnimator(vi.fn(), vi.fn());
+      const prev = withPath({ x: 0, y: 0, angle: 0 }, start);
+      anim.update(prev);
+      const mid = withPath({ x: 1000, y: 1000, angle: 90 }, [...start, [1000, 0], [1000, 1000]]);
+      anim.update(mid, prev);
+      frame(1000 + 1500); // 1 200 mm : coin (rang 3) atteint
+      expect(anim.passed).toEqual([[1000, 0]]);
+      now = 1000 + 1500;
+      anim.update(withPath({ x: 0, y: 1000, angle: 180 }, [...start, [1000, 0], [1000, 1000], [0, 1000]]), mid);
+      // Le coin est désormais dans le trajet dessiné ; la suite repart de la position affichée.
+      expect(anim.pathShown).toBe(3);
+      expect(anim.passed).toEqual([]);
+      expect(anim.pose!.x).toBeCloseTo(1000);
+      expect(anim.pose!.y).toBeCloseTo(200);
+    });
+
+    it("trajet remplacé (moins de points) : ligne droite", () => {
+      const anim = new RobotAnimator(vi.fn(), vi.fn());
+      const prev = withPath({ x: 0, y: 0, angle: 0 }, start);
+      anim.update(prev);
+      anim.update(withPath({ x: 1000, y: 1000, angle: 0 }, [[1000, 0]]), prev);
+      frame(1000 + 1250);
+      expect(anim.pose!.x).toBeCloseTo(500);
+      expect(anim.pose!.y).toBeCloseTo(500);
+    });
+
+    it("points ajoutés loin du robot (plus de 3 m) : ligne droite", () => {
+      const anim = new RobotAnimator(vi.fn(), vi.fn());
+      const prev = withPath({ x: 0, y: 0, angle: 0 }, start);
+      anim.update(prev);
+      anim.update(withPath({ x: 1000, y: 1000, angle: 0 }, [...start, [9000, 0], [1000, 1000]]), prev);
+      frame(1000 + 1250);
+      expect(anim.pose!.x).toBeCloseTo(500);
+      expect(anim.pose!.y).toBeCloseTo(500);
+    });
+
+    it("nouvelle position avant la fin : les points pas encore atteints restent à parcourir", () => {
+      const anim = new RobotAnimator(vi.fn(), vi.fn());
+      const prev = withPath({ x: 0, y: 0, angle: 0 }, start);
+      anim.update(prev);
+      const mid = withPath({ x: 1000, y: 1000, angle: 0 }, [...start, [1000, 0], [1000, 1000]]);
+      anim.update(mid, prev);
+      // Au quart (500 mm) : sur le premier tronçon, le coin (1000, 0) n'est pas encore atteint.
+      frame(1000 + 625);
+      expect(anim.pose!.x).toBeCloseTo(500);
+      now = 1000 + 625;
+      anim.update(withPath({ x: 0, y: 1000, angle: 0 }, [...start, [1000, 0], [1000, 1000], [0, 1000]]), mid);
+      // Reste : 500 (vers le coin) + 1 000 + 1 000 = 2 500 mm. À 20 % : 500 mm, au coin.
+      const dur = 0.6 * 2500 + 0.4 * 625;
+      // Rien d'atteint encore sur le chemin interrompu : trajet dessiné inchangé.
+      expect(anim.pathShown).toBe(2);
+      const t = now;
+      frame(t + dur * 0.2);
+      expect(anim.pose!.x).toBeCloseTo(1000);
+      expect(anim.pose!.y).toBeCloseTo(0);
+      frame(t + dur * 0.6);
+      expect(anim.pose!.x).toBeCloseTo(1000);
+      expect(anim.pose!.y).toBeCloseTo(1000);
+    });
+  });
+
   it("durée suivant le rythme mesuré des positions (bornée entre 0,8 et 6 s)", () => {
     const anim = new RobotAnimator(vi.fn(), vi.fn());
     let prev = model({ x: 0, y: 0, angle: 0 });

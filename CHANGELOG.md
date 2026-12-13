@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Robot on the live map follows its real path**: between two positions sent by the robot (every 2 to 4 s), it moves along the points of its path instead of a straight line (turns and U-turns respected, facing the way it goes), and the path drawn follows it frame by frame. Still about one position behind the real robot, like the data it comes from.
 - **Passes with the cleaning settings** (Control tab): the number of passes is now the first item of the "Cleaning settings" section; on the Lovelace card, the summary of the collapsed section shows it ("Passes 2× · Turbo · …").
 
 ## 1.6.3 — 2026-12-13

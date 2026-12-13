@@ -297,33 +297,49 @@ describe("robot animé", () => {
 
   it("pendant l'animation : robot et fin du tracé suivent la position interpolée", async () => {
     const { view, frames, advance } = await animate();
-    const tail = shadow(view).querySelector("line.tail")!;
+    const tail = shadow(view).querySelector("polyline.tail")!;
     // Fin du tracé affiché (image précédente) : (2500, 2500) → case (50, 50).
-    expect([tail.getAttribute("x1"), tail.getAttribute("y1")]).toEqual(["50", "50"]);
+    expect(tail.getAttribute("points")!.split(" ")[0]).toBe("50,50");
     const robot = shadow(view).querySelector(".robot")!;
     const [x0] = translateOf(robot);
     advance(1250); // moitié de la durée (2,5 s)
     frames.shift()!();
-    expect([tail.getAttribute("x2"), tail.getAttribute("y2")]).toEqual(["55", "50"]);
+    expect(tail.getAttribute("points")!.split(" ").pop()).toBe("55,50");
     const [x1] = translateOf(robot);
     expect(x1 - x0).toBeCloseTo(5 * B.scale * view._scale, 6);
     expect(robot.getAttribute("style")).toMatch(/rotate\([-\d.]+deg\)/);
   });
 
+  it("virage : la fin du tracé passe par le coin atteint, image par image (sans rendu complet)", async () => {
+    const frames: Array<() => void> = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: () => void) => frames.push(cb));
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    let now = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const { view } = await mount({ model: A, palette: true });
+    // Le robot est allé à droite (3000, 2500) puis vers le haut (3000, 3000).
+    view.model = mapOf({ robot_position: [3000, 3000, 90], path: [[1, 1000, 1000, 2000, 1000, 2500, 2500, 3000, 2500, 3000, 3000]] });
+    await view.updateComplete;
+    const tail = shadow(view).querySelector("polyline.tail")!;
+    now += 1750; // 70 % de 1 000 mm : 500 jusqu'au coin, puis 200 vers le haut
+    frames.shift()!();
+    expect(tail.getAttribute("points")).toBe("50,50 60,50 60,46");
+  });
+
   it("fin de l'animation : tracé complet, plus de segment de liaison", async () => {
     const { view, frames, advance } = await animate();
-    expect(shadow(view).querySelector("line.tail")).not.toBeNull();
+    expect(shadow(view).querySelector("polyline.tail")).not.toBeNull();
     advance(5000);
     frames.shift()!();
     await view.updateComplete;
-    expect(shadow(view).querySelector("line.tail")).toBeNull();
+    expect(shadow(view).querySelector("polyline.tail")).toBeNull();
   });
 
   it("aperçu ouvert pendant l'animation : robot posé, plus animé", async () => {
     const { view } = await animate();
     view.preview = true;
     await view.updateComplete;
-    expect(shadow(view).querySelector("line.tail")).toBeNull();
+    expect(shadow(view).querySelector("polyline.tail")).toBeNull();
   });
 });
 

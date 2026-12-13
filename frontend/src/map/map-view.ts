@@ -700,11 +700,11 @@ export class DcMapView extends LitElement {
     if (!pose || !model) return;
     const robot = this.renderRoot.querySelector<HTMLElement>(".robot");
     if (robot) robot.style.transform = this._robotTransform(pose);
-    const tail = this.renderRoot.querySelector<SVGLineElement>(".tail");
+    const tail = this.renderRoot.querySelector<SVGPolylineElement>(".tail");
     if (tail) {
-      const [sx, sy] = model.toScreen(pose.x, pose.y);
-      tail.setAttribute("x2", String(sx - model.bounds.x));
-      tail.setAttribute("y2", String(sy - model.bounds.y));
+      const pt = mapPoint(model);
+      const points = [tail.dataset.start, ...this._robot.passed.map(([x, y]) => pt(x, y)), pt(pose.x, pose.y)];
+      tail.setAttribute("points", points.filter(Boolean).join(" "));
     }
   }
 
@@ -772,7 +772,7 @@ export class DcMapView extends LitElement {
     const model = this.model!;
     const { pose, pathShown } = this._robot;
     const body = guard([model, pathShown, color, pal.cleaned, pal.cleanedOpacity], () => renderPathBody(model, pal, pt, color, pathShown));
-    const tail = this._robot.animating && pose ? renderPathTail(model, pt, color, pose, pathShown) : nothing;
+    const tail = this._robot.animating && pose ? renderPathTail(model, pt, color, pose, pathShown, this._robot.passed) : nothing;
     return svg`${body}${tail}`;
   }
 

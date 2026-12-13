@@ -47,8 +47,16 @@ const mount = async (state = "docked", attributes: Record<string, unknown> = {})
 };
 const buttons = (el: Section) => [...el.shadowRoot!.querySelectorAll<HTMLButtonElement>("button")];
 const click = async (el: Section, text: string) => {
-  const b = buttons(el).find((x) => x.textContent!.trim() === text);
+  let b = buttons(el).find((x) => x.textContent!.trim() === text);
   if (!b) throw new Error(`bouton introuvable : ${text}`);
+  // Comme un utilisateur : une section repliée (contenu inerte) est d'abord dépliée.
+  const folded = b.closest<HTMLElement>("[inert]");
+  if (folded) {
+    el.shadowRoot!.querySelector<HTMLButtonElement>(`button.fold[aria-controls="${folded.id}"]`)!.click();
+    await settle(el);
+    b = buttons(el).find((x) => x.textContent!.trim() === text)!;
+  }
+  if (b.closest("[inert]")) throw new Error(`bouton inaccessible (section repliée) : ${text}`);
   b.click();
   await settle(el);
 };
@@ -155,6 +163,10 @@ describe("« Nettoyage complet » avec plusieurs passages", () => {
     const { el, callService } = await mount();
     await click(el, "2×");
     expect(hint(el)).toBe(true);
+    // L'explication suit le choix des passages, dans les réglages du nettoyage.
+    const explained = [...el.shadowRoot!.querySelectorAll(".hint")].find((h) => h.textContent!.includes("toutes les pièces de l'étage affiché"))!;
+    expect(explained.closest("#dc-clean-settings")).not.toBeNull();
+    expect(explained.previousElementSibling!.textContent).toContain("Passages");
     expect(startButton(el).textContent!.trim()).toBe("Démarrer");
     startButton(el).click();
     await settle(el);

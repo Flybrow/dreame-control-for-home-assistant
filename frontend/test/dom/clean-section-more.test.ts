@@ -57,8 +57,16 @@ const mount = async (opts: Options = {}) => {
 };
 const root = (el: DcCleanSection) => el.shadowRoot!;
 const click = async (el: DcCleanSection, text: string) => {
-  const b = buttonText(root(el), text);
+  let b = buttonText(root(el), text);
   if (!b) throw new Error(`bouton introuvable : ${text}`);
+  // Comme un utilisateur : une section repliée (contenu inerte) est d'abord dépliée.
+  const folded = b.closest<HTMLElement>("[inert]");
+  if (folded) {
+    el.shadowRoot!.querySelector<HTMLButtonElement>(`button.fold[aria-controls="${folded.id}"]`)!.click();
+    await settle(el);
+    b = buttonText(root(el), text)!;
+  }
+  if (b.closest("[inert]")) throw new Error(`bouton inaccessible (section repliée) : ${text}`);
   b.click();
   await settle(el);
 };

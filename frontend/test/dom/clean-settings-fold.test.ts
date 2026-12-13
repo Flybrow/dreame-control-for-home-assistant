@@ -101,3 +101,49 @@ describe("Réglages du nettoyage sur la carte Lovelace", () => {
     expect(root(el).textContent).not.toContain("Réglages du nettoyage");
   });
 });
+
+describe("Passages rangés dans les réglages du nettoyage", () => {
+  const button = (el: Section, text: string) =>
+    [...root(el).querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent!.trim() === text)!;
+  const pieces = async (el: Section) => {
+    button(el, "Pièces").click();
+    await settle(el);
+  };
+
+  it("carte Lovelace : passages dans la section repliée (en tête), résumé « Passages 1× » puis le nombre choisi", async () => {
+    const el = await mount();
+    await pieces(el);
+    expect(body(el)!.textContent).toContain("Passages");
+    expect(body(el)!.querySelector(".fold-inner")!.firstElementChild!.textContent).toContain("Passages");
+    // Hors de la section : seul le bloc Nettoyage, sans passages.
+    expect(root(el).querySelector(".block")!.textContent).not.toContain("Passages");
+    expect(root(el).querySelector(".fold-desc")!.textContent!.trim()).toBe("Passages 1× · «turbo» · «high»");
+    fold(el)!.click();
+    await settle(el);
+    button(el, "2×").click();
+    fold(el)!.click();
+    await settle(el);
+    expect(root(el).querySelector(".fold-desc")!.textContent!.trim()).toBe("Passages 2× · «turbo» · «high»");
+  });
+
+  it("page Dreame Control : passages dans le bloc des réglages, plus dans celui du nettoyage", async () => {
+    const el = await mount(true);
+    await pieces(el);
+    const blocks = [...root(el).querySelectorAll(".block")];
+    expect(blocks[0].textContent).not.toContain("Passages");
+    expect(blocks.find((b) => b.textContent!.includes("Réglages du nettoyage"))!.textContent).toContain("Passages");
+  });
+
+  it("robot sans réglage d'aspiration ni de mode : la section existe pour les seuls passages", async () => {
+    const el = await mount(false, false);
+    await pieces(el);
+    expect(fold(el)!.textContent).toContain("Réglages du nettoyage");
+    expect(root(el).querySelector(".fold-desc")!.textContent!.trim()).toBe("Passages 1×");
+  });
+
+  it("nettoyage complet sans carte : pas de passages, résumé sans eux", async () => {
+    const el = await mount();
+    expect(root(el).textContent).not.toContain("Passages");
+    expect(root(el).querySelector(".fold-desc")!.textContent!.trim()).toBe("«turbo» · «high»");
+  });
+});

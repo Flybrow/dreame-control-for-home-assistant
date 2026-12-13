@@ -283,25 +283,25 @@ export class DcCleanSection extends SectionBase {
     );
   }
 
-  /** Valeurs actuelles des réglages (aspiration, modes), résumé de la section repliée. */
-  private _settingsSummary(): string {
-    return [this.entity("select", "suction_level"), ...QUICK_SELECTS.map((key) => this.entity("select", key))]
+  /** Valeurs actuelles des réglages (passages, aspiration, modes), résumé de la section repliée. */
+  private _settingsSummary(withRepeats: boolean): string {
+    const values = [this.entity("select", "suction_level"), ...QUICK_SELECTS.map((key) => this.entity("select", key))]
       .filter((sel): sel is HassEntity => isUsable(sel) && sel.state !== "unknown" && Array.isArray(sel.attributes.options))
-      .map((sel) => this.format(sel, sel.state))
-      .join(" · ");
+      .map((sel) => this.format(sel, sel.state));
+    return (withRepeats ? [`${this.t("passes")} ${this._repeats}×`, ...values] : values).join(" · ");
   }
 
   /**
    * « Réglages du nettoyage » : toujours affichés sur la page Dreame Control (console) ; repliables
    * sur la carte Lovelace, repliés par défaut avec le résumé des valeurs actuelles.
    */
-  private _renderSettings(settings: unknown[]) {
+  private _renderSettings(settings: unknown[], withRepeats: boolean) {
     if (!settings.length) return nothing;
     const title = this.t("block_clean_settings");
     if (this.hasAttribute("console")) return html`<div class="block"><h3 class="block-title">${icon(mdiFan, 18)} ${title}</h3>${settings}</div>`;
     const open = this._settingsOpen;
     return html`<div class="block">
-      ${renderFoldHeader(title, undefined, open ? "" : this._settingsSummary(), open, "dc-clean-settings", () => (this._settingsOpen = !open), icon(mdiFan, 18))}
+      ${renderFoldHeader(title, undefined, open ? "" : this._settingsSummary(withRepeats), open, "dc-clean-settings", () => (this._settingsOpen = !open), icon(mdiFan, 18))}
       ${renderFoldBody(open, "dc-clean-settings", settings)}
     </div>`;
   }
@@ -396,7 +396,15 @@ export class DcCleanSection extends SectionBase {
       ["zone", this.t("mode_zone")],
       ["point", this.t("mode_point")],
     ];
-    const settings = [this._renderSuction(), ...this._renderModes()].filter((x) => x !== nothing);
+    // Passages : rangés avec les réglages du nettoyage (en tête), absents en mode complet sans carte.
+    const repeats =
+      this._mode !== "all" || this._fullRooms().length
+        ? renderRepeats(icon(mdiRepeat, 18), this.t("passes"), this._repeats, (n) => (this._repeats = n))
+        : nothing;
+    // Plusieurs passages en nettoyage complet : l'explication suit le choix des passages.
+    const allRepeatedHint =
+      this._allRoomsRepeated().length && !paused ? html`<div class="hint">${this.t("passes_all_now")}</div>` : nothing;
+    const settings = [repeats, allRepeatedHint, this._renderSuction(), ...this._renderModes()].filter((x) => x !== nothing);
     return html`
       <div class="block">
       <h3 class="block-title">${icon(mdiBroom, 18)} ${this.t("block_clean")}</h3>
@@ -424,10 +432,6 @@ export class DcCleanSection extends SectionBase {
               <button class="btn primary big" ?disabled=${!this._target || this._sending || !isAvailable(vac)} @click=${() => this._point(true)}>${icon(mdiBullseye, 18)} ${this.t("clean_spot")}</button>
             </div>`
         : nothing}
-      ${this._mode !== "all" || this._fullRooms().length
-        ? renderRepeats(icon(mdiRepeat, 18), this.t("passes"), this._repeats, (n) => (this._repeats = n))
-        : nothing}
-      ${this._allRoomsRepeated().length && !paused ? html`<div class="hint">${this.t("passes_all_now")}</div>` : nothing}
       <div class="actions" style="flex-wrap:nowrap">
         ${actions.main.service === "pause"
           ? html`<button class="btn primary big" ?disabled=${!actions.main.enabled} @click=${() => this._call("pause")}>${icon(mdiPause)} ${this.t("pause")}</button>`
@@ -440,7 +444,7 @@ export class DcCleanSection extends SectionBase {
           : nothing}
       </div>
       </div>
-      ${this._renderSettings(settings)}
+      ${this._renderSettings(settings, repeats !== nothing)}
       ${this._renderShortcuts() !== nothing ? html`<div class="block">${this._renderShortcuts()}</div>` : nothing}
       <div class="block">${this._renderRemote()}</div>
     `;

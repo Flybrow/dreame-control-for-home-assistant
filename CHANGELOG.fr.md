@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## Non publié
+
+- **Passages rangés dans les réglages du nettoyage** (onglet Contrôle) : le nombre de passages est le premier élément de la section « Réglages du nettoyage » ; sur la carte Lovelace, le résumé de la section repliée l'indique (« Passages 2× · Turbo · … »).
+
 ## 1.6.3 — 2026-12-13
 
 - **Carte Lovelace : sections repliables plus visibles** : les sections repliables (réglages du nettoyage, programmations Home Assistant et du robot, gestion des zones et de la carte) sont présentées dans un encadré teinté, avec la flèche dans une pastille ronde. La page Dreame Control ne change pas.

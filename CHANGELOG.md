@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Passes with the cleaning settings** (Control tab): the number of passes is now the first item of the "Cleaning settings" section; on the Lovelace card, the summary of the collapsed section shows it ("Passes 2× · Turbo · …").
+
 ## 1.6.3 — 2026-12-13
 
 - **Lovelace card: collapsible sections easier to spot**: the collapsible sections (cleaning settings, Home Assistant and robot schedules, zone and map management) are shown in a tinted box, with the arrow in a round badge. The Dreame Control page is unchanged.

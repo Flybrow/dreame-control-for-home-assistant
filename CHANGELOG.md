@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.4 — 2026-12-13
 
 - **Fix — progress with several passes**: the robot reports the distinct area cleaned and does its passes room by room, so the area stops growing during the extra passes of each room, and the progress stayed stuck (around 95 %, "1 m² left") during them. The integration now remembers the passes asked when the cleaning is started from Home Assistant (interface, schedules, automations, whatever the target) and the time spent without the area growing: the progress keeps moving (extra passes estimated from the speed of the first, at most 99 % before the end), with "Pass 2/3" for one room or "3 passes" for several. Started from the Dreame app or a robot schedule: "Extra pass in progress" once the area has not moved for 5 minutes.
 - **Robot on the live map follows its real path**: between two positions sent by the robot (every 2 to 4 s), it moves along the points of its path instead of a straight line (turns and U-turns respected, facing the way it goes), and the path drawn follows it frame by frame. Still about one position behind the real robot, like the data it comes from.

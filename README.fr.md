@@ -14,7 +14,7 @@ Assistant.
 **[Essayer la démo en ligne](https://flybrow.github.io/dreame-control-for-home-assistant/?lang=fr)**
 dans votre navigateur (logement fictif, rien à installer).
 
-> **Version 1.6.3.** Testée au quotidien sur un DreameBot D10 Plus ; les
+> **Version 1.6.4.** Testée au quotidien sur un DreameBot D10 Plus ; les
 > fonctions propres à d'autres modèles (caméra, lavage des serpillières,
 > reconnaissance des tapis…) ne sont pas encore confirmées partout (voir
 > [Testé](#testé)). Vos retours sont les bienvenus dans les

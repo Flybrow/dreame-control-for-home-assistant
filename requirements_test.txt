@@ -5,3 +5,4 @@ pycryptodome
 python-miio
 paho-mqtt
 mini-racer
+PyTurboJPEG

@@ -1733,6 +1733,9 @@
       },
       "wheel_dirty_time_left": {
         "name": "Gjenværende tid for hjul"
+      },
+      "next_cleaning": {
+        "name": "Next cleaning"
       }
     },
     "switch": {

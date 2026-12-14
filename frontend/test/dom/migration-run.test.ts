@@ -20,9 +20,19 @@ const AUTOMATION = {
   actions: [{ action: "dreame_control.vacuum_clean_segment", target: { entity_id: "vacuum.robot_2" }, data: { segments: [1] } }],
 };
 
+/** Automatisation de l'utilisateur qui vise le même identifiant : jamais réécrite. */
+const USER = {
+  id: "le_soir",
+  alias: "Le soir",
+  triggers: [{ trigger: "sun", event: "sunset" }],
+  actions: [{ action: "vacuum.start", target: { entity_id: "vacuum.robot_2" } }],
+};
+
 interface Options {
   /** Liste des automatisations du robot illisible. */
   automationsFail?: boolean;
+  /** Une automatisation de l'utilisateur liée au robot, en plus de la programmation. */
+  user?: boolean;
   /** Réponse de « migration/run ». */
   run?: () => Promise<unknown>;
 }
@@ -39,13 +49,14 @@ const mount = async (opts: Options = {}) => {
     states: {
       "vacuum.robot_2": { entity_id: "vacuum.robot_2", state: "docked", attributes: {} },
       "automation.cuisine": { entity_id: "automation.cuisine", state: "on", attributes: { id: "dreame_control_abc", friendly_name: "Cuisine" } },
+      ...(opts.user ? { "automation.le_soir": { entity_id: "automation.le_soir", state: "on", attributes: { id: "le_soir", friendly_name: "Le soir" } } } : {}),
     },
     callWS: async (msg: Record<string, unknown>) => {
       log.push(`ws ${String(msg.type)}`);
       switch (msg.type) {
         case "search/related":
           if (opts.automationsFail) throw { code: "unknown_error", message: "liste illisible" };
-          return { automation: ["automation.cuisine"] };
+          return { automation: ["automation.cuisine", ...(opts.user ? ["automation.le_soir"] : [])] };
         case "dreame_control/migration/plan":
           return PLAN;
         case "config/entity_registry/list":
@@ -58,7 +69,7 @@ const mount = async (opts: Options = {}) => {
     },
     callApi: async (method: string, path: string, body?: Record<string, unknown>) => {
       log.push(`${method} ${path}`);
-      if (method === "GET") return structuredClone(AUTOMATION);
+      if (method === "GET") return structuredClone(path.endsWith("/le_soir") ? USER : AUTOMATION);
       posts.push([path, body!]);
       return null;
     },
@@ -150,6 +161,25 @@ describe("bascule : envoi et correction des automatisations", () => {
     expect(posts).toHaveLength(1);
     expect((posts[0][1].actions as Array<{ target: { entity_id: string } }>)[0].target.entity_id).toBe("vacuum.robot");
     expect(el.shadowRoot!.textContent).toContain("Bascule terminée : 1 entités renommées (0 échec(s))");
+  });
+
+  it("automatisation de l'utilisateur : jamais réécrite, ses changements restent affichés après la bascule", async () => {
+    vi.stubGlobal("confirm", () => true);
+    const { el, posts } = await mount({ user: true });
+    // La bascule renomme l'aspirateur : l'ancien identifiant disparaît.
+    const states = (el as unknown as { hass: HomeAssistant }).hass.states as Record<string, unknown>;
+    states["vacuum.robot"] = { ...(states["vacuum.robot_2"] as object), entity_id: "vacuum.robot" };
+    delete states["vacuum.robot_2"];
+    runButton(el).click();
+    await settle(el, 10);
+    // Seule la programmation de Dreame Control est réécrite.
+    expect(posts.map(([path]) => path)).toEqual(["config/automation/config/dreame_control_abc"]);
+    const text = el.shadowRoot!.textContent!;
+    expect(text).toContain("Bascule terminée");
+    // Liste des changements à faire toujours là (l'automatisation ne vise plus un identifiant du robot).
+    expect(el.shadowRoot!.querySelector(".todo")!.textContent).toContain("Le soir");
+    expect(el.shadowRoot!.querySelector(".todo")!.textContent).toContain("vacuum.robot_2 → vacuum.robot");
+    expect(localStorage.getItem("dreame_control.migration_fix.e1")).not.toBeNull();
   });
 
   it("bascule refusée par le serveur : erreur affichée, aucune automatisation réécrite", async () => {

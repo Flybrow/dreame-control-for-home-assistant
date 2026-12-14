@@ -18,7 +18,13 @@ from homeassistant.const import (
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult, AbortFlow, UnknownFlow
 from homeassistant.helpers.device_registry import format_mac
-from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig
+from homeassistant.helpers.selector import (
+    SelectSelector,
+    SelectSelectorConfig,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -358,7 +364,7 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_HOST, default=self.host): str,
-                    vol.Required(CONF_TOKEN, default=self.token): str,
+                    vol.Required(CONF_TOKEN): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
                 }
             ),
             errors=errors,
@@ -779,7 +785,7 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
             return vol.Schema(
                 {
                     vol.Required(CONF_USERNAME, default=self.username): str,
-                    vol.Required(CONF_PASSWORD, default=self.password): str,
+                    vol.Required(CONF_PASSWORD): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
                 }
             )
 
@@ -787,7 +793,7 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
             return vol.Schema(
                 {
                     vol.Required(CONF_USERNAME, default=self.username): str,
-                    vol.Required(CONF_PASSWORD, default=self.password): str,
+                    vol.Required(CONF_PASSWORD): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
                     vol.Required(CONF_COUNTRY, default=("de" if self.country == "eu" else self.country)): SelectSelector(
                         SelectSelectorConfig(options=["de", "cn", "us", "ru", "tw", "sg", "in", "i2"], translation_key="country")
                     ),
@@ -808,7 +814,7 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
         return vol.Schema(
             {
                 vol.Required(CONF_USERNAME, default=self.username): str,
-                vol.Required(CONF_PASSWORD, default=self.password): str,
+                vol.Required(CONF_PASSWORD): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
                 vol.Required(CONF_COUNTRY, default=self.country): SelectSelector(
                     SelectSelectorConfig(options=country_list, translation_key="country")
                 ),

@@ -90,8 +90,8 @@ describe("retargetConfig", () => {
 });
 
 describe("affectedAutomations", () => {
-  it("avec identifiant : réécrites ; YAML sans identifiant : à la main ; sans lien : ignorées", () => {
-    const { editable, manual } = affectedAutomations(
+  it("programmation de Dreame Control : réécrite ; YAML sans identifiant : à la main ; sans lien : ignorée", () => {
+    const { editable, todo, manual } = affectedAutomations(
       [
         { id: "a", name: "A", config: schedule() },
         { name: "B (yaml)", config: schedule() },
@@ -102,7 +102,26 @@ describe("affectedAutomations", () => {
     );
     expect(editable.map((e) => e.automation.name)).toEqual(["A"]);
     expect(editable[0].config.actions[0].target.entity_id).toBe("vacuum.robot");
+    expect(todo).toEqual([]);
     expect(manual.map((m) => m.name)).toEqual(["B (yaml)"]);
+  });
+
+  it("automatisation de l'utilisateur : jamais réécrite, listée avec les changements à faire", () => {
+    const user = {
+      id: "user_1",
+      name: "Le soir",
+      config: {
+        triggers: [{ trigger: "event", event_type: "x" }],
+        actions: [{ action: "vacuum.start", target: { entity_id: "vacuum.robot_2" } }, { action: "notify.x", data: { message: "{{ states('sensor.robot_cleaning_history_2') }}" } }],
+      },
+    };
+    // Programmation de Dreame Control sans identifiant « dreame_control_ » : reconnue à ses repères « dc: ».
+    const marked = { id: "old_1", name: "Ancienne", config: { ...schedule(), id: "old_1" } };
+    const { editable, todo, manual } = affectedAutomations([user, marked], renames);
+    expect(editable.map((e) => e.automation.name)).toEqual(["Ancienne"]);
+    expect(todo.map((t) => t.automation.name)).toEqual(["Le soir"]);
+    expect(todo[0].changes).toEqual(["vacuum.robot_2 → vacuum.robot", "{{ states('sensor.robot_cleaning_history_2') }} → {{ states('sensor.robot_cleaning_history') }}"]);
+    expect(manual).toEqual([]);
   });
 });
 
@@ -244,8 +263,11 @@ describe("affectedAutomations avec le contexte de bascule", () => {
   it("réécrite ET à vérifier : dans les deux listes ; device_id seul : à la main", () => {
     const both = { id: "a", name: "A", config: { actions: [{ action: "dreame_vacuum.vacuum_clean_segment", target: { entity_id: "vacuum.robot" } }, { device_id: "dv_device" }] } };
     const device = { id: "b", name: "B", config: { triggers: [{ trigger: "device", device_id: "dv_device" }] } };
-    const { editable, manual } = affectedAutomations([both, device], ctx());
-    expect(editable.map((e) => e.automation.name)).toEqual(["A"]);
+    const { editable, todo, manual } = affectedAutomations([both, device], ctx());
+    // Automatisation de l'utilisateur : changements listés, jamais réécrite.
+    expect(editable).toEqual([]);
+    expect(todo.map((t) => t.automation.name)).toEqual(["A"]);
+    expect(todo[0].changes).toEqual(["dreame_vacuum.vacuum_clean_segment → dreame_control.vacuum_clean_segment"]);
     expect(manual.map((m) => m.name)).toEqual(["A", "B"]);
   });
 

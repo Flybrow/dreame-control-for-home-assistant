@@ -43,7 +43,7 @@ def remove_entities(hass, entry, coordinator, domain, descriptions):
             and ("_map_" not in entity_id or domain == "button")
             and "_room_" not in entity_id
             and "_shortcut_" not in entity_id
-            and "_cleaning_zone_" not in (entry.unique_id or "")
+            and not any(p in (entry.unique_id or "") for p in ("_cleaning_zone_", "_next_cleaning"))
         ):
             if entry.translation_key is not None:
                 found = False

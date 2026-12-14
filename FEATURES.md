@@ -87,7 +87,9 @@ clickable box with a round chevron, so you spot them at a glance.
 - **Robot** seen from above, surrounded by a **battery ring** that spins while
   cleaning and pulses while charging; state and battery.
 - **Agenda**: next scheduled cleaning (Home Assistant schedules, even changed in
-  HA, from their set time, and robot schedules) and last cleaning.
+  HA, from their set time, and robot schedules) and last cleaning. For a user who
+  is not an administrator, the next cleaning comes from the "Next cleaning"
+  sensor (automation configuration is reserved to them, as in Home Assistant).
 - **Care**: "all good", or the current alerts (robot error, consumables
   below the chosen threshold, station: clean water tank empty or missing,
   dirty water tank full, dust bag to check, detergent low).
@@ -254,6 +256,10 @@ and the ones **stored in the robot** (like the Dreame app). Each has its
 **collapsible section**, collapsed when the tab opens: its title gives the
 number of schedules ("Home Assistant schedules (3)") and a short description
 follows it.
+
+The tab is reserved to **administrators**: Home Assistant reserves automation
+configuration to them. Other household members see the next run in the Agenda
+("Next cleaning" sensor).
 
 ### Home Assistant schedules
 
@@ -454,13 +460,18 @@ you have:
   exposure, units, precision), hidden or disabled state; and the device's
   name, area and labels;
 - lists the **entities without an equivalent** before you confirm;
-- **updates automations**: `dreame_vacuum.*` actions → `dreame_control.*`,
-  `dreame_vacuum_*` events → `dreame_control_*`, renamed IDs;
-- lists those to fix by hand (written in YAML, or going through the device);
+- **updates the schedules created by Dreame Control**: `dreame_vacuum.*` actions
+  → `dreame_control.*`, `dreame_vacuum_*` events → `dreame_control_*`, renamed
+  IDs;
+- **never changes your other automations**: those to adapt are listed with the
+  exact changes to make ("old → new") and a link to open them in Home Assistant;
+- also lists those to check by hand (written in YAML, or going through the
+  device);
 - an interrupted switch (Home Assistant stopped) can be finished from the
   Settings tab;
-- shows the automations still to fix in the Settings tab ("Fix the
-  automations"); an interrupted fix can be resumed from the same browser.
+- shows the automations still to adapt in the Settings tab ("Update the
+  schedules" for Dreame Control's own); an interrupted update can be resumed
+  from the same browser.
 
 ## 15. Home Assistant entities
 
@@ -469,7 +480,7 @@ All usable in your dashboards and automations.
 | Type | Examples |
 |---|---|
 | **Vacuum** | state, start, pause, stop, dock, locate, suction power |
-| **Sensors** | state, status, battery, charging, error, current room, progress, cleaning area and time, totals, cleaning count, first cleaning, cleaning history, wear and time left of each consumable, station, tanks and dust bag status, firmware |
+| **Sensors** | state, status, battery, charging, error, current room, progress, cleaning area and time, **next scheduled cleaning** (HA and robot schedules, with the schedule name), totals, cleaning count, first cleaning, cleaning history, wear and time left of each consumable, station, tanks and dust bag status, firmware |
 | **Switches** | do not disturb, auto-empty, resume cleaning, child lock, customised cleaning, cleaning order, carpet recognition and boost, obstacle avoidance, map saving, multi-floor, mop washing and drying… |
 | **Selects** | suction, water, mode, passes, route, auto-empty frequency, carpet sensitivity, selected map, map rotation; **per room**: name, order, visibility, suction, water, mode, passes, route, floor, mop |
 | **Numbers** | volume, auto-empty area, drying time, brightness… |
@@ -520,10 +531,10 @@ In *Settings → Devices & services → Dreame Control → Configure*:
 
 ## 19. Safe changes
 
-- **Administrators only** in the interface: map edits, creating, editing and
-  deleting schedules (other users can turn them on or off and run them),
-  renaming or deleting a shortcut, ignoring an obstacle, notifications,
-  backups and the switch.
+- **Administrators only** in the interface: map edits, the Schedules tab
+  (Home Assistant reserves automation configuration to administrators; others
+  see the next run in the Agenda), renaming or deleting a shortcut, ignoring an
+  obstacle, notifications, backups and the switch.
 - **One change at a time** per robot; refused at once when the robot is
   **offline**; a command refused by the robot is reported as such.
 - **Floor checked**: if the map changes while editing, the edit is dropped
@@ -616,11 +627,12 @@ In *Settings → Devices & services → Dreame Control → Configure*:
   refuses zones from another robot or another map. From another robot, only
   full-clean schedules are taken over (room numbers and zones make no sense
   elsewhere).
-- **Switching from Dreame Vacuum**: `dreame_vacuum.*` actions in automations
-  targeting this robot are rewritten to `dreame_control.*`; automations that
-  refer to the device or to an entity by its internal id (device triggers and
-  actions) are listed to be fixed by hand; triggers on this robot's
-  `dreame_vacuum_*` events become `dreame_control_*`. If fixing the automations is
+- **Switching from Dreame Vacuum**: only the schedules created by Dreame
+  Control are rewritten (`dreame_vacuum.*` → `dreame_control.*`,
+  `dreame_vacuum_*` events → `dreame_control_*`, renamed IDs). Your other
+  automations are never changed: they are listed with the changes to make.
+  Those that refer to the device or to an entity by its internal id (device
+  triggers and actions) are flagged too. If updating the schedules is
   interrupted (tab closed), it can be run again from the same browser.
 - **Several floors**: a room or zone schedule only runs when its map is
   selected on the robot; its rooms can only be changed from that floor.

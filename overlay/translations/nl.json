@@ -26,6 +26,11 @@
       "cleaning_zone": {
         "name": "{name} reinigen"
       }
+    },
+    "sensor": {
+      "next_cleaning": {
+        "name": "Volgende reiniging"
+      }
     }
   },
   "services": {

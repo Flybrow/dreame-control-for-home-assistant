@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **HACS review requests**:
+  - **Password and token masked** in setup and reauthentication, and never prefilled (the stored password is no longer sent back to the browser).
+  - **Schedules tab reserved to administrators**, like automation configuration in Home Assistant. Other household members see the next run in the Agenda, thanks to the new **"Next cleaning"** sensor (HA and robot schedules, with the schedule name), also usable in dashboards and automations.
+  - **Switch from Dreame Vacuum**: only the schedules created by Dreame Control are updated. Your other automations are never changed any more: they are listed with the exact changes to make ("old → new") and a link to open them in Home Assistant.
+  - **Dreame / Mova accounts**: the MQTT connection now checks that the server certificate carries the server's name (or is one of Dreame's servers), not only that it is signed by Dreame's authority.
+  - **Maps compressed off Home Assistant's event loop** (a map with its resources can exceed 1 MB).
+- **Checks of the same kind**:
+  - Unauthenticated icon resources view (for the Dreame Vacuum Card, not taken over) removed.
+  - Map responses marked "private": never kept by a shared cache (reverse proxy).
+  - Signed map download URLs removed from the log (the part after "?" no longer appears).
+  - Cloud protocol strings in plain text in the code (they were base64-compressed).
+  - Timeout on the Xiaomi captcha image download.
+  - Interface: a user not yet known to the interface is no longer treated as an administrator (no admin-only feature called); backup import: a schedule never replaces anything but Dreame Control's own.
+  - Switch: after switching, the automations to change stay listed with their changes until "Ignore".
+  - "Next cleaning" also right during the repeated hour when summer time ends.
+
 ## 1.6.5 — 2026-12-13
 
 - **Fixes (audit)**:

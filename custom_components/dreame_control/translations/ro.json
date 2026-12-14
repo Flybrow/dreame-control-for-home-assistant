@@ -1733,6 +1733,9 @@
       },
       "wheel_dirty_time_left": {
         "name": "Timp rămas roți"
+      },
+      "next_cleaning": {
+        "name": "Next cleaning"
       }
     },
     "switch": {

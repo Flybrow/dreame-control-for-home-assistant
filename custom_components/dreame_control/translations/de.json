@@ -1733,6 +1733,9 @@
       },
       "wheel_dirty_time_left": {
         "name": "Radreinigung (Restzeit)"
+      },
+      "next_cleaning": {
+        "name": "Nächste Reinigung"
       }
     },
     "switch": {

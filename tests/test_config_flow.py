@@ -113,3 +113,35 @@ async def test_import_aborts_when_the_chosen_robot_is_gone(hass):
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "nothing_to_import"
     assert [e.unique_id for e in hass.config_entries.async_entries(DOMAIN)] == [second.unique_id]
+
+
+async def test_secrets_are_masked_and_never_prefilled(hass):
+    """Mot de passe et jeton : champs masqués, jamais pré-remplis (ni le mot de passe
+    enregistré renvoyé au navigateur à la réauthentification)."""
+    import voluptuous as vol
+    from homeassistant.helpers.selector import TextSelector, TextSelectorType
+
+    from custom_components.dreame_control.config_flow import DreameControlFlowHandler
+    from custom_components.dreame_control.flow_base import ACCOUNT_TYPE_DREAME, ACCOUNT_TYPE_MI
+
+    def secrets(schema):
+        found = {}
+        for key, value in schema.schema.items():
+            if str(key) in ("password", "token"):
+                found[str(key)] = (key.default, value)
+        return found
+
+    flow = DreameControlFlowHandler()
+    flow.hass = hass
+    flow.username, flow.password, flow.token, flow.host = "u", "secret-stored", "tok-stored", "1.2.3.4"
+    schemas = []
+    for account, reauth in ((ACCOUNT_TYPE_MI, False), (ACCOUNT_TYPE_DREAME, False), (ACCOUNT_TYPE_MI, True)):
+        flow.account_type, flow.reauth = account, reauth
+        schemas.append(flow.login_schema)
+    result = await flow.async_step_local()
+    schemas.append(result["data_schema"])
+    for schema in schemas:
+        for name, (default, value) in secrets(schema).items():
+            assert default is vol.UNDEFINED, name
+            assert isinstance(value, TextSelector) and value.config["type"] == TextSelectorType.PASSWORD, name
+    assert sum(len(secrets(s)) for s in schemas) == 4

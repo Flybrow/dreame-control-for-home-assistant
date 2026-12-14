@@ -1733,6 +1733,9 @@
       },
       "wheel_dirty_time_left": {
         "name": "Pyörien jäljellä oleva aika"
+      },
+      "next_cleaning": {
+        "name": "Next cleaning"
       }
     },
     "switch": {

@@ -11,16 +11,23 @@ import { FR, buttonText, entity, fakeDevice, fakeHass, fr } from "./fake-hass";
 
 type Card = HTMLElement & { updateComplete: Promise<boolean> };
 
-/** Programmation qui appelle encore une action de Dreame Vacuum sur ce robot : réécrite. */
+/** Programmation de Dreame Control qui appelle encore une action de Dreame Vacuum : réécrite. */
 const FIXABLE = {
   id: "dc_cuisine",
   alias: "Cuisine",
   triggers: [{ trigger: "time", at: "10:00:00" }],
-  actions: [{ action: "dreame_vacuum.vacuum_clean_segment", target: { entity_id: "vacuum.robot" }, data: { segments: [1] } }],
+  actions: [{ alias: "dc:clean", action: "dreame_vacuum.vacuum_clean_segment", target: { entity_id: "vacuum.robot" }, data: { segments: [1] } }],
+};
+/** Automatisation de l'utilisateur : jamais réécrite, listée avec les changements à faire. */
+const USER = {
+  id: "le_soir",
+  alias: "Le soir",
+  triggers: [{ trigger: "sun", event: "sunset" }],
+  actions: [{ action: "dreame_vacuum.vacuum_clean_segment", target: { entity_id: "vacuum.robot" }, data: { segments: [2] } }],
 };
 /** Action de Dreame Vacuum sans équivalent : à corriger à la main. */
 const MANUAL = { id: "dc_manuelle", alias: "Manuelle", triggers: [], actions: [{ action: "dreame_vacuum.inconnue", target: { entity_id: "vacuum.robot" } }] };
-const CONFIGS: Record<string, Record<string, unknown>> = { dc_cuisine: FIXABLE, dc_manuelle: MANUAL };
+const CONFIGS: Record<string, Record<string, unknown>> = { dc_cuisine: FIXABLE, dc_manuelle: MANUAL, le_soir: USER };
 
 interface Options {
   plan?: unknown;
@@ -80,6 +87,23 @@ describe("bascule : rien à proposer", () => {
     const { el, callWS } = await mount({ admin: false });
     expect(callWS).not.toHaveBeenCalled();
     expect(el.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("utilisateur pas encore connu, puis administrateur : rien demandé avant, plan lu ensuite", async () => {
+    const { el, hass, callWS } = await mount({ plan: { available: true, source_title: "Dreame Vacuum", renames: [{ key: "vacuum", from: "vacuum.robot_2", to: "vacuum.robot" }], unmatched: [] } });
+    // Premier affichage sans utilisateur : la carte attend.
+    document.body.innerHTML = "";
+    callWS.mockClear();
+    const card = document.createElement("dc-migration-card") as Card;
+    const anonymous = { ...hass, user: undefined } as typeof hass;
+    Object.assign(card, { hass: anonymous, device: (el as unknown as { device: unknown }).device });
+    document.body.append(card);
+    await settle(card, 5);
+    expect(callWS).not.toHaveBeenCalled();
+    (card as unknown as { hass: typeof hass }).hass = hass;
+    await settle(card, 10);
+    expect(callWS.mock.calls.some(([m]) => (m as { type: string }).type === "dreame_control/migration/plan")).toBe(true);
+    expect(card.hasAttribute("hidden")).toBe(false);
   });
 });
 
@@ -153,6 +177,30 @@ describe("bascule faite : reprise de la correction", () => {
     await settle(el, 10);
     expect(posts(callApi)).toEqual([]);
     expect(root(el).querySelector('[role="status"]')!.textContent).toBe(fr("migration_automations_done", { count: 0, failed: 1, manual: 1 }));
+  });
+
+  it("automatisation de l'utilisateur : listée avec les changements et un lien, jamais réécrite", async () => {
+    const pushState = vi.spyOn(history, "pushState").mockImplementation(() => undefined);
+    const { el, callApi } = await mount({ automations: ["dc_cuisine", "le_soir"] });
+    expect(root(el).textContent).toContain(fr("migration_automations_todo", { count: 1 }));
+    const todo = root(el).querySelector(".todo")!;
+    expect(todo.textContent).toContain("Le soir");
+    expect(todo.textContent).toContain("dreame_vacuum.vacuum_clean_segment → dreame_control.vacuum_clean_segment");
+    buttonText(todo, fr("open_in_ha"))!.click();
+    expect(pushState.mock.calls[0][2]).toBe("/config/automation/edit/le_soir");
+    // Mise à jour : seule la programmation de Dreame Control est réécrite.
+    buttonText(root(el), fr("migration_repair_run"))!.click();
+    await settle(el, 10);
+    expect(posts(callApi).map(([, path]) => path)).toEqual(["config/automation/config/dc_cuisine"]);
+    expect(root(el).querySelector('[role="status"]')!.textContent).toBe(fr("migration_automations_done", { count: 1, failed: 0, manual: 1 }));
+  });
+
+  it("seulement des automatisations de l'utilisateur : listées, sans bouton de mise à jour", async () => {
+    const { el, callApi } = await mount({ automations: ["le_soir"] });
+    expect(el.hasAttribute("hidden")).toBe(false);
+    expect(root(el).textContent).toContain("Le soir");
+    expect(buttonText(root(el), fr("migration_repair_run"))).toBeUndefined();
+    expect(posts(callApi)).toEqual([]);
   });
 
   it("ignorer : carte fermée, et elle ne revient pas pour les mêmes automatisations", async () => {

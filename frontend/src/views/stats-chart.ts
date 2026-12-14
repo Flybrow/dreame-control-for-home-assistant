@@ -57,7 +57,8 @@ export class DcStatsChart extends DcElement {
   }
 
   private _loadLegacy(): void {
-    if (this._legacyLoading || !this.hass || !this.device) return;
+    // Utilisateur pas encore connu (premier affichage) : attendre, ne rien décider.
+    if (this._legacyLoading || !this.hass?.user || !this.device) return;
     this._legacyLoading = true;
     // Plan de bascule réservé aux administrateurs : inutile de le demander pour les autres.
     if (!isAdmin(this.hass)) {

@@ -2,7 +2,7 @@
 
 import { LitElement, html } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { type DeviceInfo, vacuumOf } from "../api";
+import { type DeviceInfo, isAdmin, vacuumOf } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { icon, mdiCalendarClock, mdiChevronRight, mdiHistoryTab } from "../icons";
@@ -60,6 +60,13 @@ export class DcAgendaCard extends LitElement {
   }
 
   protected willUpdate(): void {
+    // Non-administrateur : la configuration des automatisations lui est refusée (comme dans
+    // HA) ; le serveur publie le prochain départ (programmations de HA et du robot).
+    if (!isAdmin(this.hass)) {
+      this._next = this._sensorNext();
+      this._robotNext = undefined;
+      return;
+    }
     this._updateRobotNext();
     const id = this.device?.entry_id;
     if (!this.hass || !this.device || (id === this._nextFor && Date.now() - this._nextAt < NEXT_REFRESH)) return;
@@ -78,8 +85,7 @@ export class DcAgendaCard extends LitElement {
         // Simple : son modèle ; personnalisée (modifiée dans HA) : ses déclencheurs à heure fixe.
         const next = (a: (typeof items)[number]): Date | undefined => {
           if (a.simple) return onFloor(a.simple) ? nextOccurrence(a.simple, new Date(), zone) : undefined;
-          // Non-administrateur : vue réduite envoyée par le serveur.
-          const config = a.config ?? a.agenda;
+          const config = a.config;
           if (!config) return undefined;
           const map = mapOfConfig(config);
           return map == null || floor == null || map === Number(floor) ? nextFromConfig(config, new Date(), zone) : undefined;
@@ -93,6 +99,16 @@ export class DcAgendaCard extends LitElement {
       .catch(() => {
         if (seq === this._nextSeq) this._next = undefined;
       });
+  }
+
+  /** Capteur « Prochain nettoyage » (serveur) : date, et nom de la programmation de HA. */
+  private _sensorNext(): { date: Date; name: string } | undefined {
+    const id = this.device?.entities.sensor?.next_cleaning;
+    const state = id ? this.hass?.states[id] : undefined;
+    const date = state ? new Date(state.state) : undefined;
+    if (!state || !date || Number.isNaN(date.getTime())) return undefined;
+    const name = state.attributes.schedule;
+    return { date, name: typeof name === "string" && name ? name : localize(this.hass, "edit_robot_schedule") };
   }
 
   /** Programmations enregistrées dans le robot : elles partent aussi sans Home Assistant. */
@@ -115,20 +131,19 @@ export class DcAgendaCard extends LitElement {
     const t = (k: StringKey) => localize(this.hass, k);
     const last = historyEntries(this.hass, this.device)[0];
     const next = [this._next, this._robotNext].filter((x) => !!x).sort((a, b) => a!.date.getTime() - b!.date.getTime())[0];
+    const nextRow = html`${icon(mdiCalendarClock)}
+      <div class="grow">
+        <div class="label">${t("next_clean")}</div>
+        <div class="value">
+          ${next ? `${formatDateTime(this.hass, next.date, { weekday: "long", hour: "2-digit", minute: "2-digit" })} · ${next.name}` : t("none")}
+        </div>
+      </div>`;
     return html`
       <h3>${t("agenda")}</h3>
-      <button class="row" @click=${() => openSection(this, "schedules")}>
-        ${icon(mdiCalendarClock)}
-        <div class="grow">
-          <div class="label">${t("next_clean")}</div>
-          <div class="value">
-            ${next
-              ? `${formatDateTime(this.hass, next.date, { weekday: "long", hour: "2-digit", minute: "2-digit" })} · ${next.name}`
-              : t("none")}
-          </div>
-        </div>
-        ${icon(mdiChevronRight)}
-      </button>
+      ${isAdmin(this.hass)
+        ? html`<button class="row" @click=${() => openSection(this, "schedules")}>${nextRow} ${icon(mdiChevronRight)}</button>`
+        : // Pas d'onglet Planning pour un non-administrateur : la ligne n'ouvre rien.
+          html`<div class="row">${nextRow}</div>`}
       <button class="row" @click=${() => openSection(this, "history")}>
         ${icon(mdiHistoryTab)}
         <div class="grow">

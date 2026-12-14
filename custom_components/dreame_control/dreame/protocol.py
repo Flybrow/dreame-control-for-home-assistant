@@ -39,8 +39,99 @@ import re
 from .exceptions import DeviceException
 from .types import RestartableTimer
 
+# Chaînes du protocole cloud (adresses, identifiants client de l'appli, en-têtes), en clair.
 DREAME_STRINGS: Final = (
-    "H4sIAAAAAAAC/41U23LiOBD9FSpVQ81uLcYy4eJN8UDCMDCzCRtuAbamKCEJW4ksOZaAwNevWjYJzFN4MH36pu6jbv135XFlPJoxnDDPMBJf/XWFakGjaf9HnYNY3H3ZJOOfafPL5NWqus5xNU5wZmKVsGrgIS8sfeX/xkqymxIfjkuo5V176KY0Jliwas3z/T9s5C3WnJSW/R9i8YTEPOjtSX/xNnzpPc6TUfDYTztT1FvOZDwcdqO2DfDdzwraYLPVVkiwNiybcmrlNZe0qxLMpQVpplKWmYMVbTcDsJdTrPVeZRRSVfP+Knhr4qpyX6NeGIRiQpjWqxPM2CZjOn7H7C3lVrHiuTHiCgTDJJZm5QopUm81yyr28LwEQFBhjt4bKCwUGwyRbMcJs4Lg2swCsMuNyg3Dyd0gB8qQQkpxhhNd+DscQXSiKBOuOmLb1R8l2dMqRCXAIJP0TiUJPlW04QJC4U9a14JCiDWHFGBsj1AZEBox03WFdvOq9W/4jFqLpkBDJ2ISCgSdyvgRm3PaKo42oqSFplKch9NUcOIcq8/aeaer4nS1l0JhOs1Erhhqjeil1g1xona4AiPs5V3fW3w2qcgLvOvPTKpLZjK13dlezvJNctVFSv9zw18FpivrjNOIVWEEqo5WDjz28rv49m3yrI/bP+eD+lH29QB65dGbSF73y19N9bSc9qCne+oHz4fR63G7QY+3448LSJi7DrJr49WHNhPkA6QamJdsD9fII3clPGF2PJMU1t4P/IZfczuHrFSv13LRquo1mE/1EhuTVm2DgQemriXC9oj80ldqxb+5gmbXT2GwmIUx6Xcas2f6z9p/UJMeuaYv8e1jrddfRG1YyhuC5Q7rPtaxg3u2jsQ72nHN7QQO6EkTZbByMC7t02qXNbF738ZClFOBzUZlSbvz0B0NB92yc7TLrbbSlIFxmHPIU3aq7OBkgWX0W/KLF+DTJ1xEQUba/7Gj86UgIifiYX7r33+fNai/R5PjqH//PWzgvSOiYDG8ILFQNi6U9dOTiNw3Vu4dOK2S3eXILaGx3eiNHV4miaJcRmdOlyrJSLGb8A6ml+ZNgDBtXrN6iBsIoTVDtEX8ALFGfd0KEQlwYNWNJl6vW6TO/GbI/JAFpIVbtVoIc5e8GnP163+JjsKlZAYAAA=="
+    '.iot.dreame.tech',
+    '13267',
+    'RAylYC%fmSKp7%Tq',
+    'Dreame_Smarthome/2.1.9 (iPhone; iOS 18.4.1; Scale/3.00)',
+    'Basic ZHJlYW1lX2FwcHYxOkFQXmR2QHpAU1FZVnhOODg=',
+    '000000',
+    'status',
+    'masterUid',
+    'bindDomain',
+    'property',
+    'iotId',
+    '&password=',
+    '/dreame-auth/oauth/token',
+    'access_token',
+    'refresh_token',
+    'expires_in',
+    'region',
+    'tenant_id',
+    'dreame-user-iot',
+    'iotuserbind',
+    'iotstatus',
+    'iotuserdata',
+    'device',
+    'listV2',
+    'info',
+    'devOTCInfo',
+    'otcInfo',
+    'params',
+    'list',
+    'page',
+    'model',
+    'records',
+    'dreame-iot-com',
+    'sendCommand',
+    'iotfile',
+    'filename',
+    'props',
+    'type',
+    'history',
+    'getDeviceData',
+    'setDeviceData',
+    'dreame-auth',
+    'User-Agent',
+    'authorization',
+    'tenant-id',
+    'content-type',
+    'application/json',
+    'p_',
+    'getDownloadUrl',
+    'getOss1dDownloadUrl',
+    '.iot.mova-tech.com',
+    'Mova_Smarthome/1.2.4 (iPhone; iOS 18.4.1; Scale/3.00)',
+    '.iot.trouver-tech.com',
+    'Trouver_Smarthome/1.0.9 (iPhone; iOS 18.4.1; Scale/3.00)',
+    '/file-bridge/user/getDeiviceFile',
+    'EETjszu*XI5znHsI',
+    'gigxlmqwZ]7oWZUF',
+    'MMd02jyRqzuf1QBS',
+    'dreame-meta',
+    'cv=a_',
+    'dreame-rlc',
+    'dreame-psd',
+    'new',
+    'sign',
+    'timestamp',
+    '102060300',
+    '10605530',
+    '10300532',
+    'okhttp/4.12.0',
+    'Dart/3.10 (dart:io)',
+    'bW92YV9hcHA6VjdLb0NoTFc4dkhBQ3FHYg==',
+    ';canvasHash=',
+    ';webglHash=',
+    ';visitorIdHash=',
+    'grant_type=password&scope=all&platform=ANDROID&type=account&username=',
+    '&country=',
+    '&lang=',
+    'grant_type=refresh_token&scope=all&platform=ANDROID&type=account&refresh_token=',
+    'dHJvdXZlcl9hcHA6NXB0MGV6d0w1TzRHMG96aw==',
+    'Dart/3.9 (dart:io)',
+    'Dart/3.6 (dart:io)',
+    '500000',
+    '100',
+    'host',
+    'content-length',
+    'transfer-encoding',
+    'content-encoding',
+    'connection',
+    'accept-encoding',
+    'cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c',
+    'mqtt',
 )
 
 DREAME_CLIENT_ROOT_CA: Final = b"""-----BEGIN CERTIFICATE-----
@@ -158,6 +249,21 @@ class DreameVacuumDreameHomeCloudProtocol:
 
         _store = None
         _store_lock = Lock()
+        _broker_keys = frozenset(('d2cc0ec42dce1791e397c6e39b28b710fd5e6e1184fee4b992d38ee48b165f5d', 'b28016476bd01d8d79be7030be6228f74735342abdcc86bed539664c243a4f52'))
+
+        def _private_ca_names_server(self, leaf):
+            host = (self._sni or "").lower().rstrip(".")
+            try:
+                names = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+                names = names.get_values_for_type(x509.DNSName)
+            except x509.ExtensionNotFound:
+                names = []
+            for name in names:
+                name = name.lower()
+                if name == host or (name.startswith("*.") and host.partition(".")[2] == name[2:]):
+                    return True
+            spki = leaf.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+            return hashlib.sha256(spki).hexdigest() in self._broker_keys
 
         def _verify_chain(self, body, tls13):
             chain = []
@@ -180,7 +286,8 @@ class DreameVacuumDreameHomeCloudProtocol:
                             X509.from_cryptography(chain[0]),
                             [X509.from_cryptography(c) for c in chain[1:]],
                         ).verify_certificate()
-                        return chain[0].public_key()
+                        if self._private_ca_names_server(chain[0]):
+                            return chain[0].public_key()
                     except Exception:
                         pass
                 cls = type(self)
@@ -1175,7 +1282,7 @@ class DreameVacuumDreameHomeCloudProtocol:
             self._close_conn(k)
 
         if self._strings is None:
-            self._strings = json.loads(zlib.decompress(base64.b64decode(DREAME_STRINGS), zlib.MAX_WBITS | 32))
+            self._strings = list(DREAME_STRINGS)
             if self._account_type == "mova":
                 self._strings[0] = self._strings[50]
                 self._strings[3] = self._strings[51]
@@ -1946,7 +2053,7 @@ class DreameVacuumMiHomeCloudProtocol:
                             if url[:4] != "http":
                                 url = f"https://account.xiaomi.com{url}"
 
-                            response = session.get(url)
+                            response = session.get(url, timeout=10)
                             if ick := self._cookie_value(response.cookies, "ick"):
                                 self._captcha_ick = ick
                                 self.captcha_img = base64.b64encode(response.content).decode()

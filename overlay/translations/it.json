@@ -26,6 +26,11 @@
       "cleaning_zone": {
         "name": "Pulisci {name}"
       }
+    },
+    "sensor": {
+      "next_cleaning": {
+        "name": "Prossima pulizia"
+      }
     }
   },
   "services": {

@@ -39,6 +39,14 @@ export const cardStyles = css`
   .row:first-of-type {
     border-top: none;
   }
+  /* Ligne sans lien (Agenda d'un non-administrateur) : ni curseur de lien, et la ligne
+     suivante (premier bouton de son type) garde son séparateur. */
+  div.row {
+    cursor: default;
+  }
+  div.row + button.row {
+    border-top: 1px solid var(--divider-color);
+  }
   .row .icon {
     color: var(--secondary-text-color);
     flex-shrink: 0;

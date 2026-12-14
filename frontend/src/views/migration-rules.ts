@@ -185,20 +185,53 @@ export interface AutomationRef {
 }
 
 /**
- * Automatisations touchées par la bascule : celles qu'on peut réécrire (avec un identifiant
- * d'éditeur) et celles à vérifier ou modifier à la main (YAML sans identifiant, ou ce que la
- * bascule ne sait pas corriger). Une automatisation peut être dans les deux listes.
+ * Programmation créée par Dreame Control (Planning) : identifiant « dreame_control_… » ou
+ * repères « dc: ». Seules celles-là sont réécrites par la bascule ; les automatisations de
+ * l'utilisateur ne sont jamais modifiées (il les adapte lui-même, changements listés).
+ */
+export const isOwnSchedule = (automation: AutomationRef): boolean => {
+  if (typeof automation.id === "string" && automation.id.startsWith("dreame_control_")) return true;
+  const marked = (value: unknown): boolean =>
+    Array.isArray(value)
+      ? value.some(marked)
+      : !!value &&
+        typeof value === "object" &&
+        Object.entries(value).some(([k, v]) => ((k === "alias" || k === "id") && typeof v === "string" && v.startsWith("dc:")) || marked(v));
+  return marked(automation.config);
+};
+
+/** Changements à faire à la main : chaque texte remplacé par la bascule, « ancien → nouveau ». */
+const changesOf = (before: unknown, after: unknown, out: Set<string> = new Set()): Set<string> => {
+  if (typeof before === "string" || typeof after === "string") {
+    if (before !== after) out.add(`${Array.isArray(before) ? before.join(", ") : String(before)} → ${Array.isArray(after) ? after.join(", ") : String(after)}`);
+  } else if (Array.isArray(before) && Array.isArray(after)) {
+    before.forEach((v, i) => changesOf(v, after[i], out));
+  } else if (before && after && typeof before === "object" && typeof after === "object") {
+    for (const key of Object.keys(before)) changesOf((before as Record<string, unknown>)[key], (after as Record<string, unknown>)[key], out);
+  }
+  return out;
+};
+
+/**
+ * Automatisations touchées par la bascule :
+ * - `editable` : programmations de Dreame Control (avec identifiant d'éditeur), réécrites ;
+ * - `todo` : automatisations de l'utilisateur, jamais réécrites, avec les changements à faire ;
+ * - `manual` : à vérifier à la main (YAML sans identifiant, ou ce que la bascule ne sait pas
+ *   corriger). Une automatisation peut être dans `manual` et dans l'une des deux autres.
  */
 export const affectedAutomations = <A extends AutomationRef>(automations: readonly A[], context: MigrationContext | readonly Rename[]) => {
   const editable: Array<{ automation: A; config: Record<string, any> }> = [];
+  const todo: Array<{ automation: A; changes: string[] }> = [];
   const manual: A[] = [];
   for (const automation of automations) {
     if (!automation.config) continue;
     const { config, changed, manual: rest } = migrateConfig(automation.config, context);
-    if (changed && automation.id) editable.push({ automation, config });
-    if (rest || (changed && !automation.id)) manual.push(automation);
+    const own = isOwnSchedule(automation);
+    if (changed && own && automation.id) editable.push({ automation, config });
+    if (changed && !own) todo.push({ automation, changes: [...changesOf(automation.config, config)] });
+    if (rest || (changed && own && !automation.id)) manual.push(automation);
   }
-  return { editable, manual };
+  return { editable, todo, manual };
 };
 
 /**

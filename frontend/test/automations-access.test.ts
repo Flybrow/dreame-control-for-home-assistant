@@ -44,12 +44,10 @@ describe("lecture des automatisations", () => {
     await readAutomationConfig(hass, "automation.matin");
     const items = await listRobotAutomations(hass, device);
     expect(calls.some((c) => c.startsWith("GET "))).toBe(false);
-    // Configuration lue par la commande en lecture seule du serveur (automation/config lui
-    // est refusé) : heure, résumé et étage connus pour l'affichage et « Lancer maintenant ».
-    expect(calls).toContain("WS dreame_control/schedules/list");
-    expect(items[0].config).toEqual(config);
-    expect(items[0].simple?.name).toBe("Matin");
-    expect(items[0].simple?.time).toBe(newSchedule().time);
+    // Configuration des automatisations réservée aux administrateurs (comme dans HA) : aucune
+    // commande, liste vide (le prochain départ vient du capteur « Prochain nettoyage »).
+    expect(calls.some((c) => c.includes("schedules/list"))).toBe(false);
+    expect(items).toEqual([]);
   });
 
   it("administrateur : lue dans le fichier de l'éditeur, modifiable par l'éditeur simple", async () => {

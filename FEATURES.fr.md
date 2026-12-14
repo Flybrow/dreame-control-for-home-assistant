@@ -92,7 +92,9 @@ les repérer d'un coup d'œil.
   le nettoyage et pulse pendant la charge ; état et batterie.
 - **Agenda** : prochain nettoyage programmé (programmations de Home Assistant,
   même modifiées dans HA, d'après leur heure fixe, et du robot) et dernier
-  nettoyage.
+  nettoyage. Pour un utilisateur qui n'est pas administrateur, le prochain
+  nettoyage vient du capteur « Prochain nettoyage » (la configuration des
+  automatisations lui est réservée, comme dans Home Assistant).
 - **Entretien** : « tout va bien », ou les alertes en cours (erreur du robot,
   consommables sous le seuil choisi, station : réservoir d'eau vide ou absent,
   réservoir d'eau sale plein, sac à vérifier, détergent bas).
@@ -271,6 +273,10 @@ d'options) et celles **enregistrées dans le robot** (comme l'appli Dreame). Cha
 a sa **section repliable**, repliée à l'ouverture de l'onglet : son titre donne
 le nombre de programmations (« Programmations Home Assistant (3) ») et une
 courte description la suit.
+
+Onglet réservé aux **administrateurs** : Home Assistant leur réserve la
+configuration des automatisations. Les autres membres du foyer voient le
+prochain départ dans l'Agenda (capteur « Prochain nettoyage »).
 
 ### Programmations Home Assistant
 
@@ -488,16 +494,19 @@ l'existant :
   (exposition à Assist, unités, précision), état masqué ou désactivé ; ainsi
   que le nom, la pièce et les étiquettes de l'appareil ;
 - liste avant de confirmer les **entités sans équivalent** ;
-- **met à jour les automatisations** : actions `dreame_vacuum.*` →
-  `dreame_control.*`, événements `dreame_vacuum_*` → `dreame_control_*`,
-  identifiants renommés ;
-- liste celles à corriger à la main (écrites en YAML, ou passant par
+- **met à jour les programmations créées par Dreame Control** : actions
+  `dreame_vacuum.*` → `dreame_control.*`, événements `dreame_vacuum_*` →
+  `dreame_control_*`, identifiants renommés ;
+- **ne modifie jamais vos autres automatisations** : celles à adapter sont
+  listées avec les changements exacts à faire (« ancien → nouveau ») et un
+  lien pour les ouvrir dans Home Assistant ;
+- liste aussi celles à vérifier à la main (écrites en YAML, ou passant par
   l'appareil) ;
 - une bascule interrompue (Home Assistant arrêté) se termine depuis l'onglet
   Réglages ;
-- signale dans l'onglet Réglages les automatisations restant à corriger
-  (« Corriger les automatisations ») ; une correction interrompue se reprend
-  depuis le même navigateur.
+- signale dans l'onglet Réglages les automatisations restant à adapter
+  (« Mettre à jour les programmations » pour celles de Dreame Control) ; une
+  mise à jour interrompue se reprend depuis le même navigateur.
 
 ## 15. Entités Home Assistant
 
@@ -506,7 +515,7 @@ Toutes utilisables dans vos tableaux de bord et automatisations.
 | Type | Exemples |
 |---|---|
 | **Aspirateur** | état, démarrer, pause, arrêter, base, localiser, puissance d'aspiration |
-| **Capteurs** | état, statut, batterie, charge, erreur, pièce en cours, progression, surface et durée du nettoyage, totaux, nombre de nettoyages, premier nettoyage, historique des nettoyages, usure et temps restant de chaque consommable, état de la station, des réservoirs et du sac, firmware |
+| **Capteurs** | état, statut, batterie, charge, erreur, pièce en cours, progression, surface et durée du nettoyage, **prochain nettoyage programmé** (programmations de HA et du robot, avec le nom de la programmation), totaux, nombre de nettoyages, premier nettoyage, historique des nettoyages, usure et temps restant de chaque consommable, état de la station, des réservoirs et du sac, firmware |
 | **Interrupteurs** | ne pas déranger, vidage automatique, reprise du nettoyage, verrouillage enfant, nettoyage personnalisé, ordre de nettoyage, reconnaissance et puissance tapis, évitement d'obstacles, sauvegarde de carte, multi-étages, lavage et séchage des serpillières… |
 | **Listes de choix** | aspiration, eau, mode, passages, trajet, fréquence de vidage, sensibilité tapis, carte sélectionnée, rotation de la carte ; **par pièce** : nom, ordre, visibilité, aspiration, eau, mode, passages, trajet, sol, serpillière |
 | **Nombres** | volume, surface de vidage automatique, temps de séchage, luminosité… |
@@ -560,10 +569,10 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
 ## 19. Sécurité des modifications
 
 - **Réservé aux administrateurs** dans l'interface : modifications de carte,
-  création, modification et suppression des programmations (les autres
-  utilisateurs peuvent les activer, les désactiver et les lancer), renommer
-  ou supprimer un raccourci, ignorer un obstacle, notifications, sauvegardes
-  et bascule.
+  onglet Planning (la configuration des automatisations est réservée aux
+  administrateurs par Home Assistant ; les autres voient le prochain départ
+  dans l'Agenda), renommer ou supprimer un raccourci, ignorer un obstacle,
+  notifications, sauvegardes et bascule.
 - **Une modification à la fois** par robot ; refusée tout de suite si le robot
   est **hors ligne** ; une commande refusée par le robot est signalée comme
   telle.
@@ -666,14 +675,14 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
   dans l'historique et refuse les zones d'un autre robot ou d'une autre carte.
   Depuis un autre robot, seules les programmations de nettoyage complet sont
   reprises (les numéros de pièce et les zones n'ont pas de sens ailleurs).
-- **Bascule depuis Dreame Vacuum** : les actions `dreame_vacuum.*` des
-  automatisations qui visent ce robot sont réécrites en `dreame_control.*` ;
-  celles qui désignent l'appareil ou une entité par son identifiant interne
-  (déclencheurs et actions « appareil ») sont listées pour être corrigées à la
-  main ; les déclencheurs sur les événements `dreame_vacuum_*` de ce robot
-  deviennent `dreame_control_*`. Si la correction des automatisations est
-  interrompue (onglet fermé),
-  elle peut être relancée depuis le même navigateur.
+- **Bascule depuis Dreame Vacuum** : seules les programmations créées par
+  Dreame Control sont réécrites (`dreame_vacuum.*` → `dreame_control.*`,
+  événements `dreame_vacuum_*` → `dreame_control_*`, identifiants renommés).
+  Vos autres automatisations ne sont jamais modifiées : elles sont listées avec
+  les changements à faire. Celles qui désignent l'appareil ou une entité par son
+  identifiant interne (déclencheurs et actions « appareil ») sont aussi
+  signalées. Si la mise à jour des programmations est interrompue (onglet
+  fermé), elle peut être relancée depuis le même navigateur.
 - **Plusieurs étages** : une programmation par pièces ou zones ne part que si
   sa carte est sélectionnée sur le robot ; ses pièces ne se modifient que
   depuis cet étage.

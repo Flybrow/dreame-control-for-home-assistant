@@ -10,11 +10,11 @@ import type { DcConsoleView } from "../../src/views/console-view";
 import { settle } from "./helpers";
 import { FR, entity, fakeDevice, fakeHass, fr } from "./fake-hass";
 
-const mount = async (opts: { vacuum?: boolean; attributes?: Record<string, unknown> } = {}) => {
+const mount = async (opts: { vacuum?: boolean; attributes?: Record<string, unknown>; admin?: boolean; tabs?: string[] } = {}) => {
   const states = opts.vacuum === false ? [] : [entity("vacuum.robot", "docked", opts.attributes ?? {})];
-  const fake = fakeHass({ states });
+  const fake = fakeHass({ states, admin: opts.admin });
   const el = document.createElement("dc-console-view") as DcConsoleView;
-  Object.assign(el, { hass: fake.hass, device: fakeDevice({ vacuum: { vacuum: "vacuum.robot" } }) });
+  Object.assign(el, { hass: fake.hass, device: fakeDevice({ vacuum: { vacuum: "vacuum.robot" } }), ...(opts.tabs ? { tabs: opts.tabs } : {}) });
   document.body.append(el);
   await settle(el);
   return { el, ...fake };
@@ -54,6 +54,22 @@ describe("console", () => {
     expect(root(el).querySelector(".map-title")!.textContent).toBe(`${fr("live_map")} · Rez-de-chaussée`);
     const side = [...root(el).querySelector(".side")!.children].map((c) => c.tagName.toLowerCase());
     expect(side).toEqual(["dc-status-card", "dc-clean-section", "dc-agenda-card", "dc-care-card"]);
+  });
+
+  it("non-administrateur : pas d'onglet Planning (configuration des automatisations réservée)", async () => {
+    const { el } = await mount({ admin: false });
+    expect(tabs(el).map((t) => t.textContent!.trim())).toEqual([
+      fr("section_clean"),
+      fr("section_edit"),
+      fr("section_settings"),
+      fr("section_maintenance"),
+      fr("history"),
+    ]);
+  });
+
+  it("non-administrateur, carte limitée au Planning : ce seul onglet (message réservé), pas tous les autres", async () => {
+    const { el } = await mount({ admin: false, tabs: ["schedules"] });
+    expect(tabs(el).map((t) => t.textContent!.trim())).toEqual([fr("section_schedules")]);
   });
 
   it("étage inconnu : « Carte en direct » seul", async () => {

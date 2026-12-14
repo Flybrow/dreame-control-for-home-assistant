@@ -41,7 +41,8 @@ dans votre navigateur (logement fictif, rien à installer).
 - **Panneau latéral**, **carte Lovelace** et **tuile**, aux couleurs de votre
   thème, pour téléphone, tablette murale et PC ; 6 langues.
 - **Autonome** (couche appareil incluse), et **bascule depuis Dreame Vacuum**
-  qui garde vos identifiants d'entités et met à jour vos automatisations.
+  qui garde vos identifiants d'entités, met à jour les programmations de Dreame
+  Control et liste les changements à faire dans vos automatisations.
 
 Tout, onglet par onglet, avec les conseils et le détail de chaque protection :
 [FEATURES.fr.md](FEATURES.fr.md).

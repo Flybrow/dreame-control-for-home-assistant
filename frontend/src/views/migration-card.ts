@@ -6,7 +6,7 @@ import { html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { DEVICES_CHANGED, DOMAIN, entityRegistry, errorText, isAdmin, migrationPlan, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
-import { listAllAutomations, listRobotAutomations, notifySchedulesChanged, type RobotAutomation } from "./automations";
+import { listAllAutomations, listRobotAutomations, notifySchedulesChanged, openInHa, type RobotAutomation } from "./automations";
 import {
   affectedAutomations,
   clearPendingFix,
@@ -78,8 +78,22 @@ export class DcMigrationCard extends DcElement {
   @state() private _repair?: { pending?: PendingFix; automations: AutomationRef[]; context: MigrationContext };
 
 
+  /** Lecture à faire dès que l'utilisateur est connu (à chaque rattachement à la page). */
+  private _loadPending = false;
+
   connectedCallback(): void {
     super.connectedCallback();
+    this._loadPending = true;
+  }
+
+  protected willUpdate(): void {
+    // Utilisateur pas encore connu (premier affichage) : attendre, ne rien décider.
+    if (!this._loadPending || !this.hass?.user || !this.device) return;
+    this._loadPending = false;
+    this._load();
+  }
+
+  private _load(): void {
     // Bascule réservée aux administrateurs (le serveur refuse les autres).
     if (this.hass && this.device && isAdmin(this.hass)) {
       const hass = this.hass;
@@ -131,15 +145,16 @@ export class DcMigrationCard extends DcElement {
       // Reprise : toutes les automatisations de HA sont relues ; un registre illisible avant
       // la bascule n'est pas transposé (tout déclencheur d'appareil serait signalé).
       const context = this._context(pending ? renamesDone(pending.renames, await existingEntityIds(hass)) : [], pending ?? undefined);
-      const { editable, manual } = affectedAutomations(automations, context);
-      if (pending && !editable.length && !manual.length) {
+      const { editable, todo, manual } = affectedAutomations(automations, context);
+      const listed = [...editable.map((e) => e.automation), ...todo.map((e) => e.automation), ...manual];
+      if (pending && !listed.length) {
         clearPendingFix(storage(), device.entry_id);
         this._repair = undefined;
       } else if (
-        (editable.length || (pending && manual.length)) &&
+        (editable.length || todo.length || (pending && manual.length)) &&
         // Seulement pour une automatisation pas encore ignorée (ex. automatisation YAML qu'on
         // ne peut pas réécrire : ignorée une fois, elle ne refait pas apparaître la carte).
-        !isDismissedRepair(storage(), device.entry_id, repairKeys([...editable.map((e) => e.automation), ...manual]))
+        !isDismissedRepair(storage(), device.entry_id, repairKeys(listed))
       ) {
         this._repair = { pending, automations, context };
       } else this._repair = undefined;
@@ -148,16 +163,18 @@ export class DcMigrationCard extends DcElement {
     }
   }
 
-  /** Corrige les automatisations ; @returns textes du compte rendu et s'il reste un problème. */
+  /** Met à jour les programmations de Dreame Control (jamais les automatisations de
+   *  l'utilisateur, listées avec les changements à faire) ; @returns compte rendu et s'il
+   *  reste un problème. */
   private async _fixAutomations(
     automations: readonly AutomationRef[],
     context: MigrationContext,
-  ): Promise<{ text?: string; problem: boolean; failed: number }> {
+  ): Promise<{ text?: string; problem: boolean; failed: number; todo: number }> {
     const hass = this.hass!;
-    const { editable, manual } = affectedAutomations(automations, context);
+    const { editable, todo, manual } = affectedAutomations(automations, context);
     let updated = 0;
     let failed = 0;
-    const manualNames = new Set(manual.map((a) => a.name));
+    const manualNames = new Set([...manual, ...todo.map((e) => e.automation)].map((a) => a.name));
     const api = {
       // Relecture juste avant d'écrire : rien de ce qui a été modifié entre-temps n'est perdu.
       get: (id: string) => hass.callApi<Record<string, any>>("GET", `config/automation/config/${encodeURIComponent(id)}`),
@@ -169,12 +186,13 @@ export class DcMigrationCard extends DcElement {
       else if (outcome === "manual") manualNames.add(automation.name);
       else if (outcome === "failed") failed += 1;
     }
-    if (!editable.length && !manual.length) return { problem: false, failed };
+    if (!editable.length && !manual.length && !todo.length) return { problem: false, failed, todo: 0 };
     notifySchedulesChanged();
     return {
       text: this.t("migration_automations_done", { count: updated, failed, manual: manualNames.size }),
       problem: failed > 0 || manualNames.size > 0,
       failed,
+      todo: todo.length,
     };
   }
 
@@ -210,10 +228,13 @@ export class DcMigrationCard extends DcElement {
       const fix = await this._fixAutomations(this._automations ?? [], this._context(renames, source));
       if (fix.text) text += " " + fix.text;
       if (this._automationsError) text += " " + this.t("migration_automations_unreadable", { error: this._automationsError });
-      // Tout est corrigé (ou signalé) : rien à rejouer. Sinon la correction reste proposée.
-      if (!fix.failed && !this._automationsError) clearPendingFix(storage(), entryId);
+      // Tout est corrigé : rien à rejouer. Sinon la correction reste proposée, et les
+      // automatisations de l'utilisateur restent listées avec leurs changements (elles ne visent
+      // plus un identifiant du robot : seule la correction en attente permet de les retrouver).
+      if (!fix.failed && !fix.todo && !this._automationsError) clearPendingFix(storage(), entryId);
       this._message = { text, error: fix.problem || !!this._automationsError };
       this._plan = { available: false };
+      if (fix.todo) await this._loadRepair();
       // Entités renommées : la page recharge la liste des robots.
       fire(this, DEVICES_CHANGED);
     } catch (err) {
@@ -231,9 +252,11 @@ export class DcMigrationCard extends DcElement {
     this._message = undefined;
     try {
       const fix = await this._fixAutomations(repair.automations, repair.context);
-      if (!fix.failed) clearPendingFix(storage(), this.device.entry_id);
+      if (!fix.failed && !fix.todo) clearPendingFix(storage(), this.device.entry_id);
       this._message = { text: fix.text ?? this.t("migration_repair_nothing"), error: fix.problem };
       this._repair = undefined;
+      // Automatisations de l'utilisateur à modifier : toujours listées avec leurs changements.
+      if (fix.todo) await this._loadRepair();
     } catch (err) {
       this._message = this._failure(err);
     } finally {
@@ -243,11 +266,11 @@ export class DcMigrationCard extends DcElement {
 
   private _dismissRepair(): void {
     if (this.device && this._repair) {
-      const { editable, manual } = affectedAutomations(this._repair.automations, this._repair.context);
+      const { editable, todo, manual } = affectedAutomations(this._repair.automations, this._repair.context);
       // Ignorées une à une (la carte ne revient que pour une autre) ; la correction en
       // attente est abandonnée (sinon toutes les automatisations seraient relues à chaque
       // affichage, pour une liste qui ne se vide jamais).
-      saveDismissedRepair(storage(), this.device.entry_id, repairKeys([...editable.map((e) => e.automation), ...manual]));
+      saveDismissedRepair(storage(), this.device.entry_id, repairKeys([...editable.map((e) => e.automation), ...todo.map((e) => e.automation), ...manual]));
       clearPendingFix(storage(), this.device.entry_id);
     }
     this._repair = undefined;
@@ -270,7 +293,8 @@ export class DcMigrationCard extends DcElement {
 
   render() {
     const plan = this._plan;
-    if (this._message) return renderMessage(this._message);
+    // Compte rendu, suivi des automatisations encore à modifier (changements à faire).
+    if (this._message) return html`${renderMessage(this._message)}${this._repair ? this._renderRepair(this._repair) : nothing}`;
     if (!plan?.available) return this._repair ? this._renderRepair(this._repair) : nothing;
     const renames = plan.renames ?? [];
     // Entités de Dreame Vacuum sans équivalent : elles disparaîtront avec lui.
@@ -313,12 +337,12 @@ export class DcMigrationCard extends DcElement {
 
   /** Reprise de la correction des automatisations (bascule déjà faite). */
   private _renderRepair(repair: NonNullable<DcMigrationCard["_repair"]>) {
-    const { editable, manual } = affectedAutomations(repair.automations, repair.context);
+    const { editable, todo, manual } = affectedAutomations(repair.automations, repair.context);
     return html`
       <h3 class="block-title">${this.t("migration_repair_title")}</h3>
       <div class="item" style="flex-direction:column;align-items:stretch">
         <div class="hint">${this.t("migration_repair_text")}</div>
-        ${this._renderAffected(editable, manual)}
+        ${this._renderAffected(editable, todo, manual)}
         <div class="actions" style="margin-top:8px">
           ${editable.length
             ? html`<button class="btn primary" ?disabled=${this._busy} @click=${this._runRepair}>${this.t("migration_repair_run")}</button>`
@@ -332,17 +356,35 @@ export class DcMigrationCard extends DcElement {
   /** Automatisations touchées : mises à jour par la bascule, ou à corriger à la main. */
   private _renderAutomations(renames: readonly Rename[]) {
     if (!this._automations || this._source === undefined) return nothing;
-    const { editable, manual } = affectedAutomations(this._automations, this._context(renames, this._source));
-    return this._renderAffected(editable, manual);
+    const { editable, todo, manual } = affectedAutomations(this._automations, this._context(renames, this._source));
+    return this._renderAffected(editable, todo, manual);
   }
 
-  private _renderAffected(editable: ReadonlyArray<{ automation: AutomationRef }>, manual: readonly AutomationRef[]) {
-    if (!editable.length && !manual.length) return nothing;
+  private _renderAffected(
+    editable: ReadonlyArray<{ automation: AutomationRef }>,
+    todo: ReadonlyArray<{ automation: AutomationRef; changes: string[] }>,
+    manual: readonly AutomationRef[],
+  ) {
+    if (!editable.length && !todo.length && !manual.length) return nothing;
     return html`
       ${editable.length
         ? html`<div class="hint" style="margin-top:8px">${this.t("migration_automations", { count: editable.length })}</div>
             <div class="sub" style="max-height:120px;overflow:auto;font-size:12px">
               ${editable.map(({ automation }) => html`<div>${automation.name}</div>`)}
+            </div>`
+        : nothing}
+      ${todo.length
+        ? html`<div role="status" aria-live="polite" class="message error" style="margin-top:8px">${this.t("migration_automations_todo", { count: todo.length })}</div>
+            <div class="sub todo" style="font-size:12px">
+              ${todo.map(
+                ({ automation, changes }) => html`<div style="margin-top:6px">
+                  <b>${automation.name}</b>
+                  ${automation.id
+                    ? html`<button class="btn" style="margin-left:6px" @click=${() => openInHa(automation.id)}>${this.t("open_in_ha")}</button>`
+                    : nothing}
+                  <div style="font-family:monospace;overflow-wrap:anywhere">${changes.map((c) => html`<div>${c}</div>`)}</div>
+                </div>`,
+              )}
             </div>`
         : nothing}
       ${manual.length

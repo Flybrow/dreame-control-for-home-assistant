@@ -198,6 +198,8 @@ const setLocal = (floor: unknown, key: string, value: unknown) => {
 
 const hass: HomeAssistant = {
   states,
+  // Démo : toutes les fonctions (administrateur).
+  user: { is_admin: true, name: "Demo" },
   language: lang,
   locale: { language: lang },
   themes: { darkMode: dark },

@@ -678,6 +678,10 @@ async def async_setup_entry(
         if description.exists_fn(description, coordinator.device)
     )
 
+    from .control.next_cleaning import async_setup_next_cleaning_sensor
+
+    await async_setup_next_cleaning_sensor(hass, entry, coordinator, async_add_entities)
+
 
 class DreameVacuumSensorEntity(DreameVacuumEntity, SensorEntity):
     """Defines a Dreame Vacuum sensor entity."""

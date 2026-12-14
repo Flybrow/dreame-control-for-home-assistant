@@ -76,6 +76,15 @@ DREAME_TOKEN_CHANGE_INTERVAL: Final = timedelta(minutes=60)
 JSON_CONTENT_TYPE: Final = "application/json"
 PNG_CONTENT_TYPE: Final = "image/png"
 
+
+def _gzip_text(text: str) -> bytes:
+    return gzip.compress(text.encode("utf-8"))
+
+
+async def _gzip(hass, text: str) -> bytes:
+    """JSON encodé et compressé dans l'exécuteur (jamais dans la boucle d'événements)."""
+    return await hass.async_add_executor_job(_gzip_text, text)
+
 MAP_IMAGE_URL: Final = "/api/camera_proxy/{0}?token={1}&v={2}"
 HISTORY_MAP_IMAGE_URL: Final = "/api/dreame_control/camera_history_map_proxy/{0}?token={1}&index={2}&v={3}"
 OBSTACLE_IMAGE_URL: Final = "/api/dreame_control/camera_map_obstacle_proxy/{0}?token={1}&index={2}&v={3}"
@@ -151,12 +160,7 @@ class CameraDataView(CameraView):
                 body=(
                     data
                     if file
-                    else gzip.compress(
-                        bytes(
-                            data,
-                            "utf-8",
-                        )
-                    )
+                    else await _gzip(camera.hass, data)
                 ),
                 content_type=JSON_CONTENT_TYPE,
             )
@@ -168,7 +172,7 @@ class CameraDataView(CameraView):
                 )
             else:
                 response.headers["Content-Encoding"] = "gzip"
-                response.headers["Cache-Control"] = "public, max-age=7776000, immutable"
+                response.headers["Cache-Control"] = "private, max-age=7776000, immutable"
             return response
         raise web.HTTPNotFound()
 
@@ -271,12 +275,12 @@ class CameraHistoryView(CameraView):
             )
             if result:
                 response = web.Response(
-                    body=gzip.compress(bytes(result, "utf-8")) if data else result,
+                    body=await _gzip(camera.hass, result) if data else result,
                     content_type=JSON_CONTENT_TYPE if data else PNG_CONTENT_TYPE,
                 )
                 if data:
                     response.headers["Content-Encoding"] = "gzip"
-                response.headers["Cache-Control"] = "public, max-age=7776000, immutable"
+                response.headers["Cache-Control"] = "private, max-age=7776000, immutable"
                 return response
         raise web.HTTPNotFound()
 
@@ -308,7 +312,7 @@ class CameraRecoveryView(CameraView):
             )
         if result:
             response = web.Response(
-                body=gzip.compress(bytes(result, "utf-8")) if data and not file else result,
+                body=await _gzip(camera.hass, result) if data and not file else result,
                 content_type="application/x-tar+gzip" if file else JSON_CONTENT_TYPE if data else PNG_CONTENT_TYPE,
             )
             if file:
@@ -317,7 +321,7 @@ class CameraRecoveryView(CameraView):
                 )
             elif data:
                 response.headers["Content-Encoding"] = "gzip"
-                response.headers["Cache-Control"] = "public, max-age=7776000, immutable"
+                response.headers["Cache-Control"] = "private, max-age=7776000, immutable"
             return response
         raise web.HTTPNotFound()
 
@@ -339,12 +343,12 @@ class CameraWifiView(CameraView):
         )
         if result:
             response = web.Response(
-                body=gzip.compress(bytes(result, "utf-8")) if data else result,
+                body=await _gzip(camera.hass, result) if data else result,
                 content_type=JSON_CONTENT_TYPE if data else PNG_CONTENT_TYPE,
             )
             if data:
                 response.headers["Content-Encoding"] = "gzip"
-            response.headers["Cache-Control"] = "public, max-age=7776000, immutable"
+            response.headers["Cache-Control"] = "private, max-age=7776000, immutable"
             return response
         raise web.HTTPNotFound()
 
@@ -378,7 +382,7 @@ class CameraResourcesView(HomeAssistantView):
             content_type=JSON_CONTENT_TYPE,
         )
         response.headers["Content-Encoding"] = "gzip"
-        response.headers["Cache-Control"] = "public, max-age=7776000, immutable"
+        response.headers["Cache-Control"] = "private, max-age=7776000, immutable"
         return response
 
 
@@ -435,7 +439,6 @@ async def async_setup_entry(
         hass.http.register_view(CameraHistoryView(camera))
         hass.http.register_view(CameraRecoveryView(camera))
         hass.http.register_view(CameraWifiView(camera))
-        hass.http.register_view(CameraResourcesView(camera))
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

@@ -114,11 +114,62 @@ describe("agenda et programmations du robot (DOM)", () => {
 
   it("automatisation personnalisée (modifiée dans HA) : prochain départ d'après son heure fixe", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-11T20:44:00Z"), toFake: ["Date"] });
-    for (const admin of [true, false]) {
-      const el = await mountCustom(custom(), admin);
-      expect(nextText(el)).toMatch(/lundi.*10:00.*Nettoyage quotidien/);
-      el.remove();
+    const el = await mountCustom(custom());
+    expect(nextText(el)).toMatch(/lundi.*10:00.*Nettoyage quotidien/);
+  });
+
+  it("non-administrateur : capteur « Prochain nettoyage » (aucune configuration lue), sans lien vers le Planning", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-11T20:44:00Z"), toFake: ["Date"] });
+    const calls: string[] = [];
+    const mount = async (sensor: Record<string, unknown> | undefined) => {
+      const hass = {
+        user: { is_admin: false },
+        language: "fr",
+        locale: { language: "fr", time_format: "24", time_zone: "server" },
+        config: { time_zone: "Europe/Paris" },
+        states: {
+          "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes: { selected_map_id: 3, timezone: "Europe/Paris", schedule: [] } },
+          ...(sensor ? { "sensor.robot_next_cleaning": { entity_id: "sensor.robot_next_cleaning", ...sensor } } : {}),
+        },
+        callWS: async (msg: Record<string, unknown>) => {
+          calls.push(String(msg.type));
+          return {};
+        },
+        callApi: async () => {
+          calls.push("api");
+          return {};
+        },
+      } as unknown as HomeAssistant;
+      const device = {
+        entry_id: "e1",
+        name: "Robot",
+        device_ids: ["d1"],
+        entities: { vacuum: { vacuum: "vacuum.robot" }, sensor: { next_cleaning: "sensor.robot_next_cleaning" } },
+      } as unknown as DeviceInfo;
+      const el = document.createElement("dc-agenda-card") as DcAgendaCard;
+      Object.assign(el, { hass, device });
+      document.body.append(el);
+      for (let i = 0; i < 5; i++) {
+        await new Promise((r) => setTimeout(r, 0));
+        await el.updateComplete;
+      }
+      return el;
+    };
+    const ha = await mount({ state: "2026-12-14T09:00:00+00:00", attributes: { schedule: "Nettoyage quotidien" } });
+    expect(nextText(ha)).toMatch(/lundi.*10:00.*Nettoyage quotidien/);
+    // Ligne sans lien : l'onglet Planning n'existe pas pour lui.
+    expect(ha.shadowRoot!.querySelector(".row")!.tagName).toBe("DIV");
+    ha.remove();
+    // Programmation du robot (pas de nom de programmation de HA).
+    const robot = await mount({ state: "2026-12-14T09:00:00+00:00", attributes: {} });
+    expect(nextText(robot)).toMatch(/lundi.*10:00.*Programmation du robot/);
+    robot.remove();
+    for (const sensor of [{ state: "unknown", attributes: {} }, { state: "unavailable", attributes: {} }, undefined]) {
+      const none = await mount(sensor);
+      expect(nextText(none)).toBe("Aucun");
+      none.remove();
     }
+    expect(calls).toEqual([]);
   });
 
   it("personnalisée d'un autre étage, ou qui ne nettoie pas : « Aucun »", async () => {

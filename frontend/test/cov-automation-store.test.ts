@@ -89,25 +89,11 @@ describe("liste des automatisations du robot", () => {
     expect(items[0]).toMatchObject({ entityId: "automation.x", name: "automation.x", enabled: false, config: undefined, simple: undefined });
   });
 
-  it("non-administrateur : nom du serveur, puis alias, puis identifiant ; sans id : pas d'éditeur simple", async () => {
-    const { hass } = makeHass({
-      admin: false,
-      states: { "automation.a": autoState("automation.a", "a", { last_triggered: "2026-12-01T08:00:00" }) },
-      ws: () => ({
-        automations: [
-          { entity_id: "automation.a", config: null },
-          { entity_id: "automation.b", name: "Nom serveur", config: { alias: "Alias" } },
-          { entity_id: "automation.c", config: { alias: "Alias C" } },
-          { entity_id: "automation.d" },
-        ],
-      }),
-    });
-    const items = await listRobotAutomations(hass, { entry_id: "e", entities: {} } as unknown as DeviceInfo);
-    const byEntity = Object.fromEntries(items.map((i) => [i.entityId, i]));
-    expect(byEntity["automation.a"]).toMatchObject({ id: "a", name: "automation.a", enabled: true, lastTriggered: "2026-12-01T08:00:00", simple: undefined });
-    expect(byEntity["automation.b"]).toMatchObject({ name: "Nom serveur", enabled: false, simple: undefined });
-    expect(byEntity["automation.c"].name).toBe("Alias C");
-    expect(byEntity["automation.d"].name).toBe("automation.d");
+  it("non-administrateur : liste vide, sans aucune commande (configuration réservée aux administrateurs)", async () => {
+    const ws = vi.fn(() => ({ automations: [{ entity_id: "automation.a", config: null }] }));
+    const { hass } = makeHass({ admin: false, states: { "automation.a": autoState("automation.a", "a") }, ws });
+    expect(await listRobotAutomations(hass, { entry_id: "e", entities: {} } as unknown as DeviceInfo)).toEqual([]);
+    expect(ws).not.toHaveBeenCalled();
   });
 });
 

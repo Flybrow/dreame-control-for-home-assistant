@@ -113,6 +113,21 @@ describe("planImport", () => {
     expect(saved.schedule.mapId).toBeNull();
   });
 
+  it("même robot, absente de HA : identifiant d'une programmation de Dreame Control gardé ; autre identifiant (automatisation de l'utilisateur possible, entité masquée) : nouvel identifiant", () => {
+    const steps = planImport(
+      [
+        { id: "dreame_control_abc", schedule: full },
+        { id: "1712345678901", schedule: rooms },
+      ],
+      { ...base, otherRobot: false, existing: [] },
+    );
+    const saved = steps as Array<Extract<(typeof steps)[number], { action: "save" }>>;
+    expect(saved.map((s) => s.action)).toEqual(["save", "save"]);
+    expect(saved[0].id).toBe("dreame_control_abc");
+    expect(saved[1].id).not.toBe("1712345678901");
+    expect(saved[1].id.startsWith("dreame_control_")).toBe(true);
+  });
+
   it("autre robot : déjà présent à l'identique = doublon", () => {
     const existing: ExistingAutomation[] = [{ id: "z", simple: { ...full, mapId: null } }];
     const steps = planImport([{ id: "c", schedule: full }], { ...base, otherRobot: true, existing });

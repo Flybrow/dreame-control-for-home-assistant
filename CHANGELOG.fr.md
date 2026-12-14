@@ -1,5 +1,23 @@
 # Journal des modifications
 
+## Non publié
+
+- **Demandes de la revue HACS** :
+  - **Mot de passe et jeton masqués** dans la configuration et la réauthentification, et jamais pré-remplis (le mot de passe enregistré n'est plus renvoyé au navigateur).
+  - **Planning réservé aux administrateurs**, comme la configuration des automatisations dans Home Assistant. Les autres membres du foyer voient le prochain départ dans l'Agenda, grâce au nouveau capteur **« Prochain nettoyage »** (programmations de HA et du robot, avec le nom de la programmation), utilisable aussi dans les tableaux de bord et les automatisations.
+  - **Bascule depuis Dreame Vacuum** : seules les programmations créées par Dreame Control sont mises à jour. Vos autres automatisations ne sont plus jamais modifiées : elles sont listées avec les changements exacts à faire (« ancien → nouveau ») et un lien pour les ouvrir dans Home Assistant.
+  - **Comptes Dreame / Mova** : la connexion MQTT vérifie maintenant que le certificat du serveur porte bien son nom (ou est l'un de ceux des serveurs de Dreame), et plus seulement qu'il est signé par l'autorité de Dreame.
+  - **Cartes compressées hors de la boucle principale** de Home Assistant (une carte avec ses ressources peut dépasser 1 Mo).
+- **Vérifications du même type** :
+  - Vue des ressources d'icônes sans authentification (pour la Dreame Vacuum Card, non reprise) retirée.
+  - Réponses des cartes marquées « privées » : jamais gardées par un cache partagé (proxy inverse).
+  - Adresses de téléchargement signées des cartes retirées du journal (la partie après « ? » n'y apparaît plus).
+  - Chaînes du protocole cloud en clair dans le code (elles étaient compressées en base64).
+  - Délai d'expiration sur le téléchargement de l'image du captcha Xiaomi.
+  - Interface : un utilisateur pas encore connu de l'interface n'est plus traité comme administrateur (aucune fonction réservée appelée) ; import d'une sauvegarde : une programmation n'en remplace jamais une autre que celles de Dreame Control.
+  - Bascule : après la bascule, les automatisations à modifier restent listées avec leurs changements jusqu'à « Ignorer ».
+  - « Prochain nettoyage » juste aussi pendant l'heure doublée du retour à l'heure d'hiver.
+
 ## 1.6.5 — 2026-12-13
 
 - **Corrections (audit)** :

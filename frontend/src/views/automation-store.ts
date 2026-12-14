@@ -1,6 +1,6 @@
 // Programmations : accès à Home Assistant (liste, lecture, enregistrement, rangement).
 
-import { DOMAIN, entityRegistry, isAdmin, type DeviceInfo } from "../api";
+import { entityRegistry, isAdmin, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { isSafeId, LABEL_NAME, type RobotAutomation, type SimpleSchedule } from "./automation-model";
 import { parseConfig, parseEditable } from "./automation-parse";
@@ -14,37 +14,11 @@ const sortAutomations = (list: RobotAutomation[]) =>
 /** Heure de tri : la première heure fixe ; sans heure (autres déclencheurs) après les autres. */
 const sortTime = (s?: SimpleSchedule) => (s?.timeEnabled ? [s.time, ...s.extraTimes].sort()[0] : "99");
 
-/**
- * Non-administrateur : `automation/config` et l'API du fichier lui sont refusés par HA. Le
- * serveur de Dreame Control lui donne (en lecture seule) la configuration des seules
- * automatisations liées au robot : heure, résumé, prochaine exécution et protection d'étage
- * de « Lancer maintenant » restent justes. Rien n'est modifiable pour lui.
- */
-const listRobotAutomationsReadOnly = async (hass: HomeAssistant, device: DeviceInfo): Promise<RobotAutomation[]> => {
-  const { automations } = await hass.callWS<{
-    automations: Array<{ entity_id: string; id?: string | null; name?: string; config?: Record<string, any> | null; agenda?: Record<string, any> }>;
-  }>({ type: `${DOMAIN}/schedules/list`, entry_id: device.entry_id });
-  return sortAutomations(
-    automations.map((a) => {
-      const state = hass.states[a.entity_id];
-      const config = a.config ?? undefined;
-      return {
-        entityId: a.entity_id,
-        id: config?.id ?? a.id ?? state?.attributes.id,
-        name: state?.attributes.friendly_name ?? a.name ?? config?.alias ?? a.entity_id,
-        enabled: state?.state === "on",
-        lastTriggered: state?.attributes.last_triggered ?? undefined,
-        config,
-        agenda: a.agenda,
-        simple: config?.id ? parseConfig(config) : undefined,
-      };
-    }),
-  );
-};
-
 /** Toutes les automatisations liées au robot (appareils Dreame Control et Dreame Vacuum). */
 export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceInfo): Promise<RobotAutomation[]> => {
-  if (!isAdmin(hass)) return listRobotAutomationsReadOnly(hass, device);
+  // Configuration des automatisations : réservée aux administrateurs, comme dans HA (le
+  // prochain départ est publié pour tous par le capteur « Prochain nettoyage »).
+  if (!isAdmin(hass)) return [];
   // Requêtes lancées en parallèle (une par appareil, puis une par automatisation).
   const related = await Promise.all(
     (device.device_ids ?? []).map((deviceId) =>

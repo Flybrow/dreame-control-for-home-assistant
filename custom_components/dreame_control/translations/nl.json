@@ -1733,6 +1733,9 @@
       },
       "wheel_dirty_time_left": {
         "name": "Resterende wieltijd"
+      },
+      "next_cleaning": {
+        "name": "Volgende reiniging"
       }
     },
     "switch": {

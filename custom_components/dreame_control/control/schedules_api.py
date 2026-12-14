@@ -1,15 +1,11 @@
-"""Programmations du robot en lecture seule, y compris pour un utilisateur non administrateur.
+"""Programmations liées au robot : configuration des automatisations (administrateurs) et
+résumé de leur agenda (heures fixes, jours, plages, étage) pour le prochain nettoyage.
 
-L'onglet Planning lit la configuration des automatisations liées au robot pour reconnaître
-les programmations de l'éditeur simple (heure, jours, pièces, étage). Les commandes de HA
-qui la donnent (`automation/config`, `config/automation/config/<id>`) sont réservées aux
-administrateurs : pour un membre du foyer, chaque programmation apparaissait « personnalisée »,
-sans heure, et « Lancer » perdait la protection contre les pièces d'un autre étage.
-
-Seules les automatisations qui désignent un appareil du robot (Dreame Control et, avant la
-bascule, Dreame Vacuum) ou l'une de ses entités sont renvoyées : mêmes règles que la
-recherche « éléments liés » de HA (`search/related`) qu'utilise l'interface pour un
-administrateur. Aucune écriture.
+`dreame_control/schedules/list` renvoie la configuration des automatisations qui désignent
+un appareil du robot (Dreame Control et, avant la bascule, Dreame Vacuum) ou l'une de ses
+entités : mêmes règles que la recherche « éléments liés » de HA (`search/related`). Comme
+`automation/config`, elle est réservée aux administrateurs. Les autres utilisateurs ne
+voient que le prochain départ (capteur, control/next_cleaning.py). Aucune écriture.
 """
 
 from __future__ import annotations
@@ -211,6 +207,7 @@ def robot_automations(hass: HomeAssistant, entry_id: str, mac: str) -> list[dict
 
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/schedules/list", vol.Required("entry_id"): str})
+@websocket_api.require_admin
 @callback
 def ws_schedules_list(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     try:

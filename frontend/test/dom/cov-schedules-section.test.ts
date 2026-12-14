@@ -226,11 +226,11 @@ describe("Planning : liste des programmations", () => {
     expect(pushState.mock.calls[0][2]).toBe("/config/automation/edit/avancee");
   });
 
-  it("non-administrateur : liste lue par le serveur, ni modifier ni nouvelle programmation", async () => {
+  it("non-administrateur : configuration des automatisations jamais lue, ni modifier ni nouvelle programmation", async () => {
     const { el, callWS } = await setup({ admin: false, autos: [simple("automation.matin", "matin", "Matin")] });
     await openList(el);
-    expect(callWS.mock.calls.some(([m]) => m.type === "dreame_control/schedules/list")).toBe(true);
-    expect(el.shadowRoot.textContent).toContain("Matin");
+    expect(callWS.mock.calls.some(([m]) => m.type === "dreame_control/schedules/list")).toBe(false);
+    expect(el.shadowRoot.textContent).not.toContain("Matin");
     expect(byLabel(el, itemLabel("edit", "Matin"))).toBeNull();
     expect(byText(el, fr("new_schedule"))).toBeUndefined();
     expect(el.shadowRoot.textContent).toContain(fr("admin_only_schedules"));

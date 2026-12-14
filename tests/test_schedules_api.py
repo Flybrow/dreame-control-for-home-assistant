@@ -1,4 +1,4 @@
-"""Programmations en lecture seule pour un utilisateur non administrateur."""
+"""Programmations liées au robot : configuration réservée aux administrateurs."""
 
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -48,10 +48,26 @@ async def _setup(hass):
 
 # Déclencheur horaire de la programmation : HA garde sa minuterie jusqu'à l'arrêt.
 @pytest.mark.parametrize("expected_lingering_timers", [True])
-async def test_non_admin_reads_only_the_robot_schedules(hass, hass_ws_client, hass_read_only_access_token):
-    entry, morning = await _setup(hass)
+async def test_non_admin_is_refused(hass, hass_ws_client, hass_read_only_access_token):
+    """Comme `automation/config` : la configuration des automatisations est réservée aux
+    administrateurs (les autres voient le prochain départ, capteur « Prochain nettoyage »)."""
+    entry, _morning = await _setup(hass)
     schedules_api.register(hass)
     client = await hass_ws_client(hass, hass_read_only_access_token)
+    coordinator = SimpleNamespace(device=SimpleNamespace(mac=MAC))
+    with patch.object(schedules_api, "get_coordinator", return_value=coordinator):
+        await client.send_json({"id": 1, "type": "dreame_control/schedules/list", "entry_id": entry.entry_id})
+        msg = await client.receive_json()
+    assert not msg["success"]
+    assert msg["error"]["code"] == "unauthorized"
+
+
+# Déclencheur horaire de la programmation : HA garde sa minuterie jusqu'à l'arrêt.
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_admin_reads_only_the_robot_schedules(hass, hass_ws_client):
+    entry, morning = await _setup(hass)
+    schedules_api.register(hass)
+    client = await hass_ws_client(hass)
     coordinator = SimpleNamespace(device=SimpleNamespace(mac=MAC))
     with patch.object(schedules_api, "get_coordinator", return_value=coordinator):
         await client.send_json({"id": 1, "type": "dreame_control/schedules/list", "entry_id": entry.entry_id})

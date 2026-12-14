@@ -1733,6 +1733,9 @@
       },
       "wheel_dirty_time_left": {
         "name": "Temps restant roues"
+      },
+      "next_cleaning": {
+        "name": "Prochain nettoyage"
       }
     },
     "switch": {

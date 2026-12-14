@@ -37,7 +37,8 @@ your browser (fictitious home, nothing to install).
 - **Sidebar panel**, **Lovelace card** and **tile**, in your theme, for phone,
   wall tablet and PC; 6 languages.
 - **Standalone** (device backend included), and a **switch from Dreame Vacuum**
-  that keeps your entity IDs and updates your automations.
+  that keeps your entity IDs, updates Dreame Control's schedules and lists the
+  changes to make in your automations.
 
 Everything, tab by tab, with tips and the details of each safeguard:
 [FEATURES.md](FEATURES.md).

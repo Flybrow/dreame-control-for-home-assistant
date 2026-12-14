@@ -170,9 +170,61 @@ def patch_camera() -> None:
             "        hass.http.register_view(CameraDataView(camera))",
             "camera.py",
         )
-        return t
+        return compress_off_loop(t)
 
     edit(WORK / "camera.py", fn)
+
+
+def compress_off_loop(t: str) -> str:
+    """Réponses des cartes compressées hors de la boucle d'événements (une carte avec ses
+    ressources peut dépasser 1 Mo de JSON)."""
+    t = replace_once(
+        t,
+        'PNG_CONTENT_TYPE: Final = "image/png"\n',
+        'PNG_CONTENT_TYPE: Final = "image/png"\n'
+        "\n\n"
+        "def _gzip_text(text: str) -> bytes:\n"
+        '    return gzip.compress(text.encode("utf-8"))\n'
+        "\n\n"
+        "async def _gzip(hass, text: str) -> bytes:\n"
+        '    """JSON encodé et compressé dans l\'exécuteur (jamais dans la boucle d\'événements)."""\n'
+        "    return await hass.async_add_executor_job(_gzip_text, text)\n",
+        "camera.py",
+    )
+    t = replace_once(
+        t,
+        "                    else gzip.compress(\n"
+        "                        bytes(\n"
+        "                            data,\n"
+        '                            "utf-8",\n'
+        "                        )\n"
+        "                    )\n",
+        "                    else await _gzip(camera.hass, data)\n",
+        "camera.py",
+    )
+    t = regex_sub(
+        t,
+        re.escape('gzip.compress(bytes(result, "utf-8"))'),
+        "await _gzip(camera.hass, result)",
+        "camera.py",
+        3,
+    )
+    # Cartes (réponses authentifiées) : jamais gardées par un cache partagé (proxy inverse).
+    t = regex_sub(
+        t,
+        re.escape('"public, max-age=7776000, immutable"'),
+        '"private, max-age=7776000, immutable"',
+        "camera.py",
+        4,
+    )
+    # Ressources d'icônes : vue sans authentification qui ne servait qu'à la Dreame Vacuum Card
+    # (non reprise) ; plus inscrite (aucun accès anonyme, aucun calcul à la demande).
+    return replace_once(
+        t,
+        "        hass.http.register_view(CameraResourcesView(camera))\n",
+        "",
+        "camera.py",
+    )
 
 
 def patch_init() -> None:
@@ -248,6 +300,32 @@ def patch_button() -> None:
     edit(WORK / "button.py", fn)
 
 
+def patch_sensor() -> None:
+    """Prochain nettoyage programmé, pour tous les utilisateurs (control/next_cleaning.py)."""
+
+    def fn(t: str) -> str:
+        return replace_once(
+            t,
+            "    remove_entities(hass, entry, coordinator, \"sensor\", SENSORS)\n"
+            "    async_add_entities(\n"
+            "        DreameVacuumSensorEntity(coordinator, description)\n"
+            "        for description in SENSORS\n"
+            "        if description.exists_fn(description, coordinator.device)\n"
+            "    )\n",
+            "    remove_entities(hass, entry, coordinator, \"sensor\", SENSORS)\n"
+            "    async_add_entities(\n"
+            "        DreameVacuumSensorEntity(coordinator, description)\n"
+            "        for description in SENSORS\n"
+            "        if description.exists_fn(description, coordinator.device)\n"
+            "    )\n\n"
+            "    from .control.next_cleaning import async_setup_next_cleaning_sensor\n\n"
+            "    await async_setup_next_cleaning_sensor(hass, entry, coordinator, async_add_entities)\n",
+            "sensor.py",
+        )
+
+    edit(WORK / "sensor.py", fn)
+
+
 def patch_vacuum() -> None:
     """Actions destructrices réservées aux administrateurs (control/admin_services.py) : chaque
     action est enregistrée avec `guarded(nom, méthode)`, qui choisit selon la liste."""
@@ -286,16 +364,17 @@ def patch_vacuum() -> None:
 
 
 def patch_entity() -> None:
-    # Nettoyage du registre au démarrage : l'amont retire les boutons qu'il ne connaît pas.
-    # Les boutons des zones de nettoyage nommées (à nous) étaient supprimés puis recréés à
-    # chaque démarrage (et perdus si leur recréation échouait).
+    # Nettoyage du registre au démarrage : l'amont retire les entités qu'il ne connaît pas.
+    # Les nôtres (boutons des zones de nettoyage nommées, prochain nettoyage) étaient
+    # supprimées puis recréées à chaque démarrage (et perdues si leur recréation échouait).
     edit(
         WORK / "entity.py",
         lambda t: replace_once(
             t,
             '            and "_shortcut_" not in entity_id\n        ):\n',
             '            and "_shortcut_" not in entity_id\n'
-            '            and "_cleaning_zone_" not in (entry.unique_id or "")\n        ):\n',
+            '            and not any(p in (entry.unique_id or "") for p in ("_cleaning_zone_", "_next_cleaning"))\n'
+            "        ):\n",
             "entity.py",
         ),
     )
@@ -349,6 +428,91 @@ def patch_coordinator() -> None:
         return t
 
     edit(WORK / "coordinator.py", fn)
+
+
+# Clés publiques (SHA-256 du SPKI) des serveurs MQTT de Dreame, relevées le 2026-12-14 sur
+# 10000.mt.{eu,us,cn,sg,ru,kr}.iot.dreame.tech:19973 (deux certificats, valables jusqu'en 2969).
+DREAME_BROKER_KEYS = (
+    "d2cc0ec42dce1791e397c6e39b28b710fd5e6e1184fee4b992d38ee48b165f5d",
+    "b28016476bd01d8d79be7030be6228f74735342abdcc86bed539664c243a4f52",
+)
+
+
+def check_broker_name(t: str) -> str:
+    """Serveur MQTT (autorité privée de Dreame) : la chaîne seule ne suffit plus, son
+    certificat doit porter le nom du serveur, ou être l'un de ceux des serveurs de Dreame."""
+    t = replace_once(
+        t,
+        "        _store = None\n        _store_lock = Lock()\n",
+        "        _store = None\n"
+        "        _store_lock = Lock()\n"
+        f"        _broker_keys = frozenset({DREAME_BROKER_KEYS!r})\n"
+        "\n"
+        "        def _private_ca_names_server(self, leaf):\n"
+        "            host = (self._sni or \"\").lower().rstrip(\".\")\n"
+        "            try:\n"
+        "                names = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value\n"
+        "                names = names.get_values_for_type(x509.DNSName)\n"
+        "            except x509.ExtensionNotFound:\n"
+        "                names = []\n"
+        "            for name in names:\n"
+        "                name = name.lower()\n"
+        "                if name == host or (name.startswith(\"*.\") and host.partition(\".\")[2] == name[2:]):\n"
+        "                    return True\n"
+        "            spki = leaf.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)\n"
+        "            return hashlib.sha256(spki).hexdigest() in self._broker_keys\n",
+        "protocol.py",
+    )
+    return replace_once(
+        t,
+        "                        ).verify_certificate()\n"
+        "                        return chain[0].public_key()\n",
+        "                        ).verify_certificate()\n"
+        "                        if self._private_ca_names_server(chain[0]):\n"
+        "                            return chain[0].public_key()\n",
+        "protocol.py",
+    )
+
+
+def captcha_timeout(t: str) -> str:
+    """Image du captcha Xiaomi : un délai, comme les autres requêtes (sans lui, un serveur qui ne
+    répond pas bloque un fil de l'exécuteur indéfiniment pendant la configuration)."""
+    return replace_once(
+        t,
+        "                            response = session.get(url)\n",
+        "                            response = session.get(url, timeout=10)\n",
+        "protocol.py",
+    )
+
+
+def plain_strings(t: str) -> str:
+    """Chaînes du protocole cloud (adresses, identifiants client de l'appli, en-têtes) en clair :
+    l'amont les garde compressées en base64, ce qui les cache à la relecture."""
+    import base64
+    import zlib
+
+    match = re.search(r"\nDREAME_STRINGS: Final = \(\n(.*?)\n\)\n", t, re.S)
+    if not match:
+        fail("bloc DREAME_STRINGS absent de protocol.py")
+    blob = "".join(re.findall(r'"([^"]*)"', match.group(1)))
+    strings = json.loads(zlib.decompress(base64.b64decode(blob), zlib.MAX_WBITS | 32))
+    if not isinstance(strings, list) or not all(isinstance(s, str) for s in strings):
+        fail("DREAME_STRINGS : liste de textes attendue")
+    plain = (
+        "\n# Chaînes du protocole cloud (adresses, identifiants client de l'appli, en-têtes), en clair.\n"
+        "DREAME_STRINGS: Final = (\n" + "".join(f"    {s!r},\n" for s in strings) + ")\n"
+    )
+    t = t[: match.start()] + plain + t[match.end() :]
+    return replace_once(
+        t,
+        "self._strings = json.loads(zlib.decompress(base64.b64decode(DREAME_STRINGS), zlib.MAX_WBITS | 32))",
+        "self._strings = list(DREAME_STRINGS)",
+        "protocol.py",
+    )
+
+
+def patch_protocol() -> None:
+    edit(WORK / "dreame" / "protocol.py", lambda t: plain_strings(captcha_timeout(check_broker_name(t))))
 
 
 def patch_device() -> None:
@@ -426,9 +590,39 @@ def patch_device() -> None:
     edit(WORK / "dreame" / "device.py", fn)
 
 
+def mask_secrets(t: str) -> str:
+    """Mot de passe et jeton : champs masqués, jamais pré-remplis (le mot de passe enregistré
+    n'est pas renvoyé au navigateur à la réauthentification)."""
+    t = replace_once(
+        t,
+        "from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig\n",
+        "from homeassistant.helpers.selector import (\n"
+        "    SelectSelector,\n"
+        "    SelectSelectorConfig,\n"
+        "    TextSelector,\n"
+        "    TextSelectorConfig,\n"
+        "    TextSelectorType,\n"
+        ")\n",
+        "flow_base.py",
+    )
+    secret = "TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))"
+    t = replace_once(
+        t, "vol.Required(CONF_TOKEN, default=self.token): str,", f"vol.Required(CONF_TOKEN): {secret},", "flow_base.py"
+    )
+    # Trois formulaires de compte (réauthentification, Xiaomi, Dreame / Mova / Trouver).
+    return regex_sub(
+        t,
+        re.escape("vol.Required(CONF_PASSWORD, default=self.password): str,"),
+        f"vol.Required(CONF_PASSWORD): {secret},",
+        "flow_base.py",
+        3,
+    )
+
+
 def write_flow_base(upstream_src: Path) -> None:
     # Le flux amont devient une base ; notre config_flow.py l'étend (import Tasshack).
     shutil.copy2(upstream_src / "config_flow.py", WORK / "flow_base.py")
+    edit(WORK / "flow_base.py", mask_secrets)
 
     def fn(t: str) -> str:
         # Formulaire de clé de la Dreame Vacuum Card (non reprise) : jamais affiché sans elle.
@@ -536,9 +730,11 @@ def main() -> None:
         patch_init()
         patch_services()
         patch_button()
+        patch_sensor()
         patch_vacuum()
         patch_coordinator()
         patch_entity()
+        patch_protocol()
         patch_device()
         patch_translations()
         write_manifest(upstream_manifest, tag)

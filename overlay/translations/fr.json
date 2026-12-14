@@ -26,6 +26,11 @@
       "cleaning_zone": {
         "name": "Nettoyer {name}"
       }
+    },
+    "sensor": {
+      "next_cleaning": {
+        "name": "Prochain nettoyage"
+      }
     }
   },
   "services": {

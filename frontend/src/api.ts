@@ -331,8 +331,9 @@ const ERROR_KEYS: Record<string, StringKey> = {
   unauthorized: "admin_only",
 };
 
-/** Utilisateur administrateur (actions de modification réservées par le serveur). */
-export const isAdmin = (hass?: HomeAssistant) => hass?.user?.is_admin !== false;
+/** Utilisateur administrateur (actions de modification réservées par le serveur). Utilisateur
+ *  pas encore connu (premier affichage) : non, aucune fonction réservée n'est appelée. */
+export const isAdmin = (hass?: HomeAssistant) => hass?.user?.is_admin === true;
 
 /** Réglages Dreame Control de l'appareil (notifications, seuil d'usure…), avec leurs valeurs par défaut. */
 export const getSettings = <T = { settings: Record<string, unknown> }>(hass: HomeAssistant, entryId: string) =>

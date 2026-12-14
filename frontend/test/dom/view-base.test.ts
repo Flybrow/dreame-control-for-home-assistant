@@ -146,17 +146,17 @@ describe("onglets à la demande (DOM)", () => {
   });
 
   it("chargement en échec (connexion, ancienne version) : message et proposition de recharger", async () => {
-    const original = LAZY_SECTIONS["dc-schedules-section"];
-    LAZY_SECTIONS["dc-schedules-section"] = () => Promise.reject(new Error("404"));
+    const original = LAZY_SECTIONS["dc-settings-section"];
+    LAZY_SECTIONS["dc-settings-section"] = () => Promise.reject(new Error("404"));
     try {
-      const view = await mount(["clean", "schedules"]);
-      view.show("schedules");
+      const view = await mount(["clean", "settings"]);
+      view.show("settings");
       await settle(view);
       const failed = $(view, ".body .section-failed")!;
       expect(failed.getAttribute("role")).toBe("alert");
       expect(failed.querySelector("button")).not.toBeNull();
     } finally {
-      LAZY_SECTIONS["dc-schedules-section"] = original;
+      LAZY_SECTIONS["dc-settings-section"] = original;
     }
   });
 

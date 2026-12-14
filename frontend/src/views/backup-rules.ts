@@ -164,7 +164,11 @@ export const planImport = (
     if (!opts.otherRobot && !current && opts.foreignIds?.has(id)) return { action: "skip", reason: "foreign" };
     if (!current && present.has(signature(schedule))) return { action: "skip", reason: "duplicate" };
     present.add(signature(schedule));
-    return { action: "save", id: opts.otherRobot ? opts.newId() : id, schedule, current };
+    // Nouvel identifiant sauf pour mettre à jour la programmation de la liste, ou recréer une
+    // programmation de Dreame Control : un autre identifiant absent de la liste peut être celui
+    // d'une automatisation de l'utilisateur (entité masquée ou désactivée), jamais écrasée.
+    const keep = !opts.otherRobot && (!!current || id.startsWith("dreame_control_"));
+    return { action: "save", id: keep ? id : opts.newId(), schedule, current };
   });
 };
 

@@ -158,3 +158,123 @@ async def test_upstream_cleanup_keeps_named_zone_buttons(hass):
     assert reg.async_get(zone.entity_id) is not None
     # Un vrai bouton disparu de l'amont est toujours retiré.
     assert reg.async_get(gone.entity_id) is None
+
+
+async def test_map_responses_are_compressed_off_the_event_loop(hass):
+    # Cartes (JSON de plus de 1 Mo avec leurs ressources) : encodées et compressées dans
+    # l'exécuteur, pas dans la boucle d'événements.
+    import gzip
+    import threading
+    from types import SimpleNamespace as NS
+    from unittest.mock import patch
+
+    from custom_components.dreame_control import camera as camera_module
+
+    loop_thread = threading.get_ident()
+    threads = []
+    real = gzip.compress
+
+    def compress(data, *args, **kwargs):
+        threads.append(threading.get_ident())
+        return real(data, *args, **kwargs)
+
+    async def wifi_map_data(data, resources):
+        return '{"wifi": 1}'
+
+    cam = NS(hass=hass, wifi_map_data=wifi_map_data)
+    with patch.object(camera_module.gzip, "compress", compress):
+        wifi = await camera_module.CameraWifiView.handle(None, NS(query={"data": "1"}), cam)
+    assert gzip.decompress(wifi.body) == b'{"wifi": 1}'
+    assert threads and loop_thread not in threads
+    # Réponse authentifiée : jamais gardée par un cache partagé (proxy inverse).
+    assert wifi.headers["Cache-Control"].startswith("private")
+
+
+def test_camera_views_need_a_login_and_stay_private():
+    # La vue des ressources d'icônes (sans authentification, pour la Dreame Vacuum Card non
+    # reprise) n'est plus inscrite ; aucune carte n'est marquée « public » pour les caches.
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parent.parent / "custom_components" / "dreame_control" / "camera.py").read_text(encoding="utf-8")
+    assert "register_view(CameraResourcesView" not in source
+    assert '"public, max-age' not in source
+
+
+def test_protocol_strings_in_plain_text_and_captcha_timeout():
+    # Chaînes du protocole cloud en clair (plus de bloc base64 compressé) ; image du captcha
+    # avec un délai.
+    from pathlib import Path
+
+    from custom_components.dreame_control.dreame import protocol
+
+    assert isinstance(protocol.DREAME_STRINGS, tuple) and all(isinstance(s, str) for s in protocol.DREAME_STRINGS)
+    assert len(protocol.DREAME_STRINGS) == 91
+    assert protocol.DREAME_STRINGS[0] == ".iot.dreame.tech"
+    assert protocol.DREAME_STRINGS[50] == ".iot.mova-tech.com"
+    assert protocol.DREAME_STRINGS[52] == ".iot.trouver-tech.com"
+    source = Path(protocol.__file__).read_text(encoding="utf-8")
+    assert "b64decode(DREAME_STRINGS)" not in source
+    assert "session.get(url, timeout=10)" in source
+
+def test_mqtt_broker_certificate_must_name_the_server():
+    # Serveur MQTT (autorité privée de Dreame) : une chaîne valide ne suffit plus, le certificat
+    # doit porter le nom du serveur (ou être l'un de ceux, épinglés, des serveurs de Dreame).
+    import datetime
+    import hashlib
+    from unittest.mock import patch
+
+    import pytest
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    from cryptography.x509.oid import NameOID
+
+    from custom_components.dreame_control.dreame import protocol
+
+    def leaf(*names):
+        key = ec.generate_private_key(ec.SECP256R1())
+        subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "iot.dreame.tech")])
+        builder = (
+            x509.CertificateBuilder()
+            .subject_name(subject)
+            .issuer_name(subject)
+            .public_key(key.public_key())
+            .serial_number(1)
+            .not_valid_before(datetime.datetime(2000, 1, 1))
+            .not_valid_after(datetime.datetime(2900, 1, 1))
+        )
+        if names:
+            builder = builder.add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in names]), False)
+        return builder.sign(key, hashes.SHA256())
+
+    def body(cert):
+        der = cert.public_bytes(Encoding.DER)
+        entry = len(der).to_bytes(3, "big") + der
+        return len(entry).to_bytes(3, "big") + entry
+
+    socket_class = protocol.DreameVacuumDreameHomeCloudProtocol.DreameTLSSocket
+
+    def verify(cert, host):
+        sock = socket_class.__new__(socket_class)
+        sock._sni, sock._private_ca = host, True
+        # Chaîne valide pour l'autorité privée de Dreame (simulée).
+        with patch.object(protocol, "X509StoreContext") as context:
+            context.return_value.verify_certificate.return_value = None
+            return sock._verify_chain(body(cert), False)
+
+    broker = leaf("iot.dreame.tech", "*.mt.eu.iot.dreame.tech", "*.mt.us.iot.dreame.tech")
+    assert verify(broker, "10000.mt.eu.iot.dreame.tech") is not None
+    # Autre nom : refusé (le chemin public refuse ensuite cette chaîne privée).
+    with pytest.raises(ConnectionError, match="certificate verify failed"):
+        verify(broker, "10000.mt.cn.iot.example.com")
+    with pytest.raises(ConnectionError, match="certificate verify failed"):
+        verify(leaf(), "10000.mt.eu.iot.dreame.tech")
+    # Un seul niveau sous le joker.
+    with pytest.raises(ConnectionError, match="certificate verify failed"):
+        verify(broker, "a.10000.mt.eu.iot.dreame.tech")
+    # Clé épinglée d'un serveur de Dreame : acceptée même sous un autre nom.
+    pinned = leaf()
+    spki = pinned.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    with patch.object(socket_class, "_broker_keys", frozenset({hashlib.sha256(spki).hexdigest()})):
+        assert verify(pinned, "10000.mt.eu.iot.trouver-tech.com") is not None

@@ -4,7 +4,7 @@
 
 import { html, nothing } from "lit";
 import { property, query, state } from "lit/decorators.js";
-import { type DeviceInfo, type MapEvent, roomNamesFor, subscribeLocalMap, subscribeNativeMap, vacuumOf } from "../api";
+import { type DeviceInfo, isAdmin, type MapEvent, roomNamesFor, subscribeLocalMap, subscribeNativeMap, vacuumOf } from "../api";
 import { LocalMapFeed, localFloorOf, zonesOf } from "../map/local-map";
 import type { HassEntity } from "../ha-types";
 import { deepActiveElement } from "../focus";
@@ -348,8 +348,16 @@ export abstract class ViewBase extends DcElement {
   }
 
   protected get _sections() {
-    const allowed = this.tabs?.length ? SECTIONS.filter((s) => this.tabs!.includes(s.id)) : SECTIONS;
-    return allowed.length ? allowed : SECTIONS;
+    // Planning : configuration des automatisations, réservée aux administrateurs comme dans
+    // HA (les autres voient le prochain départ dans l'Agenda).
+    const all = isAdmin(this.hass) ? SECTIONS : SECTIONS.filter((s) => s.id !== "schedules");
+    if (!this.tabs?.length) return all;
+    const allowed = all.filter((s) => this.tabs!.includes(s.id));
+    if (allowed.length) return allowed;
+    // Carte limitée au Planning, vue par un non-administrateur : cet onglet seul (il dit qu'il est
+    // réservé), pas tous les autres. Onglets inconnus seulement : tous.
+    const configured = SECTIONS.filter((s) => this.tabs!.includes(s.id));
+    return configured.length ? configured : all;
   }
 
   protected get _mapState(): MapState {

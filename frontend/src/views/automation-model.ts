@@ -148,9 +148,6 @@ export interface RobotAutomation {
   enabled: boolean;
   lastTriggered?: string;
   config?: Record<string, any>;
-  /** Non-administrateur, automatisation personnalisée qui nettoie : vue réduite du serveur
-   *  (heures fixes, jours, plages, étage), de quoi prévoir son prochain départ. */
-  agenda?: Record<string, any>;
   /** Défini si l'automatisation suit le modèle de l'éditeur simple. */
   simple?: SimpleSchedule;
   /** Sinon, défini si seuls des déclencheurs ou conditions y ont été ajoutés dans HA. */

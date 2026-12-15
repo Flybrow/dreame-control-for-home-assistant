@@ -1,6 +1,6 @@
 # Journal des modifications
 
-## Non publié
+## 1.6.6 — 2026-12-15
 
 - **Demandes de la revue HACS** :
   - **Mot de passe et jeton masqués** dans la configuration et la réauthentification, et jamais pré-remplis (le mot de passe enregistré n'est plus renvoyé au navigateur).

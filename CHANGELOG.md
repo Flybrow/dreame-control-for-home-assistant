@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.6 — 2026-12-15
 
 - **HACS review requests**:
   - **Password and token masked** in setup and reauthentication, and never prefilled (the stored password is no longer sent back to the browser).

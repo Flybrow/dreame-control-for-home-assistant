@@ -6,3 +6,5 @@ python-miio
 paho-mqtt
 mini-racer
 PyTurboJPEG
+# habluetooth 10 a retiré util.recover_adapter, que l'outil de test de HA (pytest-homeassistant-custom-component 0.13.375) remplace encore : tous les tests échouent à la préparation.
+habluetooth<10

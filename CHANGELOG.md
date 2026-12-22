@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Home Assistant notifications: no more duplicate "Cleanup completed" notification when the robot reports charging and the end of the task in the same reading. In that case, the `dreame_control_task_status` end event is no longer sent twice either.
+
 ## 1.6.6 — 2026-12-15
 
 - **HACS review requests**:

@@ -99,6 +99,7 @@ def test_cleanup_completed_notification_gives_end_time_and_area():
     job = {"cleaned_area": 21, "cleaning_time": 34, "completed": True}
     fake = SimpleNamespace(
         _device=SimpleNamespace(status=SimpleNamespace(cleanup_completed=True, job=job, fast_mapping=False, cruising=False)),
+        _completion_announced=False,
         hass=SimpleNamespace(config=SimpleNamespace(language="fr")),
         _create_persistent_notification=MagicMock(),
         _fire_event=MagicMock(),
@@ -114,6 +115,7 @@ def test_cleanup_completed_notification_gives_end_time_and_area():
     # Anglais, et valeurs inconnues : point d'interrogation plutôt qu'une erreur.
     fake.hass.config.language = "en"
     fake._device.status.job = {"completed": True}
+    fake._completion_announced = False
     fake._create_persistent_notification.reset_mock()
     with patch("homeassistant.util.dt.now", return_value=datetime(2026, 12, 13, 9, 5)):
         DreameVacuumDataUpdateCoordinator._task_status_changed(fake, 2)
@@ -121,6 +123,7 @@ def test_cleanup_completed_notification_gives_end_time_and_area():
 
     # Fausse fin du départ (0 m², 0 min) : pas de notification, l'événement reste émis.
     fake._device.status.job = {"cleaned_area": 0, "cleaning_time": 0, "completed": True}
+    fake._completion_announced = False
     fake._create_persistent_notification.reset_mock()
     fake._fire_event.reset_mock()
     DreameVacuumDataUpdateCoordinator._task_status_changed(fake, 2)
@@ -128,6 +131,8 @@ def test_cleanup_completed_notification_gives_end_time_and_area():
     fake._fire_event.assert_called_once_with("task_status", fake._device.status.job)
 
     # Premier relevé au démarrage (valeur précédente inconnue) : pas de notification.
+    fake._device.status.job = job
+    fake._completion_announced = False
     fake._create_persistent_notification.reset_mock()
     DreameVacuumDataUpdateCoordinator._task_status_changed(fake, None)
     fake._create_persistent_notification.assert_not_called()
@@ -278,3 +283,48 @@ def test_mqtt_broker_certificate_must_name_the_server():
     spki = pinned.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
     with patch.object(socket_class, "_broker_keys", frozenset({hashlib.sha256(spki).hexdigest()})):
         assert verify(pinned, "10000.mt.eu.iot.trouver-tech.com") is not None
+
+
+def test_one_cleaning_end_is_announced_once():
+    # Le robot renvoie « statut : en charge » et « tâche : terminée » dans le même relevé : le code
+    # amont signale alors la fin deux fois (changement de statut, puis changement de tâche). À
+    # cheval sur deux secondes, la cloche de HA gardait deux « Nettoyage terminé » identiques.
+    from custom_components.dreame_control.dreame.device import DreameVacuumDevice
+    from custom_components.dreame_control.dreame.types import (
+        DreameVacuumProperty as P,
+        DreameVacuumStatus as S,
+        DreameVacuumTaskStatus as T,
+    )
+
+    device = DreameVacuumDevice("Robot", "127.0.0.1", "0" * 32)
+    device.info = SimpleNamespace(model="dreame.vacuum.r2205", version=1316)
+    device._protocol = MagicMock(cloud=None, dreame_cloud=False, prefer_cloud=False)  # aucun accès réseau
+    device.schedule_update = MagicMock()
+    fake = SimpleNamespace(
+        _device=device,
+        _completion_announced=False,
+        hass=SimpleNamespace(config=SimpleNamespace(language="fr")),
+        _create_persistent_notification=MagicMock(),
+        _fire_event=MagicMock(),
+        _localize_notification=lambda key: key,
+    )
+    device.listen(lambda previous: DreameVacuumDataUpdateCoordinator._task_status_changed(fake, previous), P.TASK_STATUS)
+
+    def read(**values):
+        device._handle_properties([{"did": P[name].value, "code": 0, "value": value} for name, value in values.items()])
+
+    def ends():
+        return [c for c in fake._fire_event.call_args_list if c.args[1]["completed"]]
+
+    read(STATUS=S.CHARGING.value, TASK_STATUS=T.COMPLETED.value, CLEANED_AREA=22, CLEANING_TIME=34)
+    for area in (19, 21):  # deux nettoyages de suite : chacun a sa notification
+        fake._fire_event.reset_mock()
+        fake._create_persistent_notification.reset_mock()
+        read(STATUS=S.SEGMENT_CLEANING.value, TASK_STATUS=T.SEGMENT_CLEANING.value)
+        read(CLEANED_AREA=area, CLEANING_TIME=25)
+        read(STATUS=S.BACK_HOME.value)
+        assert ends() == []
+        read(STATUS=S.CHARGING.value, TASK_STATUS=T.COMPLETED.value)
+        assert fake._create_persistent_notification.call_count == 1
+        assert f"{area} m² en 25 min" in fake._create_persistent_notification.call_args.args[0]
+        assert len(ends()) == 1

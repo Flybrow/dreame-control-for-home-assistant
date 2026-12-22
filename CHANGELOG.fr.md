@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## Non publié
+
+- Cloche de Home Assistant : plus de notification « Nettoyage terminé » en double quand le robot annonce son retour en charge et la fin de la tâche dans le même relevé. Dans ce cas, l'événement `dreame_control_task_status` de fin n'est plus envoyé deux fois non plus.
+
 ## 1.6.6 — 2026-12-15
 
 - **Demandes de la revue HACS** :

@@ -396,13 +396,28 @@ def patch_coordinator() -> None:
         # Fin de nettoyage dans la cloche de HA : heure de fin, surface et durée sous le titre
         # (plusieurs « Nettoyage terminé » identiques ne se distinguaient pas) ; pas de
         # notification pour la fausse fin à 0 m² et 0 min du départ (comme sur le téléphone).
+        # Une seule annonce par fin : quand le statut et la tâche changent dans le même relevé,
+        # l'amont signale la fin deux fois (deux événements, et deux notifications si la seconde
+        # change entre les deux). Un nouveau départ réarme l'annonce.
+        t = replace_once(
+            t,
+            "        self._has_warning = False\n        self._has_temporary_map = None\n",
+            "        self._has_warning = False\n"
+            "        self._completion_announced = False\n"
+            "        self._has_temporary_map = None\n",
+            "coordinator.py",
+        )
         t = replace_once(
             t,
             "            if self._device.status.cleanup_completed:\n"
             "                self._create_persistent_notification(\n"
             "                    f\"### {self._localize_notification('cleanup_completed')}\", NOTIFICATION_ID_CLEANUP_COMPLETED\n"
             "                )\n",
-            "            if self._device.status.cleanup_completed:\n"
+            "            completed = self._device.status.cleanup_completed\n"
+            "            if completed and self._completion_announced:\n"
+            "                return\n"
+            "            self._completion_announced = completed\n"
+            "            if completed:\n"
             "                from homeassistant.util import dt as dt_util\n"
             "\n"
             "                from .control.task_summary import finished_line, is_false_start\n"

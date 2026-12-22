@@ -120,6 +120,7 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
         self._ready = False
         self._available = False
         self._has_warning = False
+        self._completion_announced = False
         self._has_temporary_map = None
         self._low_water = False
         self._drainage_status = None
@@ -332,7 +333,11 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
 
     def _task_status_changed(self, previous_value=None) -> None:
         if previous_value is not None:
-            if self._device.status.cleanup_completed:
+            completed = self._device.status.cleanup_completed
+            if completed and self._completion_announced:
+                return
+            self._completion_announced = completed
+            if completed:
                 from homeassistant.util import dt as dt_util
 
                 from .control.task_summary import finished_line, is_false_start

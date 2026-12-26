@@ -13,7 +13,7 @@ Assistant theme.
 **[Try the live demo](https://flybrow.github.io/dreame-control-for-home-assistant/?lang=en)** in
 your browser (fictitious home, nothing to install).
 
-> **Version 1.7.0** ([what's new](CHANGELOG.md)). Used daily on a DreameBot D10
+> **Version 1.7.1** ([what's new](CHANGELOG.md)). Used daily on a DreameBot D10
 > Plus; features specific to other models (camera, mop washing, carpet
 > recognition…) are not yet confirmed everywhere (see [Tested](#tested)).
 > Feedback welcome in the

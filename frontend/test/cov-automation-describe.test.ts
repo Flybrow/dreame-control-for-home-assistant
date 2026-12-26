@@ -20,6 +20,17 @@ describe("déclencheurs", () => {
     expect(describeTrigger({ trigger: "time", at: "input_datetime.reveil" }, ctx)).toBe('desc_at{"times":"input_datetime.reveil"}');
   });
 
+  it("heure donnée par une entité, avec ou sans décalage, parmi d'autres heures", () => {
+    const at = (value: unknown) => describeTrigger({ trigger: "time", at: value }, ctx);
+    expect(at({ entity_id: "sensor.temp", offset: "-00:30:00" })).toBe('desc_at{"times":"Température (-minutes_short{\\"count\\":30})"}');
+    expect(at(["07:00:00", { entity_id: "sensor.temp" }])).toBe('desc_at{"times":"07:00, Température"}');
+  });
+
+  it("durée et décalage en secondes écrits entre guillemets : des secondes, pas des heures", () => {
+    expect(describeTrigger({ trigger: "state", entity_id: "person.alice", to: "on", for: "600" }, ctx)).toContain('minutes_short{\\"count\\":10}');
+    expect(describeTrigger({ trigger: "sun", event: "sunset", offset: "-900" }, ctx)).toBe('desc_trigger_sun{"event":"desc_sunset"} (-minutes_short{"count":15})');
+  });
+
   it("changement d'état sans valeur cible, et durée en secondes ou en texte", () => {
     expect(describeTrigger({ trigger: "state", entity_id: ["person.alice", "sensor.temp"] }, ctx)).toBe('desc_trigger_changes{"entity":"Alice, Température"}');
     expect(describeTrigger({ trigger: "state", entity_id: "person.alice", to: ["on", "off"], for: 600 }, ctx)).toBe(

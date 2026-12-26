@@ -11,24 +11,57 @@ const userTimeZone = (hass?: HomeAssistant): string | undefined =>
 /** Langue de l'utilisateur (profil HA, sinon celle de HA). */
 export const langOf = (hass?: HomeAssistant) => hass?.locale?.language ?? hass?.language;
 
+const dayNames = new Map<string | undefined, readonly string[]>();
 /** Noms courts des jours, du lundi (0) au dimanche (6), dans la langue de l'utilisateur. */
-export const weekdayNames = (hass?: HomeAssistant): string[] =>
-  // 2024-01-01 est un lundi.
-  ALL_DAYS.map((d) => new Date(2024, 0, 1 + d).toLocaleDateString(langOf(hass), { weekday: "short" }));
+export const weekdayNames = (hass?: HomeAssistant): readonly string[] => {
+  const lang = langOf(hass);
+  let names = dayNames.get(lang);
+  if (!names) {
+    // Gardés : lents à mettre en forme, et redemandés pour chaque programmation à chaque changement d'état.
+    // 2024-01-01 est un lundi.
+    names = ALL_DAYS.map((d) => new Date(2024, 0, 1 + d).toLocaleDateString(lang, { weekday: "short" }));
+    dayNames.set(lang, names);
+  }
+  return names;
+};
 
-/** Date (objet, ou horodatage en secondes) formatée dans la langue et le fuseau de l'utilisateur. */
-export const formatDateTime = (hass: HomeAssistant | undefined, date: Date | number, options: Intl.DateTimeFormatOptions): string =>
-  (typeof date === "number" ? new Date(date * 1000) : date).toLocaleString(langOf(hass), { ...options, timeZone: userTimeZone(hass) });
+/**
+ * Formats de date déjà créés, par langue et options : en créer un est lent, et l'Historique en
+ * demande plusieurs par nettoyage à chaque changement d'état de Home Assistant.
+ */
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+const dateFormat = (lang: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat => {
+  const key = JSON.stringify([lang, options]);
+  let format = dateFormats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(lang, options);
+    dateFormats.set(key, format);
+  }
+  return format;
+};
+
+/** Heure sur 12 ou 24 h choisie dans le profil HA ; « language » (par défaut) : usage de la langue. */
+const HOUR_CYCLES: Record<string, Intl.DateTimeFormatOptions["hourCycle"]> = {
+  "12": "h12",
+  "24": "h23",
+  // Usage du navigateur, quelle que soit la langue choisie dans HA.
+  system: new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hourCycle,
+};
+
+/**
+ * Date (objet, ou horodatage en secondes) formatée dans la langue, le fuseau et le format d'heure
+ * de l'utilisateur. `options` : au moins un champ (sans champ, l'heure ne serait pas écrite).
+ */
+export const formatDateTime = (hass: HomeAssistant | undefined, date: Date | number, options: Intl.DateTimeFormatOptions): string => {
+  const at = typeof date === "number" ? new Date(date * 1000) : date;
+  // Illisible (fichier importé) : « Invalid Date », comme `toLocaleString` ; `format` lèverait une erreur.
+  if (Number.isNaN(at.getTime())) return String(at);
+  return dateFormat(langOf(hass), { ...options, timeZone: userTimeZone(hass), hourCycle: HOUR_CYCLES[hass?.locale?.time_format ?? ""] }).format(at);
+};
 
 /** Jour d'un horodatage (secondes) dans le fuseau de l'utilisateur : clé de regroupement. */
-const dayFormats = new Map<string, Intl.DateTimeFormat>();
 export const dayKey = (hass: HomeAssistant | undefined, ts: number): string => {
-  const zone = userTimeZone(hass);
-  let format = dayFormats.get(zone ?? "");
-  if (!format) {
-    format = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" });
-    dayFormats.set(zone ?? "", format);
-  }
+  const format = dateFormat("en-US", { timeZone: userTimeZone(hass), year: "numeric", month: "2-digit", day: "2-digit" });
   const parts = format.formatToParts(new Date(ts * 1000));
   const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
   return `${part("year")}-${part("month")}-${part("day")}`;

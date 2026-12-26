@@ -5,8 +5,9 @@ import { SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
 import { awayTemplate, cleanEntities, entitiesOfCondition, entitiesOfTemplate, replacePresenceCondition, ZONE_AWAY_TEMPLATE } from "./presence-rules";
 import { buildConditions, buildTriggers, isExtraConditionAlias, isExtraTriggerId } from "./schedule-rules";
 import { WEEKDAYS } from "./days";
-import { allRoomsPasses, LABEL_NAME, objectList, SETTING_ALIAS, type SimpleSchedule, usesMap } from "./automation-model";
+import { allRoomsPasses, LABEL_NAME, objectList, RECHECK_ALIAS, SETTING_ALIAS, type SimpleSchedule, usesMap } from "./automation-model";
 import { foreignOf } from "./automation-parse";
+import { readRecheck, recheckActions } from "./automation-recheck";
 
 // --- Génération -----------------------------------------------------------------
 
@@ -35,24 +36,25 @@ export const targetsOf = (device: DeviceInfo, vacuum: string): Targets => ({
  * Actions des réglages choisis, dans l'ordre des listes (stable d'un enregistrement à
  * l'autre). Un réglage indisponible au moment du départ (serpillière retirée…) ne doit pas
  * empêcher le nettoyage : continue_on_error.
+ *
+ * Tant que les réglages par pièce sont actifs, ceux du robot (mode, eau, parcours…) sont
+ * indisponibles et HA ignore leurs actions : coupés par la programmation, ils le sont avant.
+ * CleanGenius passe toujours le premier : il bloque aussi les réglages par pièce.
  */
 const settingActions = (settings: Record<string, string | boolean>, t: Targets): Record<string, unknown>[] => {
-  const out: Record<string, unknown>[] = [];
-  for (const key of SCHEDULE_SELECTS) {
-    const value = settings[key];
-    const entity = t.selects?.[key];
-    if (typeof value === "string" && entity) {
-      out.push({ alias: SETTING_ALIAS + key, action: "select.select_option", target: { entity_id: entity }, data: { option: value }, continue_on_error: true });
-    }
+  const keys = [...SCHEDULE_SELECTS, ...SCHEDULE_SWITCHES];
+  if (settings.customized_cleaning === false) {
+    keys.splice(keys.indexOf("customized_cleaning"), 1);
+    keys.splice(keys.indexOf("cleaning_mode"), 0, "customized_cleaning");
   }
-  for (const key of SCHEDULE_SWITCHES) {
+  return keys.flatMap((key) => {
     const value = settings[key];
-    const entity = t.switches?.[key];
-    if (typeof value === "boolean" && entity) {
-      out.push({ alias: SETTING_ALIAS + key, action: value ? "switch.turn_on" : "switch.turn_off", target: { entity_id: entity }, continue_on_error: true });
-    }
-  }
-  return out;
+    const select = typeof value === "string" ? t.selects?.[key] : undefined;
+    const toggle = typeof value === "boolean" ? t.switches?.[key] : undefined;
+    if (select) return [{ alias: SETTING_ALIAS + key, action: "select.select_option", target: { entity_id: select }, data: { option: value }, continue_on_error: true }];
+    if (toggle) return [{ alias: SETTING_ALIAS + key, action: value ? "switch.turn_on" : "switch.turn_off", target: { entity_id: toggle }, continue_on_error: true }];
+    return [];
+  });
 };
 
 /** Heure valide pour un déclencheur HA (« HH:MM » ou « HH:MM:SS ») : sinon HA refuse l'automatisation. */
@@ -66,8 +68,29 @@ export const WAIT_AWAY_TEMPLATE = ZONE_AWAY_TEMPLATE;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/**
+ * « Pas deux fois par jour » : vrai si l'historique du robot n'a aucun nettoyage aujourd'hui. Un
+ * départ annulé tout de suite (ni durée ni surface, comme `isCancelled` de l'Historique) ne
+ * compte pas. Capteur absent ou indisponible : vrai, la programmation part.
+ */
+const notTodayTemplate = (history: string): string =>
+  `{% set history = states['${history}'] %}{% set ns = namespace(cleaned=false) %}` +
+  `{% for c in (history.attributes.values() if history else []) if c is mapping and c.timestamp is number` +
+  ` and c.timestamp >= as_timestamp(today_at()) and (c.completed is true or c.cleaning_time != '0 min' or c.cleaned_area != '0 m²') %}` +
+  `{% set ns.cleaned = true %}{% endfor %}{{ not ns.cleaned }}`;
+
+/** Le même jusqu'à la version 1.6 : le dernier départ comptait, même annulé. Remplacé à l'enregistrement. */
+const oldNotTodayTemplate = (history: string): string =>
+  `{{ states('${history}') in ['unknown', 'unavailable'] or as_local(as_datetime(states('${history}'))).date() != now().date() }}`;
+
+/** Capteur d'historique d'un modèle « pas deux fois » écrit par Dreame Control ; sinon undefined (modifié dans HA). */
+export const notTodaySensor = (template: unknown): string | undefined => {
+  const history = /'([^']+)'/.exec(String(template ?? ""))?.[1];
+  return history && (template === notTodayTemplate(history) || template === oldNotTodayTemplate(history)) ? history : undefined;
+};
+
 /** Données de l'action de nettoyage gérées par l'éditeur simple (les autres viennent de HA). */
-const EDITOR_CLEAN_KEYS = ["segments", "zone", "repeats"];
+export const EDITOR_CLEAN_KEYS = ["segments", "zone", "repeats"];
 
 export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackName: string): Record<string, unknown> => {
   const presenceEntities = cleanEntities(s.presenceEntities ?? []);
@@ -91,11 +114,7 @@ export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackN
     );
   }
   if (s.notToday && t.history) {
-    conditions.push({
-      alias: "dc:not_today",
-      condition: "template",
-      value_template: `{{ states('${t.history}') in ['unknown', 'unavailable'] or as_local(as_datetime(states('${t.history}'))).date() != now().date() }}`,
-    });
+    conditions.push({ alias: "dc:not_today", condition: "template", value_template: notTodayTemplate(t.history) });
   }
 
   // Pièces et zones n'existent que sur leur carte : autre étage sélectionné = pas de nettoyage.
@@ -119,10 +138,12 @@ export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackN
       timeout: `${pad(s.waitHours)}:00:00`,
       continue_on_timeout: false,
     });
+    actions.push(...recheckActions(conditions));
   }
   actions.push(...settingActions(s.settings, t));
   if (s.suction && t.suction) {
-    actions.push({ alias: "dc:suction", action: "select.select_option", target: { entity_id: t.suction }, data: { option: s.suction } });
+    // Puissance refusée (réglage pas encore disponible) : le nettoyage part quand même.
+    actions.push({ alias: "dc:suction", action: "select.select_option", target: { entity_id: t.suction }, data: { option: s.suction }, continue_on_error: true });
   }
   const target = { entity_id: t.vacuum };
   if (s.mode === "rooms" && s.rooms.length) {
@@ -188,23 +209,33 @@ export const mergeConfig = (
     const old = oldConditions.get(c.alias);
     if (c.alias === "dc:days" || isExtraConditionAlias(c.alias)) return c;
     if (c.alias === "dc:map" || !old) return c;
+    if (c.alias === "dc:not_today") {
+      // Capteur choisi dans HA gardé ; modèle modifié dans HA : gardé tel quel.
+      const history = notTodaySensor(old.value_template);
+      return history ? { ...old, value_template: notTodayTemplate(history) } : old;
+    }
     const ours = keepPresence === undefined ? entitiesOfCondition(old) !== null : !keepPresence;
     if (c.alias === "dc:away" && ours) return replacePresenceCondition(old, c);
     return old;
   });
 
   const oldActions = byAlias(original.actions ?? original.action);
-  const actions = built.actions.map((a: any) => {
+  const recheck = oldActions.get(RECHECK_ALIAS);
+  const steps = built.actions.filter((a: any) => a.alias !== RECHECK_ALIAS);
+  const actions = steps.flatMap((a: any) => {
     const o = oldActions.get(a.alias);
-    if (!o) return a;
+    // Après l'attente : les conditions réellement écrites (modifiées ou désactivées dans HA).
+    const after = a.alias === "dc:wait_away" ? recheckActions(conditions, recheck) : [];
+    if (!o) return [a, ...after];
     switch (a.alias) {
       case "dc:wait_away":
         // Gabarit régénéré (zone Maison ou entités choisies), sauf s'il a été modifié dans HA et
         // pas rechoisi ici.
         const replace = keepPresence === undefined ? entitiesOfTemplate(o.wait_template) !== null : !keepPresence;
-        return { ...o, timeout: a.timeout, ...(replace ? { wait_template: a.wait_template } : {}) };
+        return [{ ...o, timeout: a.timeout, ...(replace ? { wait_template: a.wait_template } : {}) }, ...after];
       case "dc:suction":
-        return { ...o, data: { ...o.data, option: a.data.option } };
+        // Programmations d'avant « le nettoyage part quand même » : complétées au réenregistrement.
+        return { ...o, data: { ...o.data, option: a.data.option }, continue_on_error: o.continue_on_error ?? true };
       case "dc:clean":
       case "dc:clean_all": {
         // Même action : les clés ajoutées dans HA (suction_level…) sont gardées, seules
@@ -228,11 +259,16 @@ export const mergeConfig = (
     }
   });
 
+  // Plus d'attente : ce qui avait été ajouté dans HA à la vérification du départ rejoint les conditions.
+  const waits = steps.some((a: any) => a.alias === "dc:wait_away");
+  const kept = (!waits && recheck && readRecheck(recheck)?.added) || [];
+  // Vérification désactivée dans HA : ses conditions ne s'appliquaient pas, elles le restent.
+  const added = recheck?.enabled === false ? kept.map((c: any) => ({ ...c, enabled: false })) : kept;
   const out: Record<string, any> = {
     ...original,
     alias: built.alias,
     triggers: [...triggers, ...foreign.triggers],
-    conditions: [...conditions, ...foreign.conditions],
+    conditions: [...conditions, ...foreign.conditions, ...added],
     actions,
   };
   delete out.trigger;

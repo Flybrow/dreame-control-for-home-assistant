@@ -75,6 +75,34 @@ describe("historique (DOM)", () => {
     expect(more.getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("robot hors ligne (HA retire l'historique) : dit, pas « aucun nettoyage »", async () => {
+    const withVacuum = (state: string) => {
+      const states = Object.fromEntries(["vacuum.robot", "sensor.robot_cleaning_history"].map((id) => [id, { entity_id: id, state, attributes: {} }]));
+      return { ...hass, states } as unknown as HomeAssistant;
+    };
+    const el = await mount();
+    el.device = { ...device, entities: { ...device.entities, vacuum: { vacuum: "vacuum.robot" } } };
+    el.hass = withVacuum("unavailable");
+    await el.updateComplete;
+    expect(text(el, ".hint")).toEqual(["Le robot est hors ligne."]);
+    el.hass = withVacuum("docked");
+    await el.updateComplete;
+    expect(text(el, ".hint")).toEqual(["Aucun nettoyage enregistré pour l'instant."]);
+  });
+
+  it("motif donné par le robot : traduit (sinon tel quel) ; « tâche terminée » n'est pas signalé", async () => {
+    const attributes = {
+      a: { ...item(NOW, "40 min", "39 m²", true), interrupt_reason: "Task completed" },
+      b: { ...item(NOW - H, "12 min", "9 m²", false), interrupt_reason: "Robot is stuck on step" },
+      c: { ...item(NOW - 2 * H, "5 min", "4 m²", false), interrupt_reason: "New reason" },
+    };
+    const localize = (key: string) => (key === "component.dreame_control.entity.sensor.task_interrupt_reason.state.robot_is_stuck_on_step" ? "Robot coincé sur marche" : "");
+    const el = await mount();
+    el.hass = { ...hass, localize, states: { "sensor.robot_cleaning_history": { ...hass.states["sensor.robot_cleaning_history"], attributes } } } as HomeAssistant;
+    await el.updateComplete;
+    expect(text(el, ".warn-text")).toEqual(["Motif donné par le robot : Robot coincé sur marche", "Motif donné par le robot : New reason"]);
+  });
+
   it("qui a lancé et arrêté, erreurs traduites ; explication du nettoyage ouvert", async () => {
     vi.useFakeTimers({ now: NOW * 1000, toFake: ["Date"] });
     const { el, calls } = await mountWithLog({ admin: false });
@@ -126,7 +154,8 @@ describe("historique (DOM)", () => {
     expect(calls).toHaveLength(2);
     // Nouveau nettoyage dans l'historique : lu tout de suite, puis relu une fois l'enregistreur à jour.
     const history = { ...hass.states["sensor.robot_cleaning_history"] };
-    history.attributes = { z: item(NOW + 60, "5 min", "4 m²", true), ...history.attributes };
+    // (HA la place à la fin sur une page déjà ouverte.)
+    history.attributes = { ...history.attributes, z: item(NOW + 60, "5 min", "4 m²", true) };
     el.hass = { ...hass, states: { ...hass.states, "sensor.robot_cleaning_history": history } } as HomeAssistant;
     await el.updateComplete;
     expect(calls).toHaveLength(3);
@@ -138,6 +167,16 @@ describe("historique (DOM)", () => {
     el.remove();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(calls).toHaveLength(4);
+  });
+
+  it("actions illisibles (erreur passagère) : origine laissée inconnue, jamais « par le robot »", async () => {
+    vi.useFakeTimers({ now: NOW * 1000, toFake: ["Date"] });
+    const lateStart = [{ when: START + 7, state: "cleaning", entity_id: "vacuum.robot" }, { when: START + 600, state: "returning", entity_id: "vacuum.robot" }];
+    const { el, calls } = await mountWithLog({ admin: true, log: lateStart, actionsError: { code: "timeout" } });
+    expect(calls.map((c) => c.type)).toContain("logbook/get_action_calls");
+    const row = text(el, ".item").find((t) => t.includes("Pièces"));
+    expect(row).not.toContain("Lancé");
+    expect(row).not.toContain("hors de Home Assistant");
   });
 
   // Dernier test du fichier : il retient que la commande n'existe pas (état du module).
@@ -271,6 +310,35 @@ describe("pièces bloquées d'un nettoyage passé", () => {
     await el.updateComplete;
     // Le second, ouvert mais pas encore chargé : noms de la carte affichée.
     expect(text(el, ".warn-text").join(" ")).toContain("Séjour");
+  });
+
+  it.each([true, false])("deux nettoyages ouverts coup sur coup : la réponse du premier, arrivée en dernier (carte lisible : %s), ne remplace pas le second", async (readable) => {
+    vi.useFakeTimers({ now: NOW * 1000, toFake: ["Date"] });
+    const raw = (mapId: number) => ({ size: [0, 0, 0, 0, 100, 100, 50, 0, [0, 0, 0, 0], null], data: { "1": [0, 0, 100] }, map_id: mapId, segments: [] });
+    const answers: Record<number, { ok: (map: unknown) => void; ko: (err: Error) => void }> = {};
+    const local = {
+      ...hass,
+      states: { "sensor.robot_cleaning_history": { entity_id: "sensor.robot_cleaning_history", state: "", attributes: { a: item(NOW, "40 min", "39 m²", true), b: item(NOW - H, "40 min", "39 m²", true) } } },
+      callWS: (msg: Record<string, unknown>) =>
+        msg.type === "dreame_control/map/history" ? new Promise((ok, ko) => (answers[msg.index as number] = { ok, ko })) : Promise.resolve(null),
+    } as unknown as HomeAssistant;
+    const el = document.createElement("dc-history-section") as DcHistorySection;
+    Object.assign(el, { hass: local, device });
+    document.body.append(el);
+    await el.updateComplete;
+    for (const row of [0, 1]) {
+      el.shadowRoot!.querySelectorAll<HTMLElement>(".item.clickable")[row].click();
+      await el.updateComplete;
+    }
+    const shown = () => el.mapState().override?.model.mapId;
+    answers[2].ok({ map: raw(5), names: {} });
+    await vi.waitFor(() => expect(shown()).toBe(5));
+    if (readable) answers[1].ok({ map: raw(4), names: {} });
+    else answers[1].ko(new Error("carte illisible"));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(shown()).toBe(5);
+    expect(el.shadowRoot!.textContent).not.toContain("carte illisible");
   });
 
   it("carte d'un nettoyage illisible après un autre ouvert : plus la carte du précédent (aucune ligne ne la désigne)", async () => {

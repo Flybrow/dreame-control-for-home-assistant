@@ -237,7 +237,7 @@ vacuum_delete_map:
   fields:
     map_id:
       example: 14
-      required: false
+      required: true
       selector:
         number:
           mode: box

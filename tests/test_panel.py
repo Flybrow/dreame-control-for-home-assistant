@@ -46,6 +46,29 @@ async def test_panel_absent_without_entry_then_added_with_entry(hass):
     assert register.await_count == 1
 
 
+async def test_dashboard_of_the_user_at_the_same_address(hass, caplog):
+    """Tableau de bord « Dreame Control » créé par l'utilisateur : l'intégration se charge quand même,
+    et supprimer le dernier robot ne retire pas ce tableau de bord."""
+    from homeassistant.components import frontend
+
+    frontend.async_register_built_in_panel(hass, "lovelace", "Dreame Control", frontend_url_path=panel.PANEL_URL_PATH)
+    mine = hass.data[frontend.DATA_PANELS][panel.PANEL_URL_PATH]
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="aa:bb:cc:dd:ee:03")
+    entry.add_to_hass(hass)
+    p1, p2, p3, _ = _patches(None)
+    with p1, p2, p3:
+        await control.async_setup_control(hass)
+    assert "un tableau de bord utilise déjà l'adresse « dreame-control »" in caplog.text
+    panel.async_hide_panel(hass)
+    assert hass.data[frontend.DATA_PANELS][panel.PANEL_URL_PATH] is mine
+    # Adresse libérée : le panneau s'inscrit, et se retire.
+    frontend.async_remove_panel(hass, panel.PANEL_URL_PATH)
+    await panel.async_show_panel(hass)
+    assert hass.data[frontend.DATA_PANELS][panel.PANEL_URL_PATH].component_name == "custom"
+    panel.async_hide_panel(hass)
+    assert panel.PANEL_URL_PATH not in hass.data[frontend.DATA_PANELS]
+
+
 # --- Bundle et morceaux à la demande -------------------------------------------------
 
 import re  # noqa: E402
@@ -84,6 +107,16 @@ async def test_bundle_served_with_and_without_fingerprint(hass, hass_client_no_a
         assert resp.status == 200, url
         assert resp.headers["Cache-Control"] == "no-cache"
         assert "customElements" in await resp.text()
+
+
+async def test_bundle_tag_without_the_file(hass, hass_client_no_auth):
+    # Vérification des mises à jour, à chaque page de HA : l'empreinte (ETag), pas le fichier.
+    client = await _client(hass, hass_client_no_auth)
+    url = "/dreame_control_static/dreame-control.js"
+    resp = await client.head(url)
+    assert resp.status == 200
+    assert resp.headers["ETag"] == (await client.get(url)).headers["ETag"]
+    assert await resp.read() == b""
 
 
 async def test_chunk_served_immutable_under_both_addresses(hass, hass_client_no_auth):

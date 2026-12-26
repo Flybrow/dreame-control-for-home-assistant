@@ -5,81 +5,12 @@
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadLanguage } from "../../src/i18n";
-import "../../src/views/editor-section";
 import type { DcEditorSection } from "../../src/views/editor-section";
-import type { DeviceInfo } from "../../src/api";
-import type { MapModel } from "../../src/map/model";
-import type { DcMapView } from "../../src/map/map-view";
 import type { HomeAssistant } from "../../src/ha-types";
 import type { Shape } from "../../src/map/shapes";
+import { add, baseModel, button, count, message, ofType, root, save, saveButton, setup, tool, tools } from "./editor-helpers";
 import { settle } from "./helpers";
 import { fr } from "./fake-hass";
-
-const baseModel = (floorId = 3, extra: Record<string, unknown> = {}) =>
-  ({
-    floorId,
-    rooms: [],
-    noGo: [],
-    noMop: [],
-    walls: [],
-    furnitures: [],
-    toScreen: (x: number, y: number) => [x / 50, y / 50],
-    roomAt: () => 5,
-    ...extra,
-  }) as unknown as MapModel;
-
-interface SetupOptions {
-  admin?: boolean;
-  model?: MapModel;
-  vacuumAttrs?: Record<string, unknown>;
-  ws?: (msg: Record<string, any>) => unknown;
-  mapView?: boolean;
-}
-
-const setup = async (opts: SetupOptions = {}) => {
-  const sent: Record<string, any>[] = [];
-  const hass = {
-    user: { is_admin: opts.admin ?? true },
-    language: "fr",
-    locale: { language: "fr" },
-    states: { "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes: { selected_map_id: 3, ...(opts.vacuumAttrs ?? {}) } } },
-    callWS: async (msg: Record<string, any>) => {
-      sent.push(msg);
-      return opts.ws ? opts.ws(msg) : null;
-    },
-    callService: async () => undefined,
-  } as unknown as HomeAssistant;
-  const device = { entry_id: "e1", name: "Robot", model: null, firmware: null, entities: { vacuum: { vacuum: "vacuum.robot" } } } as DeviceInfo;
-  const el = document.createElement("dc-editor-section") as DcEditorSection;
-  // Carte : seul le centre de la vue sert ici (là où une forme est ajoutée).
-  const mapView = opts.mapView === false ? undefined : ({ centerMm: () => [5000, 5000] } as unknown as DcMapView);
-  Object.assign(el, { hass, device, model: opts.model ?? baseModel(), mapView });
-  document.body.append(el);
-  await el.updateComplete;
-  return { el, sent };
-};
-
-const root = (el: DcEditorSection) => el.shadowRoot!;
-const button = (el: DcEditorSection, text: string) =>
-  [...root(el).querySelectorAll<HTMLButtonElement>(".fold-body.open button")].find((b) => b.textContent!.trim() === text);
-const tool = async (el: DcEditorSection, label: string) => {
-  [...root(el).querySelectorAll<HTMLButtonElement>(".fold-body.open .segmented button")].find((b) => b.textContent!.trim() === label)!.click();
-  await el.updateComplete;
-};
-const tools = (el: DcEditorSection) => [...root(el).querySelectorAll<HTMLButtonElement>(".fold-body.open .segmented button")].map((b) => b.textContent!.trim());
-/** Bouton « + … » d'ajout (le libellé peut être aussi celui d'un outil : « Tapis »). */
-const add = async (el: DcEditorSection, label: string) => {
-  [...root(el).querySelectorAll<HTMLButtonElement>(".fold-body.open button.btn.outline")].find((b) => b.textContent!.trim() === label)!.click();
-  await el.updateComplete;
-};
-const saveButton = (el: DcEditorSection) => root(el).querySelector<HTMLButtonElement>(".fold-body.open button.btn.primary.big")!;
-const save = async (el: DcEditorSection) => {
-  saveButton(el).click();
-  await settle(el);
-};
-const count = (el: DcEditorSection) => root(el).querySelector(".fold-body.open .actions .hint")?.textContent!.trim();
-const message = (el: DcEditorSection) => root(el).querySelector("[role=status].message");
-const ofType = (sent: Record<string, any>[], type: string) => sent.filter((m) => m.type === `dreame_control/${type}`);
 
 beforeAll(() => loadLanguage({ language: "fr", locale: { language: "fr" } } as unknown as HomeAssistant));
 
@@ -102,6 +33,14 @@ describe("droits et outils proposés", () => {
     expect(tools(plain)).toEqual([fr("tool_no_go"), fr("tool_wall"), fr("tool_cleaning_zone")]);
     // Encadré de la carte Lovelace (styles.ts) : l'en-tête repliable est un enfant direct du bloc.
     expect(root(plain).querySelectorAll(".block > .fold-title > button.fold")).toHaveLength(2);
+  });
+
+  it.each([
+    ["station de lavage", { mop_pad: true, mop_pad_humidity: "Slightly dry" }],
+    ["réservoir intégré", { cleaning_mode: "Sweeping and mopping" }],
+  ])("%s : zones sans serpillière proposées, même sans débit d'eau", async (_robot, vacuumAttrs) => {
+    const { el } = await setup({ vacuumAttrs });
+    expect(tools(el)).toContain(fr("tool_no_mop"));
   });
 });
 
@@ -126,6 +65,29 @@ describe("ajout et enregistrement des zones", () => {
     el.model = baseModel(3, { noGo: [[[4500, 4500], [5500, 4500], [5500, 5500], [4500, 5500]]] });
     await el.updateComplete;
     expect(el.mapState().shapes.map((s) => s.points)).toEqual([[4500, 4500, 5500, 5500]]);
+  });
+
+  it("zone ajoutée pendant l'envoi : gardée, à enregistrer ensuite avec la première", async () => {
+    let answer!: (result: unknown) => void;
+    const { el, sent } = await setup({ ws: (m) => (m.type === "dreame_control/restrictions/save" ? new Promise((resolve) => (answer = resolve)) : null) });
+    const at = (x: number) => Object.assign(el, { mapView: { centerMm: () => [x, 5000] } });
+    await add(el, fr("add_no_go"));
+    await save(el);
+    at(8000);
+    await add(el, fr("add_no_go"));
+    answer({ confirmed: true });
+    await settle(el);
+    expect(el.isDirty()).toBe(true);
+    expect(saveButton(el).disabled).toBe(false);
+    // Le robot montre la première : la seconde reste affichée.
+    el.model = baseModel(3, { noGo: [[[4500, 4500], [5500, 4500], [5500, 5500], [4500, 5500]]] });
+    await el.updateComplete;
+    expect(count(el)).toBe(fr("restrictions_count", { count: 2 }));
+    await save(el);
+    expect(ofType(sent, "restrictions/save")[1].zones).toEqual([[4500, 4500, 5500, 5500], [7500, 4500, 8500, 5500]]);
+    answer({ confirmed: true });
+    await settle(el);
+    expect(el.isDirty()).toBe(false);
   });
 
   it("zones envoyées sans accusé de réception : « pas encore confirmé »", async () => {
@@ -329,6 +291,64 @@ describe("carte mise à jour pendant un geste", () => {
     await el.updateComplete;
     expect(el.isDirty()).toBe(false);
     expect(el.mapState().shapes).toHaveLength(1);
+  });
+});
+
+describe("carte changée ailleurs pendant une édition (appli Dreame, autre écran)", () => {
+  const quad = (x: number) => [[x, 0], [x + 1000, 0], [x + 1000, 1000], [x, 1000]];
+  const rect = (x: number) => [x, 0, x + 1000, 1000];
+  const HERE = [4500, 4500, 5500, 5500];
+  const move = async (el: DcEditorSection, from: number, dx: number) => {
+    const shape = el.mapState().shapes.find((s) => s.points[0] === from)!;
+    el.onShapeChange({ ...shape, points: [from + dx, 0, from + dx + 1000, 1000] });
+    await el.updateComplete;
+  };
+
+  it("zone ajoutée dans l'appli : enregistrée avec la mienne, puis affichée", async () => {
+    const { el, sent } = await setup({ model: baseModel(3, { noGo: [quad(0)] }) });
+    await add(el, fr("add_no_go"));
+    el.model = baseModel(3, { noGo: [quad(0), quad(2000)] });
+    await el.updateComplete;
+    await save(el);
+    expect(ofType(sent, "restrictions/save").map((m) => m.zones)).toEqual([[rect(0), rect(2000), HERE]]);
+    expect(el.mapState().shapes.map((s) => s.points)).toEqual([rect(0), rect(2000), HERE]);
+  });
+
+  it("même zone déplacée des deux côtés : rien n'est envoyé, et dit ; annuler reprend la carte", async () => {
+    const { el, sent } = await setup({ model: baseModel(3, { noGo: [quad(0), quad(9000)] }) });
+    await move(el, 0, 300);
+    el.model = baseModel(3, { noGo: [quad(500), quad(9000)] });
+    await el.updateComplete;
+    await save(el);
+    expect(sent).toEqual([]);
+    expect(message(el)!.textContent).toBe(fr("edit_changed_elsewhere"));
+    expect(el.isDirty()).toBe(true);
+    root(el).querySelector<HTMLButtonElement>(`.fold-body.open button[title="${fr("discard")}"]`)!.click();
+    await el.updateComplete;
+    expect(el.mapState().shapes.map((s) => s.points)).toEqual([rect(500), rect(9000)]);
+  });
+
+  it("carte provisoire du robot, sans zones : aucune n'est effacée", async () => {
+    const { el, sent } = await setup({ model: baseModel(3, { noGo: [quad(0), quad(2000)] }) });
+    await add(el, fr("add_no_go"));
+    el.model = baseModel(3);
+    await el.updateComplete;
+    await save(el);
+    expect(ofType(sent, "restrictions/save").map((m) => m.zones)).toEqual([[rect(0), rect(2000), HERE]]);
+  });
+
+  it("zones envoyées, carte pas encore à jour : modifier de nouveau, ou annuler, part de ce qui a été envoyé", async () => {
+    const { el, sent } = await setup();
+    await add(el, fr("add_no_go"));
+    await save(el);
+    Object.assign(el, { mapView: { centerMm: () => [8000, 5000] } });
+    await add(el, fr("add_no_go"));
+    root(el).querySelector<HTMLButtonElement>(`.fold-body.open button[title="${fr("discard")}"]`)!.click();
+    await el.updateComplete;
+    expect(el.mapState().shapes.map((s) => s.points)).toEqual([HERE]);
+    await add(el, fr("add_no_go"));
+    await save(el);
+    expect(ofType(sent, "restrictions/save")[1].zones).toEqual([HERE, [7500, 4500, 8500, 5500]]);
   });
 });
 

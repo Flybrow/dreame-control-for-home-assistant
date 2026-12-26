@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
@@ -17,12 +18,16 @@ class DeviceNotFound(Exception):
 
 
 def loaded_coordinators(hass: HomeAssistant) -> dict[str, Any]:
-    """Coordinateurs des appareils chargés (pas ceux en échec, en cours d'arrêt ou supprimés)."""
+    """Coordinateurs des appareils chargés (pas ceux en échec, en cours d'arrêt ou supprimés).
+
+    Dans l'ordre de la configuration : celui de hass.data suit l'ordre de démarrage, et le
+    « premier robot » (carte sans robot choisi) changerait d'un redémarrage à l'autre."""
+    coordinators = hass.data.get(DOMAIN, {})
     result = {}
-    for entry_id, coordinator in hass.data.get(DOMAIN, {}).items():
-        entry = hass.config_entries.async_get_entry(entry_id)
-        if entry is not None and entry.state is ConfigEntryState.LOADED and coordinator.device is not None:
-            result[entry_id] = coordinator
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        coordinator = coordinators.get(entry.entry_id)
+        if coordinator is not None and entry.state is ConfigEntryState.LOADED and coordinator.device is not None:
+            result[entry.entry_id] = coordinator
     return result
 
 
@@ -43,6 +48,50 @@ def selected_floor(device) -> int | None:
     """Étage sélectionné sur le robot (seul nettoyable) ; inconnu : None."""
     selected = getattr(getattr(device, "status", None), "selected_map", None)
     return getattr(selected, "map_id", None) if selected is not None else None
+
+
+def on_floor(device, floor: int) -> bool:
+    """Le robot est-il sur cet étage ? (Ailleurs, il nettoierait le même endroit d'une autre carte.)
+
+    Étage inconnu : non s'il peut être sur un autre (nouvelle carte en attente de décision,
+    plusieurs étages enregistrés) ; oui sinon : au démarrage de HA, la carte n'est pas encore
+    reçue, et une programmation ne doit pas être refusée pour autant."""
+    selected = selected_floor(device)
+    if selected is not None:
+        return selected == floor
+    status = device.status
+    if getattr(status, "has_temporary_map", False) or getattr(status, "has_new_map", False):
+        return False
+    return set(getattr(status, "map_data_list", None) or {}) <= {floor}
+
+
+def floor_changing(device) -> bool:
+    """La carte affichée n'est pas celle de l'étage sélectionné sur le robot : changement d'étage
+    exécuté sans que sa réponse arrive, nouvelle carte pas encore reçue. Le robot appliquerait à
+    l'autre étage ce qui est dessiné ici. Nouvelle carte en attente de décision : pas concernée."""
+    shown = device.status.current_map
+    saved = getattr(shown, "saved_map_id", None)
+    selected = selected_floor(device)
+    if not saved or selected is None or getattr(shown, "temporary_map", False):
+        return False
+    return bool(getattr(device.status, "multi_map", False)) and saved != selected
+
+
+def shows_saved(device, lists: Iterable[str]) -> bool:
+    """La carte en direct montre-t-elle ces listes (zones, murs, tapis…) de la carte enregistrée ?
+
+    Non au début d'un nettoyage, tant que le robot ne s'est pas situé (saved_map_status ≠ 2) : la
+    carte affichée est provisoire. Chaque liste étant remplacée en entier, une zone ajoutée à ce
+    moment-là effacerait toutes les autres."""
+    status = device.status
+    shown = status.current_map
+    saved = (getattr(status, "map_data_list", None) or {}).get(getattr(shown, "saved_map_id", None))
+    if saved is None or getattr(shown, "temporary_map", False) or getattr(shown, "saved_map_status", 2) == 2:
+        return True
+    # Robot sans télémètre, à sa base : le pilote affiche la carte enregistrée (get_map_for_render).
+    if not getattr(device.capability, "lidar_navigation", True) and getattr(status, "docked", False) and not status.started:
+        return True
+    return not any(getattr(saved, name, None) and not getattr(shown, name, None) for name in lists)
 
 
 def floor_id(map_data, device=None) -> int | None:

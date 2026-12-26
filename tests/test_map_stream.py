@@ -3,9 +3,11 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from custom_components.dreame_control.control.const import DATA_MAP_STREAMS
 from custom_components.dreame_control.control.map_stream import MapStream, async_subscribe
-from tests.helpers import serving
+from tests.helpers import serving, translated
 
 
 def _coordinator():
@@ -144,9 +146,12 @@ async def test_history_map_rechecks_date_of_map_read(hass, hass_ws_client):
 
     async_register_command(hass, websocket_api.ws_history_map)
     client = await hass_ws_client(hass)
-    with serving(websocket_api, device), patch.object(
-        websocket_api, "build_payload", lambda *a, **k: '{"map":{},"names":{}}'
-    ):
+
+    def payload(coordinator, *_args):
+        assert coordinator.device is device  # le coordinateur, qui traduit les noms : pas l'appareil
+        return '{"map":{},"names":{}}'
+
+    with serving(websocket_api, device), patch.object(websocket_api, "build_payload", payload):
         await client.send_json({"id": 1, "type": "dreame_control/map/history", "entry_id": "e", "index": 1, "ts": base + 100})
         assert (await client.receive_json())["success"]
         shown["date"] = base + 500  # carte d'un autre nettoyage lue à cette position
@@ -333,7 +338,8 @@ async def test_stream_of_old_coordinator_sends_reload(hass):
 
 async def test_keepalive_timer_cancelled_on_stop(hass):
     """Carte en direct : redemandée au robot à intervalle ; plus aucune demande une fois le
-    dernier client parti."""
+    dernier client parti. La demande part dans une tâche d'arrière-plan : elle est attendue, sinon
+    la vérification dépend de la vitesse de la machine."""
     from datetime import timedelta
 
     from pytest_homeassistant_custom_component.common import async_fire_time_changed
@@ -344,17 +350,18 @@ async def test_keepalive_timer_cancelled_on_stop(hass):
 
     coordinator, _map_data, _listeners = _coordinator()
     asked = []
+    # Demande faite en tâche de fond : sans wait_background_tasks, une machine chargée échouait au hasard.
     coordinator.device.update_map = lambda: asked.append(1)
     with patch.object(MapStream, "_build", lambda self, d, m: "frame"):
         stop = async_subscribe(hass, "e", coordinator, 0, 0, lambda _p: None)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
         assert len(asked) == 1  # demande immédiate à l'ouverture
         async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=MAP_KEEPALIVE + 1))
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
         assert len(asked) == 2
         stop()
         async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=3 * MAP_KEEPALIVE + 1))
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
     assert len(asked) == 2
 
 
@@ -366,10 +373,10 @@ async def test_room_names_with_accents_serialized(hass, hass_ws_client):
     from custom_components.dreame_control.control.map_stream import build_payload
 
     names = {1: "Séjour", 2: 'Chambre « Léo » "bis"', 3: "浴室"}
-    map_data = SimpleNamespace(segments={k: SimpleNamespace(name=v) for k, v in names.items()})
-    device = SimpleNamespace(capability=None)
+    map_data = SimpleNamespace(segments={k: SimpleNamespace(custom_name=v) for k, v in names.items()})
+    robot = SimpleNamespace(device=SimpleNamespace(capability=None))
     with patch.object(map_stream.DreameVacuumMapRenderer, "get_data", return_value='{"a":1}'):
-        payload = build_payload(device, map_data, 0)
+        payload = build_payload(robot, map_data, 0)
         assert "Séjour" in payload  # pas d'échappement \u00e9 (taille et lisibilité)
         assert json.loads(payload) == {"map": {"a": 1}, "names": {str(k): v for k, v in names.items()}}
         # Bout à bout : la carte en direct arrive au client avec les mêmes noms.
@@ -381,6 +388,47 @@ async def test_room_names_with_accents_serialized(hass, hass_ws_client):
             client = await _subscribed_client(hass, hass_ws_client, coordinator)
             event = await _result_and_first_map(client)
     assert event["event"]["names"] == {"1": "Séjour", "2": 'Chambre « Léo » "bis"', "3": "浴室"}
+
+
+@pytest.mark.parametrize(
+    ("language", "names"),
+    [
+        ("fr", {"1": "Cuisine", "2": "Bureau 2", "3": "Pièce 3", "4": "Bureau de Léa"}),
+        ("de", {"1": "Küche", "2": "Arbeitszimmer 2", "3": "Raum 3", "4": "Bureau de Léa"}),
+        ("en", {"1": "Kitchen", "2": "Study 2", "3": "Room 3", "4": "Bureau de Léa"}),
+    ],
+)
+def test_room_names_translated_on_every_floor(language, names):
+    """Pièce choisie dans la liste de l'appli, ou sans nom : son nom arrivait en anglais avec la
+    carte (« Kitchen », « Room 3 ») ; l'interface ne le corrigeait que pour l'étage sélectionné."""
+    import json
+
+    from custom_components.dreame_control.control import map_stream
+    from custom_components.dreame_control.dreame.types import Segment
+
+    def room(sid, **known):
+        return Segment(sid, 0, 0, 10, 10, 5, 5, **known)
+
+    segments = {1: room(1, type=4), 2: room(2, type=3, index=1), 3: room(3), 4: room(4, type=5, custom_name="Bureau de Léa")}
+    robot = translated(SimpleNamespace(device=SimpleNamespace(capability=None)), language)
+    with patch.object(map_stream.DreameVacuumMapRenderer, "get_data", return_value="{}"):
+        payload = map_stream.build_payload(robot, SimpleNamespace(segments=segments), 0)
+    assert json.loads(payload)["names"] == names
+
+
+def test_unnamed_rooms_have_a_name_in_every_language():
+    """Texte que le script retirait avec ceux de la carte payante : « Room 3 » partout."""
+    import json
+    from pathlib import Path
+
+    from custom_components.dreame_control import const
+
+    files = sorted((Path(const.__file__).parent / "translations").glob("*.json"))
+    titles = {f.stem: json.loads(f.read_text(encoding="utf-8"))["entity_component"]["frontend_title"].get("state", {}) for f in files}
+    assert len(files) >= 40
+    for language, state in titles.items():
+        assert set(state) == {"segment_name_placeholder", "segment_unavailable", "cruising"}, language
+        assert "%index%" in state["segment_name_placeholder"], language
 
 
 # --- Carte d'un nettoyage passé ----------------------------------------------------
@@ -463,6 +511,38 @@ async def test_history_map_render_failure_gives_the_real_error(hass, hass_ws_cli
         msg = await client.receive_json()
     assert msg["error"]["code"] == "failed"
     assert "carte illisible" in msg["error"]["message"]
+
+
+# --- « Aller ici » -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("cruising", [True, False], ids=["caméra", "sans caméra"])
+def test_go_to_destination_has_its_own_field(monkeypatch, cruising):
+    """Vrai pilote : la destination part dans `active_cruise_points`, où l'interface la lit, et la
+    carte n'annonce ni zone ni pièces. Vrai aussi du robot qui y va par une petite zone de
+    nettoyage (sans caméra, comme le D10 Plus) : le pilote la remplace par ce point."""
+    import json
+
+    from custom_components.dreame_control.dreame.types import DreameVacuumCleaningMode, DreameVacuumProperty
+
+    from .map_robot import MapRobot, areas, floor
+
+    robot = MapRobot(monkeypatch, [floor(5)], 5)
+    device, live = robot.device, robot.maps._map_data
+    device.capability.camera_streaming = cruising
+    live.predefined_points = [] if cruising else None
+    assert device.capability.cruising is cruising
+    device.data[DreameVacuumProperty.BATTERY_LEVEL.value] = 80
+    device.status.cleaning_mode = DreameVacuumCleaningMode.SWEEPING
+    device._protocol.action = lambda *_a, **_k: {"code": 0}
+    device.go_to(1500, 1000)
+    if not cruising:
+        live.active_areas = areas([(1450, 950, 1550, 1050)])
+    stream = MapStream(None, translated(SimpleNamespace(device=device)), 0, 0, lambda _s: None)
+    sent = json.loads(stream._build(device, device.get_map(0)))["map"]
+    assert device.status.started
+    assert [point[:2] for point in sent["active_cruise_points"]] == [[1500, 1000]]
+    assert not any(sent.get(key) for key in ("active_areas", "active_points", "active_segments"))
 
 
 # --- Rafraîchissement, carte absente, rendu inutile ---------------------------------

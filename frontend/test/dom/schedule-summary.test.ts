@@ -46,7 +46,7 @@ const show = async (items: RobotAutomation[]) => {
     formatEntityState: (_obj: unknown, s: string) => s,
   };
   el.device = { entry_id: "e1", name: "Robot", device_ids: ["d1"], entities: { vacuum: { vacuum: "vacuum.robot" } } };
-  el.model = { floorId: 3, mapId: 3, rooms: [room(1, "Cuisine", 2), room(2, "Salon", 1), room(5, "Cave", 3, true)] };
+  el.model = { floorId: 3, mapId: 17, rooms: [room(1, "Cuisine", 2), room(2, "Salon", 1), room(5, "Cave", 3, true)] };
   document.body.append(el);
   await el.updateComplete;
   await new Promise((r) => setTimeout(r, 0));
@@ -95,6 +95,18 @@ describe("Planning : résumé des programmations", () => {
         },
       ]
     `);
+  });
+
+  it("étapes désactivées dans HA : pas résumées, les autres le restent", async () => {
+    const steps = { suction: "turbo", settings: { cleaning_mode: "sweeping", carpet_boost: true }, notToday: true };
+    const rows = await show([
+      item("toutes", simple({ ...steps, presence: "skip", off: ["dc:suction", "dc:set:cleaning_mode", "dc:set:carpet_boost", "dc:not_today", "dc:away"] })),
+      item("une", simple({ ...steps, presence: "wait", off: ["dc:set:cleaning_mode", "dc:wait_away"] })),
+    ]);
+    expect(rows.map((r) => r.sub)).toEqual([
+      "lun., mar., mer., jeu., ven. · Nettoyage complet",
+      "lun., mar., mer., jeu., ven. · Nettoyage complet · 2 réglage(s) · pas deux fois par jour",
+    ]);
   });
 
   it("autre étage : numéros de pièce, mention de l'autre carte ; complet en plusieurs passages, pièces changées : à réenregistrer", async () => {

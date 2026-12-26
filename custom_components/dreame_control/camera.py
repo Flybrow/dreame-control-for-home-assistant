@@ -780,6 +780,12 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
                         await asyncio.shield(self._render_task)
             finally:
                 self._should_poll = True
+        if self._image is None and self._render_task is not None and not self._render_task.done():
+            await asyncio.shield(self._render_task)  # Being drawn for another request
+        if self._image is None:
+            image = await self.coordinator.hass.async_add_executor_job(lambda: self._default_map_image)
+            if self._image is None:  # The map may be back meanwhile
+                self._image = image
         return self._image
 
     async def handle_async_still_stream(self, request: web.Request, interval: float) -> web.StreamResponse:
@@ -855,7 +861,7 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
                 self._frame_id = map_data.frame_id
         elif not self._default_map:
             self._state = STATE_UNAVAILABLE
-            self._image = self._default_map_image
+            self._image = None  # Drawn on demand (async_camera_image)
             self._default_map = True
             self._frame_id = -1
             self._last_updated = -1
@@ -1119,7 +1125,7 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
 
     @property
     def _default_map_image(self) -> Any:
-        if self.device and self._image and not self.device.cloud_connected:
+        if self.device and not self.device.cloud_connected:
             return self._renderer.disconnected_map_image
         return self._renderer.default_map_image
 

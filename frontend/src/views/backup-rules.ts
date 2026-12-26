@@ -1,6 +1,21 @@
 // Règles de l'import d'une sauvegarde (sans interface : testées à part).
 
-import { isSafeId, parseConfig, scheduleFloor, usesMap, type LiveFloor, type SimpleSchedule } from "./automations";
+import {
+  type EditableSchedule,
+  EDITOR_CLEAN_KEYS,
+  isSafeId,
+  type LiveFloor,
+  notTodaySensor,
+  objectList,
+  parseConfig,
+  parseEditable,
+  scheduleFloor,
+  type SimpleSchedule,
+  usesMap,
+} from "./automations";
+import { RECHECK_ALIAS } from "./automation-model";
+import { readRecheck } from "./automation-recheck";
+import { entitiesOfCondition, entitiesOfTemplate } from "./presence-rules";
 
 /** Ce qu'il faut savoir du fichier pour décider. */
 export interface BackupOrigin {
@@ -61,19 +76,43 @@ export const zonesBlocked = (
 };
 
 /**
- * Puissance d'aspiration d'une programmation importée : gardée si le robot la connaît,
- * ou si ses options ne sont pas connues (robot hors ligne : ne rien effacer à l'aveugle).
+ * Choix d'une liste (puissance, mode, eau…) dans une programmation importée : gardé si le robot
+ * le propose, ou si ses choix ne sont pas connus (robot hors ligne : ne rien effacer à l'aveugle).
  */
-export const keepSuction = (suction: string | null, options: readonly string[]): string | null =>
-  suction && (!options.length || options.includes(suction)) ? suction : null;
+export const keepOption = (value: string | null, options: readonly string[]): string | null =>
+  value && (!options.length || options.includes(value)) ? value : null;
 
-/** Programmation importable : identifiant sûr et modèle de l'éditeur simple reconnu. */
+/** Réglages que ce robot sait appliquer : choix de ses listes et interrupteurs, par clé. */
+export interface RobotSettings {
+  selects: Record<string, readonly string[]>;
+  switches: readonly string[];
+}
+
+const keepSettings = (settings: SimpleSchedule["settings"], robot: RobotSettings): SimpleSchedule["settings"] =>
+  Object.fromEntries(
+    Object.entries(settings).filter(([key, value]) =>
+      typeof value === "string" ? key in robot.selects && keepOption(value, robot.selects[key]) !== null : robot.switches.includes(key),
+    ),
+  );
+
+/**
+ * Texte lu comme un modèle par Home Assistant. Celui d'un fichier importé serait exécuté à chaque
+ * départ (données d'une action) : une programmation qui en contient est refusée en entier.
+ */
+const hasTemplate = (s: SimpleSchedule): boolean => /\{[{%#]/.test(JSON.stringify(s));
+
+/** Programmation importable : identifiant sûr, et programmation du Planning reconnue. */
 export interface Importable {
   id: string;
   schedule: SimpleSchedule;
+  /** Automatisation du fichier : sert à dire ce qui n'en est pas repris, jamais envoyée à HA. */
+  config: Record<string, any>;
 }
 
-/** Programmations du fichier qu'on sait relire ; les autres sont ignorées (et comptées). */
+/**
+ * Programmations du fichier qu'on sait relire (complétées dans Home Assistant comprises, sans
+ * leurs ajouts) ; les autres sont ignorées (et comptées).
+ */
 export const importablesOf = (automations: unknown[]): Importable[] =>
   automations.flatMap((a) => {
     if (!a || typeof a !== "object") return [];
@@ -81,12 +120,44 @@ export const importablesOf = (automations: unknown[]): Importable[] =>
     let schedule: SimpleSchedule | undefined;
     try {
       // Fichier fourni par l'utilisateur : une forme inattendue ne doit pas casser l'affichage.
-      schedule = isSafeId(config.id) ? parseConfig(config) : undefined;
+      schedule = isSafeId(config.id) ? (parseConfig(config) ?? parseEditable(config)?.schedule) : undefined;
     } catch {
       schedule = undefined;
     }
-    return schedule ? [{ id: config.id as string, schedule }] : [];
+    return schedule && !hasTemplate(schedule) ? [{ id: config.id as string, schedule, config }] : [];
   });
+
+/**
+ * Retouches faites dans l'éditeur de Home Assistant, que le Planning garde sans les représenter :
+ * déclencheurs et conditions ajoutés, règle de présence modifiée, étape désactivée, donnée
+ * ajoutée au nettoyage. En texte, pour comparer deux versions d'une automatisation.
+ */
+const touchesOf = (config: Record<string, any>): string[] => {
+  const foreign = parseEditable(config)?.foreign;
+  const steps = [...(objectList(config.conditions ?? config.condition) ?? []), ...(objectList(config.actions ?? config.action) ?? [])];
+  const own = steps
+    .filter((s) => typeof s.alias === "string" && s.alias.startsWith("dc:"))
+    .flatMap((s): unknown[] => {
+      const off = s.enabled === false ? [[s.alias, "off"]] : [];
+      if (s.alias === "dc:away" && entitiesOfCondition(s) === null) return [...off, s];
+      if (s.alias === "dc:wait_away" && entitiesOfTemplate(s.wait_template) === null) return [...off, s.wait_template];
+      if (s.alias === "dc:not_today" && !notTodaySensor(s.value_template)) return [...off, s];
+      if (s.alias === "dc:clean" || s.alias === "dc:clean_all") return Object.entries(s.data ?? {}).filter(([key]) => !EDITOR_CLEAN_KEYS.includes(key));
+      // Vérification d'après l'attente : ses conditions peuvent être désactivées une à une.
+      if (s.alias === RECHECK_ALIAS) return [...off, ...(readRecheck(s)?.ours ?? []).filter((c) => c.enabled === false).map((c) => [s.alias, c.alias, "off"])];
+      return off;
+    });
+  return [...(foreign?.triggers ?? []), ...(foreign?.conditions ?? []), ...own].map((touch) => JSON.stringify(touch));
+};
+
+/**
+ * Des retouches de l'automatisation du fichier manquent dans celle qui est enregistrée : recréée
+ * (le contenu du fichier n'est jamais recopié), ou retouchée autrement depuis dans HA.
+ */
+export const losesTouches = (file: Record<string, any>, saved: Record<string, any>): boolean => {
+  const kept = new Set(touchesOf(saved));
+  return touchesOf(file).some((touch) => !kept.has(touch));
+};
 
 /**
  * Empreinte d'une programmation : même heure, mêmes jours, même nettoyage, mêmes réglages
@@ -119,11 +190,14 @@ export const signature = (s: SimpleSchedule) =>
 export interface ExistingAutomation {
   id?: string;
   simple?: SimpleSchedule;
+  /** Complétée dans HA : ses ajouts sont gardés par la fusion. */
+  editable?: EditableSchedule;
   config?: Record<string, any>;
 }
 
 export type ImportStep =
-  | { action: "save"; id: string; schedule: SimpleSchedule; current?: ExistingAutomation }
+  /** `dropped` : un réglage du fichier, inconnu de ce robot, a été retiré. */
+  | { action: "save"; id: string; schedule: SimpleSchedule; current?: ExistingAutomation; dropped: boolean }
   | { action: "skip"; reason: "advanced" | "duplicate" | "other_robot_rooms" | "foreign" };
 
 /**
@@ -136,11 +210,12 @@ export type ImportStep =
  *   programmation identique déjà présente (recréée entre-temps) : doublon, ignorée.
  */
 export const planImport = (
-  items: readonly Importable[],
+  items: readonly Pick<Importable, "id" | "schedule">[],
   opts: {
     otherRobot: boolean;
     existing: readonly ExistingAutomation[];
     suctions: readonly string[];
+    settings: RobotSettings;
     live?: LiveFloor;
     knownFloors: readonly number[];
     newId: () => string;
@@ -151,16 +226,18 @@ export const planImport = (
     foreignIds?: ReadonlySet<string>;
   },
 ): ImportStep[] => {
-  const present = new Set(opts.existing.filter((a) => a.simple).map((a) => signature(a.simple!)));
+  const scheduleOf = (a: ExistingAutomation) => a.simple ?? a.editable?.schedule;
+  const present = new Set(opts.existing.flatMap((a) => scheduleOf(a) ?? []).map(signature));
   return items.map(({ id, schedule: original }): ImportStep => {
     if (opts.otherRobot && usesMap(original)) return { action: "skip", reason: "other_robot_rooms" };
     const schedule: SimpleSchedule = {
       ...original,
-      suction: keepSuction(original.suction, opts.suctions),
+      suction: keepOption(original.suction, opts.suctions),
+      settings: keepSettings(original.settings, opts.settings),
       mapId: opts.otherRobot ? null : scheduleFloor(original.mapId, opts.live, opts.knownFloors),
     };
     const current = opts.otherRobot ? undefined : opts.existing.find((a) => a.id === id);
-    if (current && !current.simple) return { action: "skip", reason: "advanced" };
+    if (current && !scheduleOf(current)) return { action: "skip", reason: "advanced" };
     if (!opts.otherRobot && !current && opts.foreignIds?.has(id)) return { action: "skip", reason: "foreign" };
     if (!current && present.has(signature(schedule))) return { action: "skip", reason: "duplicate" };
     present.add(signature(schedule));
@@ -168,7 +245,8 @@ export const planImport = (
     // programmation de Dreame Control : un autre identifiant absent de la liste peut être celui
     // d'une automatisation de l'utilisateur (entité masquée ou désactivée), jamais écrasée.
     const keep = !opts.otherRobot && (!!current || id.startsWith("dreame_control_"));
-    return { action: "save", id: keep ? id : opts.newId(), schedule, current };
+    const dropped = schedule.suction !== original.suction || Object.keys(schedule.settings).length < Object.keys(original.settings).length;
+    return { action: "save", id: keep ? id : opts.newId(), schedule, current, dropped };
   });
 };
 

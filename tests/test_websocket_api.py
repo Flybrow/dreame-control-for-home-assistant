@@ -1,6 +1,7 @@
 """Commandes WebSocket générales (control/websocket_api.py) et accès aux appareils chargés
 (control/devices.py) : appareil introuvable, liste des appareils, erreur en cours."""
 
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -14,11 +15,14 @@ from custom_components.dreame_control.control import websocket_api as ws
 from custom_components.dreame_control.control.const import DATA_MAP_STREAMS, DATA_STREAMS
 from custom_components.dreame_control.control.devices import (
     DeviceNotFound,
+    describe_devices,
+    floor_changing,
     floor_id,
     floor_key,
     get_coordinator,
     loaded_coordinators,
 )
+from custom_components.dreame_control.control.websocket_api import history_index
 from tests.helpers import serving
 
 MAC = "AA:BB:CC:DD:EE:01"
@@ -61,6 +65,17 @@ async def test_only_loaded_devices_are_served(hass):
     for entry_id in (failed.entry_id, without_device.entry_id, "supprimee", "absente"):
         with pytest.raises(DeviceNotFound):
             get_coordinator(hass, entry_id)
+
+
+async def test_devices_keep_the_configured_order(hass):
+    """Le robot démarré le premier ne passe pas devant : une carte sans robot choisi montre le
+    premier de la liste, et changerait de robot d'un redémarrage de HA à l'autre."""
+    first = _loaded_entry(hass, _robot())
+    second = _loaded_entry(hass, _robot("AA:BB:CC:DD:EE:02"))
+    started = hass.data[DOMAIN]
+    hass.data[DOMAIN] = {second.entry_id: started[second.entry_id], first.entry_id: started[first.entry_id]}
+
+    assert [d["entry_id"] for d in describe_devices(hass)] == [first.entry_id, second.entry_id]
 
 
 async def test_devices_command_describes_loaded_devices(hass, hass_ws_client):
@@ -160,3 +175,37 @@ async def test_error_info_gives_code_name_and_image(hass, hass_ws_client):
         await client.send_json({"id": 2, "type": "dreame_control/error", "entry_id": "e"})
         msg = await client.receive_json()
     assert msg["result"] == {"code": 0, "name": "no_error", "image": None}
+
+
+def test_two_cleanings_of_the_same_minute_are_told_apart():
+    """Nettoyage relancé aussitôt : la carte ouverte est celle de la ligne choisie, pas celle d'à côté."""
+    start = datetime(2026, 7, 1, 10, 0, tzinfo=timezone.utc)
+    items = [SimpleNamespace(date=start + timedelta(seconds=20)), SimpleNamespace(date=start)]
+    device = SimpleNamespace(status=SimpleNamespace(_cleaning_history=items))
+    for position, item in enumerate(items, 1):
+        assert history_index(device, 1, item.date.timestamp()) == position
+
+
+@pytest.mark.parametrize(
+    ("shown", "several_floors", "changing"),
+    [
+        ({"saved_map_id": 5}, True, True),
+        ({"saved_map_id": 3}, True, False),
+        # Robot à un seul étage : il n'y a rien à changer (un nouveau numéro après une cartographie).
+        ({"saved_map_id": 5}, False, False),
+        # Nouvelle carte en attente de décision : elle n'est d'aucun étage.
+        ({"saved_map_id": 5, "temporary_map": True}, True, False),
+        ({"saved_map_id": None}, True, False),
+        (None, True, False),
+    ],
+)
+def test_floor_changing(shown, several_floors, changing):
+    """Étage 3 sélectionné sur le robot : la carte montrée est-elle encore celle d'un autre ?"""
+    floors = {3: SimpleNamespace(map_id=3), 5: SimpleNamespace(map_id=5)}
+    status = SimpleNamespace(
+        current_map=SimpleNamespace(**shown) if shown else None,
+        selected_map=floors[3],
+        map_data_list=floors,
+        multi_map=several_floors,
+    )
+    assert floor_changing(SimpleNamespace(status=status)) is changing

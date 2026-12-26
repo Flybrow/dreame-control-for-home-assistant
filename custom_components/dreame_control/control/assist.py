@@ -16,13 +16,16 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED
+from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE
 from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from ..const import DOMAIN, LOGGER
 from .devices import loaded_coordinators
 from .names import norm as _norm
+from .room_names import room_name
 from .ws_util import error_text
 
 # Phrases de pièces : générées avec les noms des pièces connues (voir room_sentences). Un
@@ -73,6 +76,7 @@ ANSWERS = {
         "stop": "Aspirateur arrêté.",
         "dock": "Retour à la base.",
         "none": "Aucun aspirateur Dreame Control n'est disponible.",
+        "offline": "L'aspirateur est injoignable : la commande n'est pas partie.",
         "several": "Il y a plusieurs aspirateurs : utilisez Home Assistant pour choisir lequel.",
         "failed": "L'aspirateur n'a pas pu exécuter la commande : {error}",
     },
@@ -83,6 +87,7 @@ ANSWERS = {
         "stop": "Vacuum stopped.",
         "dock": "Going back to the dock.",
         "none": "No Dreame Control vacuum is available.",
+        "offline": "The vacuum can't be reached: the command was not sent.",
         "several": "There are several vacuums: use Home Assistant to choose one.",
         "failed": "The vacuum could not run the command: {error}",
     },
@@ -148,8 +153,8 @@ def known_room_names(hass: HomeAssistant) -> set[str]:
     """Noms des pièces de la carte sélectionnée de chaque aspirateur Dreame Control (une
     pièce d'un autre étage n'est pas nettoyable : sa phrase reste aux autres intentions)."""
     names = set()
-    for _vacuum, device in _vacuum_devices(hass):
-        names.update(r["name"] for r in _device_rooms(device))
+    for _vacuum, coordinator in _vacuum_coordinators(hass):
+        names.update(r["name"] for r in _device_rooms(coordinator))
     return names
 
 
@@ -157,11 +162,11 @@ def _lang(user_input) -> str:
     return "fr" if str(getattr(user_input, "language", "") or "").startswith("fr") else "en"
 
 
-def _vacuum_devices(hass: HomeAssistant) -> list[tuple[str, object]]:
-    """(entity_id de l'aspirateur, appareil) de chaque appareil chargé."""
+def _vacuum_coordinators(hass: HomeAssistant) -> list[tuple[str, object]]:
+    """(entity_id de l'aspirateur, coordinateur) de chaque appareil chargé."""
     registry = er.async_get(hass)
     return [
-        (item.entity_id, coordinator.device)
+        (item.entity_id, coordinator)
         for entry_id, coordinator in loaded_coordinators(hass).items()
         for item in er.async_entries_for_config_entry(registry, entry_id)
         if item.domain == "vacuum"
@@ -170,17 +175,18 @@ def _vacuum_devices(hass: HomeAssistant) -> list[tuple[str, object]]:
 
 def _vacuums(hass: HomeAssistant) -> list[str]:
     """Aspirateur (entity_id) de chaque appareil chargé."""
-    return [vacuum for vacuum, _device in _vacuum_devices(hass)]
+    return [vacuum for vacuum, _coordinator in _vacuum_coordinators(hass)]
 
 
-def _device_rooms(device) -> list[dict]:
-    """Pièces visibles de la carte sélectionnée du robot : [{"id", "name"}].
+def _device_rooms(coordinator) -> list[dict]:
+    """Pièces visibles de la carte sélectionnée du robot : [{"id", "name"}], et en plus
+    ({"alias": True}) le nom anglais du pilote quand il diffère du nom affiché.
 
     Lues par l'identifiant de la carte (map_data_list), pas par son nom : deux étages de
     même nom (« Map 1 » par défaut, ou noms choisis identiques) s'écrasent dans l'attribut
-    « rooms » de l'aspirateur, indexé par nom. Mêmes noms que cet attribut (Segment.name).
+    « rooms » de l'aspirateur, indexé par nom. Mêmes noms que cet attribut.
     """
-    status = getattr(device, "status", None)
+    status = getattr(coordinator.device, "status", None)
     maps = getattr(status, "map_data_list", None) or {}
     selected = getattr(status, "selected_map", None)
     if selected is not None:
@@ -188,22 +194,30 @@ def _device_rooms(device) -> list[dict]:
     else:
         data = next(iter(maps.values())) if len(maps) == 1 else None
     segments = getattr(data, "segments", None) or {}
-    return [
-        {"id": sid, "name": seg.name}
-        for sid, seg in sorted(segments.items())
-        if getattr(seg, "visibility", None) is not False and getattr(seg, "name", None)
-    ]
+    rooms = []
+    for sid, segment in sorted(segments.items()):
+        if getattr(segment, "visibility", None) is False:
+            continue
+        name = room_name(coordinator, segment, sid)
+        rooms.append({"id": sid, "name": name})
+        if segment.name and segment.name != name:
+            rooms.append({"id": sid, "name": segment.name, "alias": True})
+    return rooms
 
 
 def _rooms_by_name(rooms) -> dict[str, tuple[int, str]]:
     """Pièces par nom normalisé : (id, nom affiché) ; noms ambigus exclus (« Chambre » deux
-    fois, « Phòng bà » et « Phòng ba ») : on ne devine pas laquelle nettoyer."""
+    fois, « Phòng bà » et « Phòng ba ») : on ne devine pas laquelle nettoyer. Le nom affiché
+    d'une pièce passe avant le nom anglais (« alias ») d'une autre."""
     by_name: dict[str, tuple[int, str]] = {}
     ambiguous: set[str] = set()
+    displayed = {_norm(r["name"]) for r in rooms or [] if r.get("name") and not r.get("alias")}
     for room in rooms or []:
         if not room.get("name"):
             continue
         key = _norm(room["name"])
+        if room.get("alias") and key in displayed:
+            continue
         if key in by_name and by_name[key][0] != room["id"]:
             # Deux pièces de même nom normalisé (« Chambre » deux fois, « Phòng bà » et
             # « Phòng ba ») : ne pas deviner laquelle nettoyer.
@@ -267,9 +281,18 @@ def _segment(words: str, by_name: dict[str, tuple[int, str]]) -> list[str] | Non
     return found or None
 
 
+def unreachable(hass: HomeAssistant, entity_id: str) -> bool:
+    """Aspirateur indisponible (robot hors ligne) : aucun ordre ne partirait."""
+    state = hass.states.get(entity_id)
+    return state is None or state.state == STATE_UNAVAILABLE
+
+
 async def _call(
     hass: HomeAssistant, answers: dict[str, str], domain: str, service: str, data: dict, reply: str, context: Context | None = None
 ) -> str:
+    # Robot injoignable : HA ignore l'action sur une entité indisponible, sans erreur.
+    if unreachable(hass, data["entity_id"]):
+        return answers["offline"]
     # Contexte de la personne qui parle : journal de bord, traces et droits (comme un clic).
     try:
         await hass.services.async_call(domain, service, data, blocking=True, context=context)
@@ -284,16 +307,16 @@ async def rooms_reply(hass: HomeAssistant, text: str, answers: dict[str, str], c
 
     Plusieurs robots ont ces pièces (deux étages, deux robots) : on ne devine pas lequel.
     """
-    vacuums = _vacuum_devices(hass)
+    vacuums = _vacuum_coordinators(hass)
     if not vacuums:
         return answers["none"]
     # D'abord la phrase entière comme une seule pièce (article compris, puis sans), puis
     # découpée (« et », « puis »…), enfin selon les noms connus.
     candidates = [_parse_rooms(text, split=False, strip=False), _parse_rooms(text, split=False), _parse_rooms(text)]
     matches = []
-    for vacuum, device in vacuums:
+    for vacuum, coordinator in vacuums:
         # Carte sélectionnée lue sur l'appareil, par identifiant (voir _device_rooms).
-        match = _match_rooms(_rooms_by_name(_device_rooms(device)), candidates)
+        match = _match_rooms(_rooms_by_name(_device_rooms(coordinator)), candidates)
         if match:
             matches.append((vacuum, *match))
     if len(matches) > 1:
@@ -355,8 +378,17 @@ def async_setup_assist(hass: HomeAssistant) -> CALLBACK_TYPE | None:
     def vacuum_changed(event_data) -> bool:
         return str(event_data.get("entity_id", "")).startswith("vacuum.")
 
+    @callback
+    def entry_changed(_change, entry) -> None:
+        # Appareil chargé ou déchargé : ses pièces ne sont lisibles qu'une fois l'entrée
+        # « chargée », après le dernier état de son aspirateur (robot à sa base : le suivant
+        # peut tarder des heures).
+        if getattr(entry, "domain", None) == DOMAIN:
+            refresh_rooms()
+
     refresh_rooms()
     unsubs.append(hass.bus.async_listen(EVENT_STATE_CHANGED, refresh_rooms, event_filter=vacuum_changed))
+    unsubs.append(async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, entry_changed))
     # Zones de nettoyage nommées (« nettoie la zone canapé ») : module à part.
     from .assist_zones import async_setup_zone_sentences
 

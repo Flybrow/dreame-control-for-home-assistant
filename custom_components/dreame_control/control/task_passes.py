@@ -1,4 +1,5 @@
-"""Nettoyage en cours : nombre de passages demandé, et temps passé sans que la surface augmente.
+"""Nettoyage en cours : nombre de passages demandé, temps passé sans que la surface augmente, et
+pièces terminées (task_rooms).
 
 Le robot annonce la surface DISTINCTE nettoyée, et fait ses passages pièce par pièce (relevé
 réel, D10 Plus : Séjour 1er passage puis 2e, ensuite Cuisine 1er puis 2e) : pendant les passages
@@ -23,15 +24,14 @@ import math
 import time
 from typing import Any
 
-from homeassistant.const import EVENT_CALL_SERVICE, EVENT_STATE_CHANGED
+from homeassistant.const import EVENT_CALL_SERVICE, EVENT_STATE_CHANGED, STATE_UNAVAILABLE
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
-from homeassistant.helpers import area_registry as ar
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_registry import EVENT_ENTITY_REGISTRY_UPDATED
 
 from ..const import DOMAIN
 from .devices import vacuum_entity_id
+from .targets import aims_at
+from .task_rooms import TaskRooms
 
 DATA_TASKS = f"{DOMAIN}_tasks"
 # Actions de nettoyage qui portent un nombre de passages.
@@ -53,20 +53,19 @@ def _repeats_of(value: Any) -> int | None:
     return max(found) if found else None
 
 
+def in_task(state: str, attributes: Any) -> bool:
+    """Tâche en cours, en pause ou en recharge avant de reprendre. Attribut « started » absent
+    (ancien pilote) : d'après l'état."""
+    started = attributes.get("started")
+    return bool(started) if started is not None else state in IN_TASK
+
+
 def _number(value: Any) -> float | None:
     try:
         number = float(value)
     except (TypeError, ValueError):
         return None
     return number if math.isfinite(number) else None
-
-
-def _as_list(value: Any) -> list[str]:
-    if value is None:
-        return []
-    if isinstance(value, str):
-        return [v.strip() for v in value.split(",") if v.strip()]
-    return [str(v) for v in value] if isinstance(value, (list, tuple, set)) else []
 
 
 class TaskPasses:
@@ -82,6 +81,7 @@ class TaskPasses:
         self.repeats: int | None = None
         self.area_at: float | None = None
         self.stall = 0.0
+        self._rooms = TaskRooms({})
         self._area: float | None = None
         self._time: float | None = None
         self._in_task = False
@@ -120,35 +120,15 @@ class TaskPasses:
         """État envoyé à l'interface (rien hors nettoyage)."""
         if not self._in_task:
             return None
-        return {"repeats": self.repeats, "area_at": self.area_at, "stall": self.stall}
-
-    def _targets_vacuum(self, data: dict[str, Any]) -> bool:
-        """L'action vise cet aspirateur : par son entité, son appareil, sa pièce, son étage ou une étiquette."""
-        vacuum = self._vacuum
-        if not vacuum:
-            return False
-        if vacuum in _as_list(data.get("entity_id")):
-            return True
-        item = er.async_get(self._hass).async_get(vacuum)
-        if item is None:
-            return False
-        device = dr.async_get(self._hass).async_get(item.device_id) if item.device_id else None
-        area_id = item.area_id or (device.area_id if device else None)
-        area = ar.async_get(self._hass).async_get_area(area_id) if area_id else None
-        labels = set(item.labels) | (set(device.labels) if device else set())
-        return bool(
-            (item.device_id and item.device_id in _as_list(data.get("device_id")))
-            or (area_id and area_id in _as_list(data.get("area_id")))
-            or (area and area.floor_id and area.floor_id in _as_list(data.get("floor_id")))
-            or labels & set(_as_list(data.get("label_id")))
-        )
+        info = {"repeats": self.repeats, "area_at": self.area_at, "stall": self.stall}
+        return {**info, "done": sorted(self._rooms.done)} if self._rooms.done else info
 
     @callback
     def _on_call(self, event: Event) -> None:
         if event.data.get("domain") != DOMAIN or event.data.get("service") not in REPEAT_SERVICES:
             return
         data = event.data.get("service_data") or {}
-        if not self._targets_vacuum(data):
+        if not self._vacuum or not aims_at(self._hass, data, {self._vacuum}):
             return
         # Pris en compte au départ du nettoyage, ou quand le robot repart (temps remis à zéro) :
         # une action refusée par le robot ne change pas la tâche en cours.
@@ -182,17 +162,21 @@ class TaskPasses:
         self._time = None
 
     def _observe(self, state: str, attributes: Any) -> None:
-        started = attributes.get("started")
-        in_task = bool(started) if started is not None else state in IN_TASK
+        if state == STATE_UNAVAILABLE:
+            # Connexion perdue un moment : le nettoyage continue sans que HA le voie.
+            return
+        running = in_task(state, attributes)
         minutes = _number(attributes.get("cleaning_time"))
         area = _number(attributes.get("cleaned_area"))
         # Nouveau nettoyage : début de tâche, ou temps de nettoyage reparti de zéro en cours de tâche.
-        restarted = in_task and minutes is not None and self._time is not None and minutes < self._time
-        if (in_task and not self._in_task) or restarted:
+        restarted = running and minutes is not None and self._time is not None and minutes < self._time
+        if (running and not self._in_task) or restarted:
             self._new_task(restarted and self._in_task)
-        self._in_task = in_task
-        if not in_task:
+            self._rooms = TaskRooms(attributes)
+        self._in_task = running
+        if not running:
             return
+        self._rooms.observe(state, attributes)
         if minutes is not None:
             self._time = minutes
         if area is not None and minutes is not None and (self._area is None or area > self._area):

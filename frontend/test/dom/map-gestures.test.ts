@@ -150,6 +150,20 @@ describe("carte : déplacement et zoom", () => {
     expect(view._tx - tx).toBe(20);
   });
 
+  it("carte retirée pendant l'indication (autre page du tableau de bord), puis remise : l'indication est partie", async () => {
+    vi.useFakeTimers();
+    const { view } = await mount();
+    view.cooperative = true;
+    view._onPointerDown(pointer(1, 10, 10));
+    view._onPointerMove(pointer(1, 60, 60));
+    view._onPointerUp(pointer(1, 60, 60, { type: "pointerup" }));
+    expect(view._hint).toBeTruthy();
+    view.remove();
+    document.body.append(view);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(view._hint).toBeUndefined();
+  });
+
   it("molette : zoome ; en mode coopératif seulement avec Ctrl ; rien si verrouillée", async () => {
     const { view } = await mount();
     const wheel = (extra: Record<string, unknown> = {}) => ({ deltaY: -200, ctrlKey: false, clientX: 50, clientY: 50, preventDefault: () => undefined, ...extra });

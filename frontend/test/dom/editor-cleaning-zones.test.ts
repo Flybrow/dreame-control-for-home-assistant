@@ -9,19 +9,19 @@ import "../../src/views/editor-section";
 import type { DcEditorSection } from "../../src/views/editor-section";
 import type { DeviceInfo } from "../../src/api";
 import type { MapModel } from "../../src/map/model";
-import type { CleaningZone } from "../../src/map/local-map";
+import type { CleaningZone, LocalFloors } from "../../src/map/local-map";
 import type { HomeAssistant } from "../../src/ha-types";
 import { settle } from "./helpers";
 
 const SOFA: CleaningZone = { id: "a1b2c3", name: "Canapé", x: 1000, y: 500, width: 1500, height: 900, angle: 0, show_name: false };
 
-const mount = async (opts: { furnitures?: boolean; zones?: CleaningZone[] } = {}) => {
+const mount = async (opts: { furnitures?: boolean; zones?: CleaningZone[]; floors?: LocalFloors; maps?: Array<{ id: number; name: string }> } = {}) => {
   const calls: Array<Record<string, unknown>> = [];
   const hass = {
     user: { is_admin: true },
     language: "fr",
     locale: { language: "fr" },
-    states: { "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes: { selected_map_id: 3 } } },
+    states: { "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes: { selected_map_id: 3, maps: opts.maps } } },
     callWS: async (msg: Record<string, unknown>) => {
       calls.push(msg);
       return null;
@@ -39,7 +39,7 @@ const mount = async (opts: { furnitures?: boolean; zones?: CleaningZone[] } = {}
     furnituresSupported: !!opts.furnitures,
   } as unknown as MapModel;
   const el = document.createElement("dc-editor-section") as DcEditorSection;
-  Object.assign(el, { hass, device, model, localFloor: { zones: opts.zones ?? [] }, mapView: { centerMm: () => [2000, 2000] } });
+  Object.assign(el, { hass, device, model, localFloor: { zones: opts.zones ?? [] }, localFloors: opts.floors, mapView: { centerMm: () => [2000, 2000] } });
   document.body.append(el);
   await el.updateComplete;
   return { el, calls };
@@ -137,6 +137,79 @@ describe("Zone de nettoyage", () => {
     button(el, "Enregistrer").click();
     await settle(el);
     expect(zoneCalls(calls)[0].zones).toEqual([{ ...SOFA, show_name: true }]);
+  });
+
+  it("zone créée sur un autre écran pendant une édition ici : jamais effacée", async () => {
+    const TABLE: CleaningZone = { ...SOFA, id: "d4e5f6", name: "Table", x: 4000 };
+    const { el, calls } = await mount({ zones: [SOFA] });
+    // Zone interdite en cours d'édition : la liste des zones nommées n'est pas renvoyée.
+    button(el, "Zone interdite").click();
+    await el.updateComplete;
+    el.localFloor = { zones: [SOFA, TABLE] };
+    await el.updateComplete;
+    button(el, "Enregistrer").click();
+    await settle(el);
+    expect(calls.map((c) => c.type)).toEqual(["dreame_control/restrictions/save"]);
+    // Zone nommée ajoutée ici aussi : envoyée avec celle de l'autre écran, et affichée après.
+    const other = await mount({ zones: [SOFA] });
+    await openTool(other.el, "Zone de nettoyage");
+    await type(other.el, newName(other.el), "Bureau");
+    button(other.el, "Ajouter").click();
+    other.el.localFloor = { zones: [SOFA, TABLE] };
+    await other.el.updateComplete;
+    button(other.el, "Enregistrer").click();
+    await settle(other.el);
+    expect((zoneCalls(other.calls)[0].zones as CleaningZone[]).map((z) => z.name)).toEqual(["Canapé", "Table", "Bureau"]);
+    expect(listNames(other.el).map((i) => i.value)).toEqual(["Canapé", "Table", "Bureau"]);
+  });
+
+  it("zone interdite ajoutée dans l'appli pendant l'ajout d'une zone nommée : les zones du robot ne sont pas renvoyées", async () => {
+    const { el, calls } = await mount();
+    await openTool(el, "Zone de nettoyage");
+    await type(el, newName(el), "Bureau");
+    button(el, "Ajouter").click();
+    el.model = { ...el.model, noGo: [[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]] } as unknown as MapModel;
+    await el.updateComplete;
+    button(el, "Enregistrer").click();
+    await settle(el);
+    expect(calls.map((c) => c.type)).toEqual(["dreame_control/local_map/zones"]);
+  });
+
+  it("zones d'autres cartes (étage, carte remplacée) : montrées, leur nom est pris, supprimables", async () => {
+    const TABLE: CleaningZone = { ...SOFA, id: "d4e5f6", name: "Table" };
+    const DESK: CleaningZone = { ...SOFA, id: "0a1b2c", name: "Bureau" };
+    const floors = { "1": { zones: [TABLE, DESK] }, "3": { zones: [SOFA] }, "4": { zones: [{ ...SOFA, id: "9f8e7d", name: "Lit" }] }, "5": {} };
+    const { el, calls } = await mount({ zones: [SOFA], floors, maps: [{ id: 3, name: "Rez-de-chaussée" }, { id: 4, name: "Étage" }] });
+    await openTool(el, "Zone de nettoyage");
+    const elsewhere = () => [...root(el).querySelectorAll(".fold-body.open .elsewhere .item")];
+    // Le nom de la carte seulement si le robot l'a encore (la 1 a été remplacée).
+    expect(elsewhere().map((i) => i.querySelector(".grow")!.textContent!.replace(/\s+/g, " ").trim())).toEqual(["Table", "Bureau", "Lit Étage"]);
+    await type(el, newName(el), "BUREAU");
+    expect(button(el, "Ajouter").disabled).toBe(true);
+    expect(root(el).querySelector('[role="alert"]')!.textContent).toBe("Ce nom est déjà pris par une autre zone.");
+
+    const asked = vi.fn((_question: string) => false);
+    vi.stubGlobal("confirm", asked);
+    const remove = () => elsewhere()[1].querySelector<HTMLButtonElement>("button")!.click();
+    remove();
+    await settle(el);
+    expect(asked.mock.calls[0][0]).toContain("Bureau");
+    expect(calls).toEqual([]);
+    asked.mockReturnValue(true);
+    remove();
+    await settle(el);
+    // Seulement cette zone, sur sa carte ; l'étage affiché et l'édition en cours ne bougent pas.
+    expect(calls).toEqual([{ type: "dreame_control/local_map/zones", entry_id: "e1", floor: 1, zones: [TABLE] }]);
+    el.localFloors = { ...floors, "1": { zones: [TABLE] } };
+    await el.updateComplete;
+    expect(button(el, "Ajouter").disabled).toBe(false);
+    expect(elsewhere()).toHaveLength(2);
+  });
+
+  it("aucune zone ailleurs : rien de plus", async () => {
+    const { el } = await mount({ zones: [SOFA], floors: { "3": { zones: [SOFA] } } });
+    await openTool(el, "Zone de nettoyage");
+    expect(root(el).querySelector(".elsewhere")).toBeNull();
   });
 
   it("refus du serveur (nom pris sur un autre étage) : message, rien n'est perdu", async () => {

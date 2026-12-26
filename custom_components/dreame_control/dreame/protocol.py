@@ -373,18 +373,24 @@ class DreameVacuumDreameHomeCloudProtocol:
         def __getattr__(self, name):
             return getattr(self._sock, name)
 
+        def _recv_handshake(self):
+            left = self._handshake_end - time.monotonic()
+            if left <= 0 or self._handshake_size > 1 << 20:
+                raise ConnectionError("TLS handshake too long")
+            self._sock.settimeout(min(left, self._timeout))
+            d = self._sock.recv(65536)
+            self._sock.settimeout(self._timeout)
+            if not d:
+                raise ConnectionError("connection closed during handshake")
+            self._handshake_size += len(d)
+            return d
+
         def _read_record(self):
             while len(self._rbuf) < 5:
-                d = self._sock.recv(65536)
-                if not d:
-                    raise ConnectionError("connection closed during handshake")
-                self._rbuf += d
+                self._rbuf += self._recv_handshake()
             ln = (self._rbuf[3] << 8) | self._rbuf[4]
             while len(self._rbuf) < 5 + ln:
-                d = self._sock.recv(65536)
-                if not d:
-                    raise ConnectionError("connection closed during handshake")
-                self._rbuf += d
+                self._rbuf += self._recv_handshake()
             typ = self._rbuf[0]
             body = self._rbuf[5 : 5 + ln]
             self._rbuf = self._rbuf[5 + ln :]
@@ -392,6 +398,8 @@ class DreameVacuumDreameHomeCloudProtocol:
 
         def connect(self):
             self._sock = socket.create_connection((self._host, self._port), timeout=self._timeout)
+            self._handshake_end = time.monotonic() + 3 * self._timeout
+            self._handshake_size = 0
             self._sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             try:
                 self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
@@ -1844,6 +1852,11 @@ class DreameVacuumDreameHomeCloudProtocol:
         self._connected_callback = None
 
 
+def _server_side(status: int) -> bool:
+    """Panne du serveur ou trop de demandes : ni session perdue, ni identifiants refusés."""
+    return status == 429 or status >= 500
+
+
 class DreameVacuumMiHomeCloudProtocol:
     def __init__(
         self, username: str, password: str, country: str, auth_key: str = None, device_id: str = None
@@ -2024,7 +2037,7 @@ class DreameVacuumMiHomeCloudProtocol:
                         retries += 1
                         http_response = None
 
-                if http_response is None:
+                if http_response is None or _server_side(http_response.status_code):
                     return True
                 if http_response.status_code != 200:
                     return False
@@ -2071,7 +2084,7 @@ class DreameVacuumMiHomeCloudProtocol:
                         if pass_token:
                             self._pass_token = pass_token
                     return True
-                self._auth_failed = True
+                self._auth_failed = not _server_side(response.status_code)
         except Exception as ex:
             _LOGGER.debug("Login step 1 failed: %s", ex)
         return False
@@ -2112,6 +2125,7 @@ class DreameVacuumMiHomeCloudProtocol:
                 timeout=10,
             )
             if response is not None:
+                refused = not _server_side(response.status_code)
                 if response.status_code == 200:
                     data = self.to_json(response.text)
                     location = data.get("location")
@@ -2140,7 +2154,7 @@ class DreameVacuumMiHomeCloudProtocol:
                             if ick := self._cookie_value(response.cookies, "ick"):
                                 self._captcha_ick = ick
                                 self.captcha_img = base64.b64encode(response.content).decode()
-                self._auth_failed = True
+                self._auth_failed = refused
         except Exception as ex:
             _LOGGER.debug("Login step 2 failed: %s", ex)
         return False
@@ -2169,12 +2183,13 @@ class DreameVacuumMiHomeCloudProtocol:
                         self._auth_key = f"{self._auth_key} {self._pass_token}"
                     return True
                 else:
-                    self._auth_failed = True
+                    self._auth_failed = not _server_side(response.status_code)
         except Exception as ex:
             _LOGGER.debug("Login step 3 failed: %s", ex)
         return False
 
     def login(self) -> bool:
+        self._auth_failed = False
         self.login_error = None
         self.verification_dest = None
         if self._session_obj is not None:

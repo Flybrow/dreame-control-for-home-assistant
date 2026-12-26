@@ -20,6 +20,7 @@ from custom_components.dreame_control import control
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control import task_passes
 from custom_components.dreame_control.control.map_stream import MapStream
+from custom_components.dreame_control.control.targets import aims_at
 from custom_components.dreame_control.control.task_passes import DATA_TASKS, TaskPasses, _repeats_of
 
 VACUUM = "vacuum.robot"
@@ -209,14 +210,33 @@ async def test_vacuum_renamed_or_missing(hass):
     _launch(hass, repeats=2)
     await hass.async_block_till_done()
     assert lone.as_dict() is None
-    assert lone._targets_vacuum({"device_id": "x"}) is False
     lone.stop()
 
 
-async def test_entity_missing_from_registry_is_not_targeted(hass):
+async def test_target_of_an_action(hass):
+    await _tracker(hass)
+    assert aims_at(hass, {"entity_id": "all"}, {VACUUM})
+    assert not aims_at(hass, {"entity_id": "all"}, set())
+    for other in ({}, {"entity_id": None}, {"entity_id": 3}, {"entity_id": "none"}, {"device_id": "x"}, {"entity_id": "vacuum.x"}):
+        assert not aims_at(hass, other, {VACUUM}), other
+
+
+async def test_passes_survive_a_short_loss_of_connection(hass):
+    """Robot injoignable quelques secondes (Wi-Fi) : le nettoyage continue. Au retour, ses
+    passages étaient oubliés et l'avancement repartait sur un seul."""
     task, _entry = await _tracker(hass)
-    with patch.object(er.EntityRegistry, "async_get", return_value=None):
-        assert task._targets_vacuum({"device_id": "x"}) is False
+    _launch(hass, segments=[1], repeats=3)
+    await _clean(hass, 0, 0)
+    await _clean(hass, 1, 2)
+    await _clean(hass, 2, 4)
+    hass.states.async_set(VACUUM, "unavailable", {})
+    await hass.async_block_till_done()
+    await _clean(hass, 3, 4)
+    assert task.as_dict() == {"repeats": 3, "area_at": 2, "stall": 0}
+    # Nettoyage fini pendant la coupure : rien ne reste suivi.
+    hass.states.async_set(VACUUM, "unavailable", {})
+    await _clean(hass, 14, 16, started=False)
+    assert task.as_dict() is None
     task.stop()
 
 

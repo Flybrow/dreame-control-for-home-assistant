@@ -72,6 +72,18 @@ export const readAutomationConfig = async (hass: HomeAssistant, entityId: string
   (await readAutomationSource(hass, entityId)).config;
 
 /**
+ * Automatisation telle qu'elle est maintenant dans le fichier de l'éditeur de HA ; undefined si
+ * elle n'y est pas (supprimée, ou définie en YAML). Toute autre erreur est laissée à l'appelant.
+ */
+export const readAutomationFile = async (hass: HomeAssistant, id: string): Promise<Record<string, any> | undefined> => {
+  const config = await hass.callApi<Record<string, any>>("GET", `config/automation/config/${encodeURIComponent(id)}`).catch((err: unknown) => {
+    if ((err as { status_code?: number } | null)?.status_code === 404) return undefined;
+    throw err;
+  });
+  return config && typeof config === "object" ? { ...config, id: config.id ?? id } : undefined;
+};
+
+/**
  * Configuration et provenance : `fromFile` si elle vient du fichier de l'éditeur de HA
  * (automations.yaml), seule source que l'éditeur simple peut réécrire sans créer de doublon.
  * Le fichier n'est lu que par un administrateur : pour les autres, l'API répond 401, et HA
@@ -82,19 +94,18 @@ const readAutomationSource = async (
   entityId: string,
 ): Promise<{ config?: Record<string, any>; fromFile: boolean }> => {
   const id = hass.states[entityId]?.attributes.id;
+  // Fichier illisible sur le moment (HA occupé, coupure) : la configuration chargée par l'entité
+  // est la même, et le fichier est relu avant tout enregistrement. Absente du fichier : fromFile faux.
+  let unread = false;
   if (isSafeId(id) && isAdmin(hass)) {
-    try {
-      const config = await hass.callApi<Record<string, any>>("GET", `config/automation/config/${encodeURIComponent(id)}`);
-      if (config && typeof config === "object") return { config: { ...config, id: config.id ?? id }, fromFile: true };
-    } catch {
-      // Absente du fichier de l'éditeur : config chargée par l'entité.
-    }
+    const config = await readAutomationFile(hass, id).catch(() => void (unread = true));
+    if (config) return { config, fromFile: true };
   }
   const config = await hass
     .callWS<{ config: Record<string, any> }>({ type: "automation/config", entity_id: entityId })
     .then((r) => r.config)
     .catch(() => undefined);
-  return { config, fromFile: false };
+  return { config, fromFile: unread && !!config };
 };
 
 /** Étiquette et catégorie « Dreame Control » (créées si besoin). */

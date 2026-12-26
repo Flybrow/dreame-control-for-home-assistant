@@ -53,6 +53,9 @@ limits, see the [README](README.md).
   it.
 - **Several robots** at once, with a robot selector.
 - **Diagnostics** downloadable from the device page (to report a problem).
+  Passwords and tokens are hidden, but the map is not: they contain your **floor
+  plan and room names**. Send them privately rather than attaching them to a
+  public issue.
 
 ## 2. Where to show Dreame Control
 
@@ -94,16 +97,20 @@ clickable box with a round chevron, so you spot them at a glance.
   below the chosen threshold, station: clean water tank empty or missing,
   dirty water tank full, dust bag to check, detergent low).
 - **Progress** of the current cleaning: area, time, percentage, estimated
-  area left, **finished rooms ticked ✓** and current room marked. With
-  **several passes** requested from Home Assistant (Dreame Control, schedule,
-  automation, Assist): "Pass 2/3" for a single room, "3 passes" for several,
-  and a percentage that keeps moving during the later passes (estimated from
-  time, 99 % at most before the real end, never going back). Cleaning started
-  elsewhere (Dreame app…) whose area no longer grows: "Extra pass in progress".
+  area left, **finished rooms ticked ✓** (tracked by Home Assistant even with
+  no page open, and kept while the robot recharges or washes its mops) and
+  current room marked. With **several passes** requested from Home Assistant
+  (Dreame Control, schedule, automation, Assist): "Pass 2/3" for a single
+  room, "3 passes" for several, and a percentage that keeps moving during the
+  later passes (estimated from time, 99 % at most before the real end, never
+  going back). Cleaning started elsewhere (Dreame app…) whose area no longer
+  grows: "Extra pass in progress".
 
 ### Commands
 - **Start / Resume, Pause, Stop, Dock**: greyed out when the action makes no
-  sense, "Dock" hidden when the robot is already there.
+  sense, "Dock" hidden when the robot is already there. While the robot
+  recharges in the middle of a cleaning, **Resume** and **Stop** stay
+  available; picked rooms or zones replace the task, after a confirmation.
 - **Locate (sound)**: the robot plays a sound (tile button).
 
 ### Cleaning modes
@@ -202,7 +209,9 @@ are collapsed, the map shows what the robot has, with nothing editable.
   **Assist** ("Clean the sofa zone") or the
   **`dreame_control.vacuum_clean_named_zone`** action (zone names, passes). The
   former furniture kept in Home Assistant becomes named zones after its type
-  ("Dining table").
+  ("Dining table"). The zones of **other maps**
+  (another floor, or a map that was replaced or deleted) are listed below and
+  can be deleted there: as long as they exist, their names stay taken.
 - **Furniture** (robots that handle it: beds, sofas, tables, toilet, food bowl,
   fridge, washing machine, wardrobe…) and **curtains** (experimental, asks for confirmation).
 - **Save** or **discard changes**; warns if you leave the tab, the page or the
@@ -284,7 +293,10 @@ changes to Armed away", "if Battery > 30"…).
   changes state**, **entity state**, **numeric value**, **time range**,
   **workday**, **calendar free**. The set time can be removed when another
   trigger remains; the days then apply as a condition.
-- **What**: full cleaning, rooms picked on the map, or zones.
+- **What**: full cleaning, rooms picked on the map, or zones. If a task is
+  paused when the schedule runs (a return to base included), a full cleaning
+  with one pass **resumes that task** instead of starting a new one, like the
+  "Resume" button; rooms, zones or several passes do start a new cleaning.
 - **Passes** (1 to 3) and **suction**. Full cleaning with several passes: all
   the rooms of the floor shown when saving, in their order (a full cleaning
   cannot be repeated); the schedule then only runs on that floor. After the
@@ -296,7 +308,10 @@ changes to Armed away", "if Battery > 30"…).
   ("Don't change" by default). They then stay on the robot; a setting that
   cannot be applied at that moment (mop removed…) does not stop the cleaning.
 - **Presence**: always, **skip if someone is home**, or **wait until the
-  house is empty** (for at most X hours).
+  house is empty** (for at most X hours; the floor, "Not twice a day" and the
+  conditions chosen here are checked again when the robot is about to start). A
+  condition changed later in the Home Assistant editor is only checked after the
+  wait once the schedule has been saved again here: the Schedules tab says so.
   - By default, based on Home Assistant's **Home zone**: the people (person
     entities) at home, from their tracked devices.
   - **Entities of your choice**: people, trackers, presence, occupancy or
@@ -304,7 +319,8 @@ changes to Armed away", "if Battery > 30"…).
     unavailable entity counts as a presence.
   - The editor explains the rule and shows what detects a presence right now.
     A condition changed in Home Assistant is kept.
-- **Not twice a day**: skip if already cleaned today.
+- **Not twice a day**: skip if already cleaned today (a start cancelled right
+  away, 0 min and 0 m², does not count).
 - **Enable / disable**, **run now**, **edit**, **delete**.
 - **Open in the Home Assistant editor** to go further (actions, other
   triggers); an automation changed by hand outside this model is never
@@ -315,6 +331,9 @@ changes to Armed away", "if Battery > 30"…).
   hand) when its map is selected; from another floor, only the time, days and
   options can be changed.
 - Warns if you leave a changed schedule without saving it.
+- **Changed elsewhere** while it is open (another screen, the Home Assistant
+  editor): both changes are merged; if they touch the same thing, nothing is
+  saved and a message says so.
 
 ### Robot schedules
 
@@ -414,10 +433,11 @@ Replacement assistant (see [Switching](#14-switching-from-dreame-vacuum)).
 ### On your phones (Home Assistant app)
 - Choose the **recipients** among Home Assistant's notification services.
 - **Cleaning finished**, with the cleaning's **map**.
-- **Error**, with **Resume** and **Dock** buttons in the notification.
+- **Error**, with **Resume** (as long as a cleaning is in progress) and
+  **Dock** buttons in the notification.
 - **Worn consumable**, at the **chosen threshold**.
-- The consumable to replace is added automatically to a **to-do list** (for
-  example the shopping list).
+- The consumable to replace or to clean is added automatically to a **to-do
+  list** (for example the shopping list).
 
 ### In Home Assistant
 Persistent notifications (Home Assistant bell), 5 types chosen in the
@@ -439,17 +459,21 @@ In English and French, with the Home Assistant voice assistant:
 - "Clean the sofa zone", "Nettoie la zone canapé": a named cleaning zone (the
   word "zone" is required), with the number of passes.
 - Only the rooms of the selected map are recognised; a zone on another floor
-  is refused with an explanation.
+  is refused with an explanation. Robot offline: the answer says so.
 
 ## 13. Backup to a file
 
 Dreame Control's data is already part of Home Assistant backups. On top of
 that:
 - **Export** to a file: zones and walls, saved versions, schedules made in
-  the Schedules tab (angled zones are straightened, after confirmation).
+  the Schedules tab, even completed in the Home Assistant editor (angled zones
+  are straightened, after confirmation).
 - **Import**: preview of the content before confirming, update without
   duplicates, zones refused if they come from another robot or another map.
-  From another robot, only full-cleaning schedules are taken over.
+  From another robot, only full-cleaning schedules are taken over. A schedule
+  created again does not have the triggers and conditions added in the Home
+  Assistant editor: a message says what was only restored in part. A schedule
+  whose text contains a Home Assistant template (`{{ … }}`) is refused.
 
 ## 14. Switching from Dreame Vacuum
 
@@ -503,8 +527,8 @@ Usable in automations and scripts (`dreame_control.*`):
 | Advanced | `vacuum_set_property`, `vacuum_call_action` (direct access to the robot's properties and actions) |
 
 Those that change the map or the robot deeply (Maps except `vacuum_request_map`
-and `vacuum_select_map`; renaming, merging, splitting, hiding rooms and floor
-type; Zones and objects except `vacuum_set_custom_carpet_cleaning`; shortcut
+and `vacuum_select_map`; renaming, merging, splitting, hiding rooms, room type
+and floor type; Zones and objects except `vacuum_set_custom_carpet_cleaning`; shortcut
 renaming and deletion, voice pack, Advanced), as well as the raw
 `vacuum.send_command`, are reserved for administrators when a user calls them,
 directly or through a script they run; automations can still use them. The
@@ -539,12 +563,15 @@ In *Settings → Devices & services → Dreame Control → Configure*:
   **offline**; a command refused by the robot is reported as such.
 - **Floor checked**: if the map changes while editing, the edit is dropped
   rather than written to the wrong map.
+- **Changed elsewhere** while editing (Dreame app, another screen): zones and
+  furniture added or moved elsewhere are kept; if the same one changed on both
+  sides, nothing is sent and a message says so.
 - **Map backup** by the robot before a merge, a split, a restore or saving
   carpets, thresholds, furniture and curtains (when the model allows it); if it
   fails, you choose whether to go on.
 - **Confirmation** before irreversible actions (deleting a map, new mapping).
 - **Refused during a cleaning**: deleting or switching maps, new mapping,
-  restore, merge, split, renaming a room, saving carpets and objects.
+  restore, merge, split, renaming a room, saving carpets.
 - **Angled zones** (drawn in the Dreame app): saving straightens them, after
   confirmation.
 - Zones, walls and renames: "Saved" is only shown once the robot
@@ -579,6 +606,14 @@ In *Settings → Devices & services → Dreame Control → Configure*:
   it a local address (local cloud, Pi-hole, AdGuard), that one is used, with no
   outside request. The server certificate is checked in every case. Xiaomi
   accounts are not concerned.
+- **Home Assistant started without Internet**: with an account, the integration
+  waits and retries by itself, even when the robot is controlled locally
+  (Xiaomi); the robot is back less than two minutes after the Internet. An outage
+  later on does not block a robot controlled locally: only the map and the
+  history wait.
+- **Account refused** (password changed…): Home Assistant asks you to sign in
+  again. Meanwhile, a robot controlled locally stays usable, without its map;
+  but after a Home Assistant restart, the integration waits for you to sign in.
 - **Progress with several passes**: the robot reports the *distinct* area
   cleaned and does its passes room by room; during a room's extra passes, the
   area no longer grows. Dreame Control keeps the number of passes requested
@@ -588,7 +623,7 @@ In *Settings → Devices & services → Dreame Control → Configure*:
   can reach 99 % a little before the end, or announce the next pass while the
   robot is finishing the corners. The number of passes is not known for a
   cleaning started from the Dreame app, nor after Home Assistant restarts
-  during a cleaning.
+  during a cleaning (the rooms already finished are then forgotten too).
 - **Recovery maps**: most robots keep only 3 versions, each map change pushes
   out the oldest one. Zones and walls are also saved in Home Assistant (30
   versions).
@@ -620,8 +655,10 @@ In *Settings → Devices & services → Dreame Control → Configure*:
   "saved" once the robot acknowledges them; otherwise the interface says they
   were sent but not yet confirmed. Restoring a version of another floor selects
   that floor to back it up: if the restore does not go through, the previous
-  floor is selected again. A recovery version is restored by its file: if that version no
-  longer exists, the restore is refused.
+  floor is selected again, unless a cleaning has started meanwhile. A recovery
+  version is restored by its file: if that version no longer exists, the
+  restore is refused. The result shown is the robot's own: it may accept the
+  request, then fail.
 - **Voice commands**: only rooms of the selected map are recognised, by name
   (up to 3 per sentence); a sentence without a known room ("clean the dishes")
   is left to other intents. "Start /

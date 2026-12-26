@@ -139,6 +139,47 @@ const startEvent = (entry: HistoryEntry, vacuum: readonly LogEvent[]): LogEvent 
   return pool.sort((a, b) => Math.abs(a.when - entry.timestamp) - Math.abs(b.when - entry.timestamp))[0];
 };
 
+/** Ce qui porte l'ordre d'arrêt : le retour, ou la pause juste avant (pause, puis retour à la base). */
+const stopEvent = (after: readonly LogEvent[], i: number): LogEvent =>
+  !hasOrder(after[i]) && after[i - 1]?.state === "paused" ? after[i - 1] : after[i];
+
+/**
+ * Rang du retour qui met fin au nettoyage : le premier une fois atteinte la durée notée par le
+ * robot, qui ne compte que le temps passé à nettoyer. Avant elle, c'est une recharge ou un lavage
+ * de serpillière, suivi d'une reprise. HA compte aussi le lavage comme du nettoyage : la durée peut
+ * être atteinte trop tôt ; reparti ensuite, un nettoyage interrompu finit au retour demandé. Un
+ * départ demandé après un retour est une autre tâche (« Aller ici », télécommande : le robot ne les
+ * note pas), dont l'arrêt n'est pas celui de ce nettoyage ; « Démarrer » avant la durée notée le
+ * reprend.
+ * Durée jamais atteinte (journal incomplet) : le dernier retour ; reparti depuis, sans retour
+ * connu : -1.
+ */
+const endIndex = (entry: HistoryEntry, start: LogEvent, after: readonly LogEvent[]): number => {
+  const expected = minutesOf(entry) * 60 - CLOCK_SLACK;
+  let cleaned = 0;
+  let since: number | undefined = start.when;
+  let end = -1;
+  for (const [i, e] of after.entries()) {
+    if (e.state === "cleaning") {
+      since ??= e.when;
+      end = -1;
+      continue;
+    }
+    if (since !== undefined) cleaned += e.when - since;
+    since = undefined;
+    if (end >= 0 || !IDLE_STATES.has(e.state)) continue;
+    end = i;
+    if (cleaned < expected) continue;
+    if (entry.completed !== false || hasOrder(stopEvent(after, i))) break;
+    const resumed = after.findIndex((x, j) => j > i && x.state === "cleaning");
+    const asked = after.findIndex((x, j) => resumed >= 0 && j > resumed && IDLE_STATES.has(x.state) && hasOrder(stopEvent(after, j)));
+    const resumes = (x: LogEvent) => x.context_service === "start" && cleaned < minutesOf(entry) * 60 - 30;
+    const otherTask = after.findIndex((x, j) => j > i && x.state === "cleaning" && hasOrder(x) && !resumes(x) && IDLE_STATES.has(after[j - 1].state));
+    return asked >= 0 && (otherTask < 0 || asked < otherTask) ? asked : i;
+  }
+  return end;
+};
+
 /**
  * Détails de chaque nettoyage (liste du plus récent au plus ancien, comme l'historique).
  * La fenêtre d'un nettoyage s'arrête au lancement du suivant, pour ne pas lui attribuer
@@ -157,14 +198,11 @@ export const historyDetails = (entries: readonly HistoryEntry[], events: readonl
     details.started = actorOf(start, "start", o);
     if (!hasOrder(start)) details.unresolved.push(start.when);
     const after = vacuum.filter((e) => e.when > start.when && e.when < until);
-    const stopIndex = after.findIndex((e) => IDLE_STATES.has(e.state));
+    const stopIndex = endIndex(entry, start, after);
     const during = stopIndex < 0 ? after : after.slice(0, stopIndex);
     details.pauses = during.filter((e) => e.state === "paused").length;
     if (entry.completed === false && stopIndex >= 0) {
-      // Pause juste avant le retour (pause puis retour à la base) : c'est la pause qui porte l'ordre.
-      const stop = after[stopIndex];
-      const before = during[during.length - 1];
-      const order = !hasOrder(stop) && before?.state === "paused" ? before : stop;
+      const order = stopEvent(after, stopIndex);
       details.stopped = actorOf(order, "stop", o);
       if (!hasOrder(order)) details.unresolved.push(order.when);
     }

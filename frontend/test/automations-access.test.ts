@@ -8,7 +8,7 @@ import { buildConfig, listRobotAutomations, newSchedule, readAutomationConfig } 
 
 const config = buildConfig({ ...newSchedule(), name: "Matin" }, { vacuum: "vacuum.robot" }, "dreame_control_a", "Robot");
 
-const fakeHass = (opts: { admin: boolean; inFile: boolean }) => {
+const fakeHass = (opts: { admin: boolean; inFile: boolean; failure?: unknown }) => {
   const calls: string[] = [];
   const hass = {
     user: { is_admin: opts.admin },
@@ -16,6 +16,7 @@ const fakeHass = (opts: { admin: boolean; inFile: boolean }) => {
     callApi: async (method: string, path: string) => {
       calls.push(`${method} ${path}`);
       if (!opts.admin) throw { status_code: 401 };
+      if (opts.failure) throw opts.failure;
       if (!opts.inFile) throw { status_code: 404 };
       return config;
     },
@@ -62,5 +63,14 @@ describe("lecture des automatisations", () => {
     const items = await listRobotAutomations(hass, device);
     expect(items[0].config).toEqual(config);
     expect(items[0].simple).toBeUndefined();
+  });
+
+  it("fichier illisible sur le moment (HA occupé, réseau coupé) : pas montrée « personnalisée »", async () => {
+    for (const failure of [{ status_code: 500 }, new Error("réseau")]) {
+      const { hass } = fakeHass({ admin: true, inFile: true, failure });
+      const [item] = await listRobotAutomations(hass, device);
+      expect(item.config).toEqual(config);
+      expect(item.simple?.name).toBe("Matin");
+    }
   });
 });

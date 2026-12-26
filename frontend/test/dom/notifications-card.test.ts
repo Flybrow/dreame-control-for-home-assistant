@@ -26,6 +26,20 @@ const payload = (patch: Record<string, unknown> = {}) => ({
   todo_entities: ["todo.courses"],
 });
 
+/**
+ * Serveur : garde les réglages, ne change que ceux reçus et les renvoie tous (comme le vrai).
+ * Chaque réponse donne l'état au moment de la demande et arrive à son tour.
+ */
+const server = () => {
+  const store = { saved: settings() as Record<string, unknown> };
+  const answer = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), 0));
+  const ws = {
+    "dreame_control/settings/get": () => answer({ ...payload(), settings: store.saved }),
+    "dreame_control/settings/set": (m: Record<string, unknown>) => answer((store.saved = { ...store.saved, ...(m.settings as object) })),
+  };
+  return { store, ws };
+};
+
 const mount = async (ws: Record<string, unknown>) => {
   const fake = fakeHass({ ws, states: [entity("todo.courses", "0", { friendly_name: "Liste de courses" })] });
   const el = document.createElement("dc-notifications-card") as Card;
@@ -74,21 +88,81 @@ describe("notifications : affichage", () => {
 });
 
 describe("notifications : changements", () => {
-  it("bascule : réglages complets envoyés, seuil d'usure oublié (relu par les autres vues)", async () => {
+  it("bascule : seul ce réglage est envoyé, seuil d'usure oublié (relu par les autres vues)", async () => {
     const changed = vi.fn();
     window.addEventListener(WEAR_THRESHOLD_CHANGED, changed);
-    const { el, callWS } = await mount({ "dreame_control/settings/get": payload(), "dreame_control/settings/set": (m: Record<string, unknown>) => m.settings });
+    const { el, callWS } = await mount(server().ws);
     switchOf(el, fr("notify_error")).click();
     await settle(el);
-    expect(sent(callWS)).toEqual([{ type: "dreame_control/settings/set", entry_id: "e1", settings: settings({ notify_error: true }) }]);
+    expect(sent(callWS)).toEqual([{ type: "dreame_control/settings/set", entry_id: "e1", settings: { notify_error: true } }]);
     expect(switchOf(el, fr("notify_error")).getAttribute("aria-checked")).toBe("true");
     expect(changed).toHaveBeenCalledTimes(1);
     expect((changed.mock.calls[0][0] as CustomEvent).detail).toBe("e1");
     window.removeEventListener(WEAR_THRESHOLD_CHANGED, changed);
   });
 
+  it("réglages changés sur un autre écran : ni réactivés, ni perdus, et affichés", async () => {
+    const { store, ws } = server();
+    const { el } = await mount(ws);
+    store.saved = settings({ notify_consumable: false, notify_targets: ["mobile_app_pixel_7", "mobile_app_tablette"] });
+    switchOf(el, fr("notify_error")).click();
+    await settle(el);
+    switchOf(el, "ipad salon").click();
+    await settle(el);
+    expect(store.saved).toEqual(
+      settings({ notify_error: true, notify_consumable: false, notify_targets: ["mobile_app_pixel_7", "mobile_app_tablette", "mobile_app_ipad_salon"] }),
+    );
+    expect(switchOf(el, fr("notify_consumable")).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("téléphone ajouté sur un autre écran depuis l'ouverture : gardé quand on en change un ici", async () => {
+    const { store, ws } = server();
+    const { el } = await mount(ws);
+    store.saved = settings({ notify_targets: ["mobile_app_pixel_7", "mobile_app_tablette"] });
+    switchOf(el, "ipad salon").click();
+    await settle(el, 12);
+    expect(store.saved.notify_targets).toEqual(["mobile_app_pixel_7", "mobile_app_tablette", "mobile_app_ipad_salon"]);
+  });
+
+  it("deux téléphones changés coup sur coup : les deux choix sont gardés, et affichés tout de suite", async () => {
+    const { store, ws } = server();
+    const { el } = await mount(ws);
+    switchOf(el, "ipad salon").click();
+    switchOf(el, "pixel 7").click();
+    await el.updateComplete;
+    expect(["ipad salon", "pixel 7"].map((name) => switchOf(el, name).getAttribute("aria-checked"))).toEqual(["true", "false"]);
+    await settle(el, 12);
+    expect(store.saved.notify_targets).toEqual(["mobile_app_ipad_salon"]);
+  });
+
+  it("liaison coupée : l'interrupteur d'un téléphone revient, l'erreur est dite, rien n'est envoyé ; rétablie, il fonctionne", async () => {
+    const { store, ws } = server();
+    let down = false;
+    const { el, callWS } = await mount({
+      ...ws,
+      "dreame_control/settings/get": () => (down ? Promise.reject(new Error("Connection lost")) : ws["dreame_control/settings/get"]()),
+    });
+    down = true;
+    switchOf(el, "ipad salon").click();
+    await settle(el, 12);
+    expect(["ipad salon", "pixel 7"].map((name) => switchOf(el, name).getAttribute("aria-checked"))).toEqual(["false", "true"]);
+    expect(root(el).querySelector('[role="status"].error')!.textContent).toBe("Connection lost");
+    expect(sent(callWS)).toHaveLength(0);
+    // Le même touché deux fois de suite : toujours ce qui est enregistré.
+    switchOf(el, "ipad salon").click();
+    await el.updateComplete;
+    switchOf(el, "ipad salon").click();
+    await settle(el, 12);
+    expect(switchOf(el, "ipad salon").getAttribute("aria-checked")).toBe("false");
+    down = false;
+    switchOf(el, "ipad salon").click();
+    await settle(el, 12);
+    expect(store.saved.notify_targets).toEqual(["mobile_app_pixel_7", "mobile_app_ipad_salon"]);
+    expect(root(el).querySelector('[role="status"].error')).toBeNull();
+  });
+
   it("téléphone ajouté puis retiré de la liste d'envoi", async () => {
-    const { el, callWS } = await mount({ "dreame_control/settings/get": payload(), "dreame_control/settings/set": (m: Record<string, unknown>) => m.settings });
+    const { el, callWS } = await mount(server().ws);
     switchOf(el, "ipad salon").click();
     await settle(el);
     switchOf(el, "pixel 7").click();
@@ -100,7 +174,7 @@ describe("notifications : changements", () => {
   });
 
   it("dernier téléphone retiré : les types de notification disparaissent", async () => {
-    const { el } = await mount({ "dreame_control/settings/get": payload(), "dreame_control/settings/set": (m: Record<string, unknown>) => m.settings });
+    const { el } = await mount(server().ws);
     switchOf(el, "pixel 7").click();
     await settle(el);
     expect(switchOf(el, fr("notify_finished"))).toBeNull();

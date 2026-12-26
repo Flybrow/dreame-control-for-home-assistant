@@ -69,9 +69,13 @@ export class DreameControlCard extends LitElement {
       : { columns: 6, rows: variant === "map" ? 4 : 5, min_columns: 3, min_rows: 3 };
   }
 
+  private get _view() {
+    return this.renderRoot.querySelector<HTMLElement & { confirmLeave(): boolean; hasUnsaved(): boolean }>("dc-vacuum-view");
+  }
+
   /** Changement de robot : modifications non enregistrées confirmées d'abord. */
   private _chooseRobot(entryId: string): void {
-    const view = this.renderRoot.querySelector<HTMLElement & { confirmLeave(): boolean }>("dc-vacuum-view");
+    const view = this._view;
     if (view && !view.confirmLeave()) return;
     this._choice.choose(entryId);
   }
@@ -79,7 +83,7 @@ export class DreameControlCard extends LitElement {
   render() {
     const config = this._config;
     const devices = this._devices ?? [];
-    const device = this._choice.pick(devices);
+    const device = this._choice.pick(devices, this._view?.hasUnsaved());
     const variant = config?.variant ?? "full";
     const selector = config?.selector !== false && devices.length > 1;
     const langReady = languageGate(this, this.hass);

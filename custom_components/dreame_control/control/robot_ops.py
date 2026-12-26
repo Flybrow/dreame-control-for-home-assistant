@@ -3,7 +3,7 @@
 - Robot hors ligne : refus immédiat, avec un message clair.
 - Réponse du robot vérifiée : une commande refusée n'est plus annoncée réussie.
 - Un seul changement de carte à la fois par robot (double envoi, deux onglets).
-- Sauvegarde de la carte par le robot, attendue jusqu'à son vrai succès.
+- Sauvegarde et restauration de la carte par le robot, attendues jusqu'à leur vrai résultat.
 """
 
 from __future__ import annotations
@@ -12,7 +12,8 @@ import asyncio
 import functools
 import time
 import weakref
-from collections.abc import AsyncIterator
+from collections import deque
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -20,14 +21,16 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant
 
 from ..const import DOMAIN, LOGGER
-from ..dreame.types import DreameVacuumMapBackupStatus, DreameVacuumProperty, RecoveryMapType
+from ..dreame.types import DreameVacuumMapRecoveryStatus, DreameVacuumProperty, RecoveryMapType
 
 # Nom envoyé au robot (carte, pièce) : espaces de bord retirés, jamais vide (l'amont effacerait
 # le nom personnalisé au lieu de le changer), longueur bornée.
 NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=255))
 
-# Attente de la fin de la sauvegarde de carte par le robot, et relecture de son état (s).
+# Attente de la fin de la sauvegarde ou de la restauration de carte par le robot, et relecture
+# de son état (s).
 BACKUP_TIMEOUT = 90
+RESTORE_TIMEOUT = 60
 READ_INTERVAL = 3
 
 
@@ -189,17 +192,41 @@ def _pending(device, map_id) -> list[tuple[set[str], float]]:
     return list(items)
 
 
+# Résultats d'une sauvegarde et d'une restauration : mêmes valeurs (la restauration a deux échecs).
+_SUCCESS = DreameVacuumMapRecoveryStatus.SUCCESS.value
+_FAILED = (DreameVacuumMapRecoveryStatus.FAIL.value, DreameVacuumMapRecoveryStatus.FAIL_2.value)
+
+
+class _Outcome:
+    """Résultat d'une sauvegarde ou d'une restauration, d'après ce que le robot répond. À créer
+    avant l'envoi : le pilote garde ses réponses à partir de là (`_answers`, ajouté par la synchro),
+    sans l'« en cours » qu'il note lui-même, et même si le robot efface son résultat aussitôt lu.
+
+    Un résultat compte quand il vient de changer : celui qui était déjà là avant l'envoi, ou lu
+    alors que l'état d'avant n'est pas connu, peut dater de l'opération précédente."""
+
+    def __init__(self, device, prop: DreameVacuumProperty, before: int | None) -> None:
+        # Bornée : rien ne s'accumule une fois l'attente finie.
+        self._answers = device._answers[prop.value] = deque(maxlen=20)
+        self._last = before
+
+    def read(self) -> bool | None:
+        """True : réussi ; False : échec ; None : rien de prouvé."""
+        while self._answers:
+            previous, self._last = self._last, self._answers.popleft()
+            if self._last in (_SUCCESS, *_FAILED) and previous not in (None, self._last):
+                return self._last == _SUCCESS
+        return None
+
+
 async def backup_map(hass: HomeAssistant, device, map_id) -> str:
     """Sauvegarde de la carte par le robot ; réussie seulement sur une preuve réelle.
 
-    L'amont pose lui-même « en cours » avant l'envoi, puis relit l'état du robot. Preuves :
+    Preuves :
     - « version » : une version de type SAUVEGARDE apparaît, datée d'après l'envoi ;
-    - « status » : l'état relu vaut « réussi » alors qu'il ne valait pas « réussi » avant
-      l'envoi ; s'il valait déjà « réussi » (sauvegarde précédente) ou n'avait jamais été
-      lu, il faut un vrai cycle (autre état, puis « en cours », puis « réussi »).
-    Échec : « échec » relu, sauf s'il valait déjà « échec » avant l'envoi (alors seulement
-    après un vrai cycle) ; ou aucune preuve en BACKUP_TIMEOUT secondes (l'interface
-    propose alors de continuer sans sauvegarde).
+    - « status » : le robot répond « réussi », alors que ce n'était pas déjà son état.
+    Échec : il répond « échec », alors que ce n'était pas déjà son état ; ou aucune preuve en
+    BACKUP_TIMEOUT secondes (l'interface propose alors de continuer sans sauvegarde).
     `map_id` : identifiant de la carte enregistrée (clé de map_data_list).
     Renvoie la preuve obtenue : "version" ou "status".
     """
@@ -207,21 +234,13 @@ async def backup_map(hass: HomeAssistant, device, map_id) -> str:
         map_id = device.status.selected_map.map_id
     before = recovery_names(device, map_id) or set()
     pending = _pending(device, map_id)
-    initial = device.status.map_backup_status
+    outcome = _Outcome(device, DreameVacuumProperty.MAP_BACKUP_STATUS, device.status.map_backup_status)
     sent_at = time.time()
     deadline = time.monotonic() + BACKUP_TIMEOUT
     try:
         await hass.async_add_executor_job(device.backup_map, map_id)
     except Exception as err:  # noqa: BLE001 - motif transmis à l'interface
         raise RobotError("backup_failed", error_text(err)) from err
-    running = DreameVacuumMapBackupStatus.RUNNING.value
-    success = DreameVacuumMapBackupStatus.SUCCESS.value
-    failed = DreameVacuumMapBackupStatus.FAIL.value
-    seen_other = False  # un état autre que « en cours » a été relu depuis l'envoi
-    cycle = False  # puis « en cours » de nouveau : un vrai cycle a été observé
-    # État d'avant l'envoi inconnu (jamais lu) : un « réussi » ou un « échec » relu ensuite
-    # peut dater d'une sauvegarde précédente ; seuls un vrai cycle ou une version comptent.
-    unknown = initial is None
     polls = 0
     while True:
         ensure_current(device)
@@ -229,10 +248,8 @@ async def backup_map(hass: HomeAssistant, device, map_id) -> str:
             # Celle-ci et celles attendues sont apparues : plus rien d'attendu.
             _UNSEEN.get(device, {}).pop(map_id, None)
             return "version"
-        status = device.status.map_backup_status
-        if status == running:
-            cycle = cycle or seen_other
-        elif status == success and ((initial != success and not unknown) or cycle):
+        done = outcome.read()
+        if done:
             await _wait_list_refresh(device, map_id, recovery_names(device, map_id))
             ensure_current(device)
             if new_backup_version(device, map_id, before, sent_at, pending):
@@ -240,29 +257,51 @@ async def backup_map(hass: HomeAssistant, device, map_id) -> str:
             else:
                 _UNSEEN.setdefault(device, {})[map_id] = [*pending, (before | (recovery_names(device, map_id) or set()), sent_at)]
             return "status"
-        elif status == failed and ((initial != failed and not unknown) or cycle):
+        if done is False:
             raise RobotError("backup_failed", "The robot could not back up its map")
-        else:
-            # Repos, ou « réussi » / « échec » déjà présent avant l'envoi : rien de prouvé.
-            seen_other = True
         if polls >= BACKUP_TIMEOUT or time.monotonic() >= deadline:
             # Peut-être faite quand même (l'utilisateur peut choisir de continuer) : sa version,
             # listée en retard, ne doit pas servir de preuve à la suivante.
             _UNSEEN.setdefault(device, {})[map_id] = [*pending, (before | (recovery_names(device, map_id) or set()), sent_at)]
             raise RobotError("backup_failed", "The robot did not confirm the map backup in time")
         polls += 1
-        if polls % READ_INTERVAL == 0:
-            await hass.async_add_executor_job(_read_again, device, DreameVacuumProperty.MAP_BACKUP_STATUS)
-        await asyncio.sleep(1)
+        await _read_again(hass, device, DreameVacuumProperty.MAP_BACKUP_STATUS, polls)
 
 
-def _read_again(device, prop: DreameVacuumProperty) -> None:
-    """Relit un état du robot. Au repos et sans message de sa part, le pilote peut ne le relire
-    qu'une fois par minute : un « en cours » de quelques secondes passerait inaperçu."""
-    try:
-        device._request_properties([prop])
-    except Exception as err:  # noqa: BLE001 - nouvel essai quelques secondes plus tard
-        LOGGER.debug("%s not read: %s", prop.name, err)
+async def restore_map(hass: HomeAssistant, device, send: Callable[[], Any]) -> bool:
+    """Restauration d'une version par le robot (`send` : envoi au robot, fait dans un fil).
+
+    True : carte restaurée ; False : résultat pas encore connu (la carte l'affichera). Refus
+    « refused » si le robot n'accepte pas la demande, « restore_failed » s'il n'a pas pu la faire."""
+    outcome = _Outcome(device, DreameVacuumProperty.MAP_RECOVERY_STATUS, device.status.map_recovery_status)
+    check_response(await hass.async_add_executor_job(send), "restore map")
+    deadline = time.monotonic() + RESTORE_TIMEOUT
+    polls = 0
+    while (done := outcome.read()) is None and polls < RESTORE_TIMEOUT and time.monotonic() < deadline:
+        if getattr(device, "disconnected", False):
+            return False  # Intégration rechargée : le nouvel appareil relit tout
+        polls += 1
+        await _read_again(hass, device, DreameVacuumProperty.MAP_RECOVERY_STATUS, polls)
+    if done:
+        return True
+    # Le pilote affiche déjà la version demandée : la vraie carte est relue.
+    device._map_manager.request_next_map_list()
+    device._map_manager.request_next_map(True)
+    if done is False:
+        raise RobotError("restore_failed", "The robot could not restore this version")
+    return False
+
+
+async def _read_again(hass: HomeAssistant, device, prop: DreameVacuumProperty, polls: int) -> None:
+    """Attend une seconde ; relit d'abord l'état du robot, tout de suite puis une fois sur
+    READ_INTERVAL. Au repos et sans message de sa part, le pilote peut ne le relire qu'une fois par
+    minute : un « en cours » de quelques secondes passerait inaperçu."""
+    if polls % READ_INTERVAL == 1:
+        try:
+            await hass.async_add_executor_job(device._request_properties, [prop])
+        except Exception as err:  # noqa: BLE001 - nouvel essai quelques secondes plus tard
+            LOGGER.debug("%s not read: %s", prop.name, err)
+    await asyncio.sleep(1)
 
 
 async def _wait_list_refresh(device, map_id, current: set[str] | None) -> None:

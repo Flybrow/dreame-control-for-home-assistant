@@ -176,7 +176,7 @@ async def async_setup_entry(
     platform.async_register_entity_service(
         "vacuum_delete_map",
         {
-            vol.Optional("map_id"): cv.positive_int,
+            vol.Required("map_id"): cv.positive_int,
         },
         guarded("vacuum_delete_map", DreameVacuum.async_delete_map.__name__),
     )

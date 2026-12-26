@@ -8,9 +8,9 @@ import type { HassEntity, HomeAssistant } from "../ha-types";
 import type { StringKey } from "../i18n";
 import { icon, mdiClose } from "../icons";
 import { zoneKey, zonesOf, type LocalFloor } from "../map/local-map";
-import type { SimpleSchedule } from "./automations";
+import { isOff, SETTING_ALIAS, type SimpleSchedule } from "./automations";
 import { MAX_ZONES } from "./clean-section";
-import { SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
+import { choicesOf, SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
 import { entityLabel } from "./entity-controls";
 import { presenceCandidates, presentNow } from "./presence-rules";
 import { renderChoice } from "./widgets";
@@ -26,6 +26,10 @@ export interface ScheduleEditorCtx {
   /** Modifie le brouillon de la programmation. */
   patch(patch: Partial<SimpleSchedule>): void;
 }
+
+/** Sous un choix dont l'étape est désactivée dans Home Assistant : il resterait sans effet, sans le dire. */
+export const renderOff = (ctx: ScheduleEditorCtx, d: SimpleSchedule, alias: string) =>
+  isOff(d, alias) ? html`<div class="hint">${ctx.t("extra_off")}</div>` : nothing;
 
 /** Sur quoi se base « maison vide », ce qui l'empêche maintenant, et le choix des entités. */
 export const renderPresenceBasis = (ctx: ScheduleEditorCtx, d: SimpleSchedule) => {
@@ -89,30 +93,28 @@ export const renderScheduleSettings = (ctx: ScheduleEditorCtx, d: SimpleSchedule
     else settings[key] = value;
     ctx.patch({ settings });
   };
+  const off = (key: string) => (key in d.settings ? renderOff(ctx, d, SETTING_ALIAS + key) : nothing);
   const rows = [
     ...SCHEDULE_SELECTS.map((key) => {
       const sel = ctx.entity("select", key);
       const saved = d.settings[key];
       // Liste de l'entité même indisponible maintenant (CleanGenius actif, serpillière retirée…) :
       // la programmation peut la régler plus tard ; HA garde les choix possibles.
-      const options = (Array.isArray(sel?.attributes.options) ? (sel!.attributes.options as unknown[]) : []).filter(
-        (o): o is string => typeof o === "string" && o !== "unavailable",
-      );
-      const choices = typeof saved === "string" && !options.includes(saved) ? [...options, saved] : options;
+      const choices = choicesOf(sel, typeof saved === "string" ? saved : undefined);
       if ((!sel && saved === undefined) || (choices.length < 2 && saved === undefined)) return nothing;
-      return renderChoice(
+      return html`${renderChoice(
         nothing,
         sel ? entityLabel(sel, ctx.device) : key,
         [{ value: null as string | null, label: keep }, ...choices.map((o) => ({ value: o as string | null, label: sel ? ctx.format(sel, o) : o }))],
         typeof saved === "string" ? saved : null,
         (value) => set(key, value),
-      );
+      )}${off(key)}`;
     }),
     ...SCHEDULE_SWITCHES.map((key) => {
       const sw: HassEntity | undefined = ctx.entity("switch", key);
       const saved = d.settings[key];
       if (!sw && saved === undefined) return nothing;
-      return renderChoice(
+      return html`${renderChoice(
         nothing,
         sw ? entityLabel(sw, ctx.device) : key,
         [
@@ -122,7 +124,7 @@ export const renderScheduleSettings = (ctx: ScheduleEditorCtx, d: SimpleSchedule
         ],
         typeof saved === "boolean" ? saved : null,
         (value) => set(key, value),
-      );
+      )}${off(key)}`;
     }),
   ].filter((r) => r !== nothing);
   if (!rows.length) return nothing;

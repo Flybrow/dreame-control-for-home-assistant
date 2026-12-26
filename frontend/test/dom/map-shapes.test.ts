@@ -206,3 +206,65 @@ describe("formes au doigt sur une page qui défile (téléphone)", () => {
     expect(move.defaultPrevented).toBe(false);
   });
 });
+
+describe("pincer pour zoomer avec un doigt sur une forme", () => {
+  const zone: Shape = { id: "z", kind: "rect", style: "zone", points: [500, 500, 4500, 4500] };
+  type Finger = { el: Element; x: number; y: number };
+  const press = (type: string, id: number, { el, x, y }: Finger) =>
+    el.dispatchEvent(new PointerEvent(type, { bubbles: true, composed: true, pointerId: id, isPrimary: id === 1, clientX: x, clientY: y, pointerType: "touch" }));
+  /** Le navigateur envoie aussi les événements tactiles : la carte d'un tableau de bord zoome avec eux. */
+  const touches = (type: string, fingers: Finger[]) => {
+    const ev = new Event(type, { bubbles: true, cancelable: true, composed: true });
+    Object.defineProperty(ev, "touches", { value: fingers.map((f) => ({ target: f.el, clientX: f.x, clientY: f.y })) });
+    fingers[0].el.dispatchEvent(ev);
+  };
+  const cases = [false, true].flatMap((cooperative) =>
+    [
+      ["les deux doigts dessus", "polygon.body", "polygon.body"],
+      ["le deuxième à côté", "polygon.body", ".viewport"],
+      ["le premier à côté", ".viewport", "polygon.body"],
+    ].map(([where, first, second]) => [cooperative ? "carte d'un tableau de bord" : "page Dreame Control", where, cooperative, first, second] as const),
+  );
+
+  it.each(cases)("%s, %s : la carte zoome, la forme garde sa place", async (_mode, _where, cooperative, first, second) => {
+    const view = await mount([zone]);
+    view.cooperative = cooperative;
+    await view.updateComplete;
+    const changed = vi.fn();
+    view.addEventListener("shape-change", changed);
+    const el = (selector: string) => {
+      const found = view.shadowRoot!.querySelector(selector)!;
+      (found as Element & { setPointerCapture?: () => void }).setPointerCapture = () => undefined;
+      return found;
+    };
+    const a: Finger = { el: el(first), x: 180, y: 200 };
+    const b: Finger = { el: el(second), x: 220, y: 200 };
+    const scale = () => (view as unknown as { _scale: number })._scale;
+    press("pointerdown", 1, a);
+    touches("touchstart", [a]);
+    // Le premier doigt a déjà glissé un peu quand le deuxième se pose.
+    a.x -= 20;
+    press("pointermove", 1, a);
+    press("pointerdown", 2, b);
+    touches("touchstart", [a, b]);
+    const before = scale();
+    for (let i = 0; i < 6; i++) {
+      a.x -= 10;
+      b.x += 10;
+      press("pointermove", 1, a);
+      press("pointermove", 2, b);
+      touches("touchmove", [a, b]);
+      await view.updateComplete;
+    }
+    press("pointerup", 1, a);
+    press("pointerup", 2, b);
+    // Écart des doigts : de 60 à 180 px.
+    expect(scale() / before).toBeCloseTo(3, 5);
+    expect(changed).not.toHaveBeenCalled();
+    // Le geste fini, un doigt déplace de nouveau la forme.
+    press("pointerdown", 1, { ...a, el: el("polygon.body") });
+    press("pointermove", 1, { ...a, el: el("polygon.body"), x: a.x + 40 });
+    press("pointerup", 1, { ...a, el: el("polygon.body"), x: a.x + 40 });
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+});

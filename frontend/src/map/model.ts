@@ -21,6 +21,8 @@ export interface RawMap {
   active_segments?: number[] | null;
   active_areas?: number[][] | null;
   active_points?: number[][] | null;
+  /** Destination d'un « aller ici », ou points d'une ronde : [x, y, type, atteint]. */
+  active_cruise_points?: unknown[][] | null;
   virtual_walls?: number[][] | null;
   no_go?: number[][] | null;
   no_mop?: number[][] | null;
@@ -431,7 +433,10 @@ export class MapModel {
     this.angledZones = [...(raw.no_go ?? []), ...(raw.no_mop ?? [])].some((v) => v.length >= 9 && Number(v[8]) !== 0 && !!v[8]);
     this.activeAreas = (raw.active_areas ?? []).map((v) => toPolygon(v));
     this.activeSegments = raw.active_segments ?? [];
-    this.activePoints = (raw.active_points ?? []).filter((p) => p.length >= 2);
+    // « Aller ici » : destination dans un champ à part, même pour un robot qui y va par une petite zone.
+    this.activePoints = [...(raw.active_points ?? []), ...(raw.active_cruise_points ?? [])]
+      .filter((p) => p.length >= 2)
+      .map((p) => [Number(p[0]), Number(p[1])]);
     this.completedSegments = raw.completed_segments ?? [];
     this.path = (raw.path ?? []).map((line) => ({ type: line[0], points: line.slice(1) }));
     this.obstacles = (raw.obstacles ?? []).map((o) => ({

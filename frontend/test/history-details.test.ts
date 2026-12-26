@@ -118,6 +118,90 @@ describe("historyDetails", () => {
     expect(d.stopped).toEqual({ kind: "user", userId: "u3" });
   });
 
+  it("recharge ou lavage de serpillière au milieu : ce retour n'est pas l'arrêt, ce qui suit la reprise compte", () => {
+    const events = [
+      ev(1000, "cleaning", user("u1", "start")),
+      // Batterie faible : retour, recharge, puis reprise par le robot (30 min nettoyées sur 55).
+      ev(2800, "returning"),
+      ev(2860, "docked"),
+      ev(8200, "cleaning"),
+      ev(8500, "brush", {}, ERR),
+      ev(8600, "paused", user("u2", "pause")),
+      ev(8700, "cleaning", user("u2", "start")),
+      ev(9800, "returning", user("u2", "return_to_base")),
+      ev(9900, "docked"),
+    ];
+    const [d] = historyDetails([entry(1005, 55, false)], events, { ...O, calls: [] });
+    expect(d).toEqual({ started: { kind: "user", userId: "u1" }, stopped: { kind: "user", userId: "u2" }, errors: ["brush"], pauses: 1, unresolved: [] });
+    // Reparti après la recharge, retour pas (encore) dans le journal : arrêt inconnu, pas « par le robot ».
+    expect(historyDetails([entry(1005, 55, false)], events.slice(0, 4), { ...O, calls: [] })[0].stopped).toBeUndefined();
+  });
+
+  it("lavages de serpillière (« nettoyage » pour HA aussi) : arrêté par une personne, pas par le robot", () => {
+    // 15 min de nettoyage entre deux lavages de 4 min, arrêté `last` min après le dernier.
+    const stoppedBy = (washes: number, last: number, stop: Array<[string, Partial<LogEvent>]>) => {
+      const events = [ev(1000, "cleaning", user("u1", "start"))];
+      let at = 1000;
+      for (let i = 0; i < washes; i++) {
+        events.push(ev((at += 15 * 60), "returning"), ev((at += 30), "cleaning"));
+        at += 4 * 60;
+      }
+      at += last * 60;
+      stop.forEach(([state, order], i) => events.push(ev(at + i * 5, state, order)));
+      // Serpillière lavée une dernière fois à la base.
+      events.push(ev(at + 60, "cleaning"), ev(at + 300, "docked"));
+      const [d] = historyDetails([entry(1005, washes * 15 + last, false)], events, { ...O, calls: [] });
+      return d.stopped;
+    };
+    for (const washes of [1, 2, 3, 4]) {
+      for (const last of [2, 5, 8, 12]) {
+        const name = `${washes} lavage(s), ${last} min`;
+        expect(stoppedBy(washes, last, [["returning", user("u2", "return_to_base")]]), name).toEqual({ kind: "user", userId: "u2" });
+        expect(stoppedBy(washes, last, [["paused", user("u2", "pause")], ["returning", {}]]), name).toEqual({ kind: "user", userId: "u2" });
+        expect(stoppedBy(washes, last, [["returning", {}]]), name).toEqual({ kind: "robot" });
+      }
+    }
+  });
+
+  it("rentré se recharger, « Démarrer » touché, puis arrêté aussitôt : par cette personne", () => {
+    const events = [
+      ev(1000, "cleaning", user("u1", "start")),
+      ev(2200, "returning"),
+      ev(2260, "docked"),
+      ev(4000, "cleaning", user("u2", "start")),
+      ev(4090, "returning", user("u2", "return_to_base")),
+    ];
+    expect(historyDetails([entry(1005, 21, false)], events, O)[0].stopped).toEqual({ kind: "user", userId: "u2" });
+  });
+
+  it.each<[string, string, Partial<LogEvent>]>([
+    ["« Aller ici »", "docked", user("u2", "vacuum_goto", "dreame_control")],
+    ["télécommande", "idle", user("u2", "vacuum_remote_control_move_step", "dreame_control")],
+    ["nettoyage pas encore dans l'historique du robot", "docked", user("u2", "start")],
+  ])("arrêté sur le robot, puis autre tâche demandée et arrêtée par quelqu'un (%s) : rien n'en est repris", (_task, idle, order) => {
+    const events = [
+      ev(1000, "cleaning", user("u1", "start")),
+      ev(2200, "returning"),
+      ev(2320, idle),
+      ev(5800, "cleaning", order),
+      ev(5860, "paused", user("u2", "pause")),
+      ev(5870, "brush", {}, O.errorId),
+      ev(5920, "cleaning", user("u2", "start")),
+      ev(6100, "returning", user("u2", "return_to_base")),
+    ];
+    expect(historyDetails([entry(1005, 20, false)], events, { ...O, calls: [] })[0]).toMatchObject({ stopped: { kind: "robot" }, pauses: 0, errors: [] });
+  });
+
+  it("nettoyage fini, puis départ que le robot n'a pas noté : la fin reste le premier retour", () => {
+    const events = [
+      ev(1000, "cleaning", user("u1", "start")),
+      ev(3400, "returning", user("u1", "return_to_base")),
+      ev(4000, "cleaning", user("u2", "start")),
+      ev(4006, "returning", user("u2", "return_to_base")),
+    ];
+    expect(historyDetails([entry(1005, 40, false)], events, O)[0].stopped).toEqual({ kind: "user", userId: "u1" });
+  });
+
   it("lancé par une automatisation ; nettoyage terminé : pas d'« arrêté par »", () => {
     const events = [
       ev(1000, "cleaning", { context_event_type: "automation_triggered", context_name: "Nettoyage quotidien", context_entity_id: "automation.quotidien" }),

@@ -120,9 +120,9 @@ describe("ordre des champs du format compact (dreame/map.py get_data)", () => {
     expect(model.noMop).toHaveLength(2);
   });
 
-  it("points visés (aller ici, nettoyage localisé) : décodés, les incomplets écartés", () => {
-    const model = new MapModel(raw({ active_points: [[100, 200], [5]] }), {});
-    expect(model.activePoints).toEqual([[100, 200]]);
+  it("points visés (nettoyage localisé, « aller ici ») : décodés, les incomplets écartés", () => {
+    expect(new MapModel(raw({ active_points: [[100, 200], [5]] }), {}).activePoints).toEqual([[100, 200]]);
+    expect(new MapModel(raw({ active_points: [], active_cruise_points: [[1500, 1000, 0, false]] }), {}).activePoints).toEqual([[1500, 1000]]);
   });
 
   it("trajet : [type, x, y, x, y…] par segment", () => {

@@ -55,3 +55,22 @@ async def test_history_import_keeps_one_copy_of_a_repeated_version(hass):
 def test_no_restrictions_without_map():
     """Carte pas encore chargée : zones actuelles inconnues (None), pas une liste vide."""
     assert current_restrictions(SimpleNamespace(status=SimpleNamespace(current_map=None))) is None
+
+
+async def test_versions_survive_a_restart(hass, hass_storage):
+    """Version ajoutée ou importée : écrite sur disque, donc retrouvée au redémarrage de HA."""
+    data = {"walls": [[1, 1, 2, 2]], "zones": [], "no_mops": []}
+    await History(hass, "entry").async_add(3, data, "edit")
+    assert [s["data"] for s in await History(hass, "entry").async_list()] == [data]
+    old = {"id": "abc123", "ts": 1_700_000_000, "map_id": 3, "reason": "edit", "data": {"walls": [], "zones": [], "no_mops": []}}
+    assert await History(hass, "entry").async_import([old]) == 1
+    assert [s["id"] for s in await History(hass, "entry").async_list()][-1] == "abc123"
+
+
+async def test_same_zones_on_two_floors_are_two_versions(hass):
+    """Deux étages sans aucune zone : chacun garde sa version d'avant (sinon, rien à annuler sur le second)."""
+    history = History(hass, "entry")
+    empty = {"walls": [], "zones": [], "no_mops": []}
+    await history.async_add(3, empty, "edit")
+    await history.async_add(5, empty, "edit")
+    assert [s["map_id"] for s in await history.async_list()] == [5, 3]

@@ -17,29 +17,38 @@ export class DreameControlPanel extends LitElement {
   @property({ type: Boolean, reflect: true }) narrow = false;
 
   @state() private _current?: string;
+  /** Robot choisi ici, sinon le dernier choisi dans ce navigateur. */
+  private _wanted = localStorage.getItem(STORAGE_KEY);
   private _list = new DevicesController(this);
 
   private get _devices(): DeviceInfo[] | undefined {
     return this._list.devices;
   }
 
+  private get _view() {
+    return this.renderRoot.querySelector<HTMLElement & { confirmLeave(): boolean; hasUnsaved(): boolean }>("dc-console-view");
+  }
+
   protected willUpdate(): void {
     const devices = this._devices;
-    if (!devices || devices.some((d) => d.entry_id === this._current)) return;
-    const saved = localStorage.getItem(STORAGE_KEY);
-    this._current = devices.find((d) => d.entry_id === saved)?.entry_id ?? devices[0]?.entry_id;
+    if (!devices) return;
+    const listed = (id?: string | null) => devices.some((d) => d.entry_id === id);
+    // Robot choisi pas encore démarré : un autre en attendant, puis lui dès qu'il est là, sauf si
+    // des modifications en cours sur l'autre seraient perdues.
+    if (listed(this._current) && (!listed(this._wanted) || this._view?.hasUnsaved())) return;
+    this._current = devices.find((d) => d.entry_id === this._wanted)?.entry_id ?? devices[0]?.entry_id;
   }
 
   private _select(ev: Event): void {
     const select = ev.target as HTMLSelectElement;
     // Modifications non enregistrées sur le robot affiché : confirmer avant d'en changer.
-    const view = this.renderRoot.querySelector<HTMLElement & { confirmLeave(): boolean }>("dc-console-view");
+    const view = this._view;
     if (view && !view.confirmLeave()) {
       select.value = this._current ?? "";
       return;
     }
-    this._current = select.value;
-    localStorage.setItem(STORAGE_KEY, this._current);
+    this._current = this._wanted = select.value;
+    localStorage.setItem(STORAGE_KEY, select.value);
   }
 
   render() {

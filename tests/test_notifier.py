@@ -1,12 +1,15 @@
 """Notifications : fin de nettoyage et consommables vers la liste « À faire »."""
 
 from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
 
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
 from custom_components.dreame_control.const import DOMAIN
-from custom_components.dreame_control.control.notifier import EVENT_TASK, Notifier
+from custom_components.dreame_control.control.notifier import EVENT_TASK, PAUSED_AFTER_TASK, Notifier
 from custom_components.dreame_control.control.settings import Settings
 
 MAC = "AA:BB:CC:DD:EE:01"
@@ -189,6 +192,7 @@ async def test_error_actions_resume_and_dock_the_robot(hass):
     dock = async_mock_service(hass, "vacuum", "return_to_base")
     notifier, _ = await _setup(hass)
     entry_id = notifier._entry_id
+    hass.states.async_set("vacuum.robot", "error", {"started": True})
     hass.bus.async_fire(EVENT_ACTION, {"action": f"{ACTION_PREFIX}_RESUME_{entry_id}"})
     await hass.async_block_till_done()
     assert [c.data["entity_id"] for c in start] == ["vacuum.robot"]
@@ -423,4 +427,152 @@ async def test_finished_phone_text_in_a_single_language(hass):
     await hass.async_block_till_done()
     assert notify[-1].data["title"] == "Nettoyage terminé"
     assert notify[-1].data["message"] == "21 m² en 35 min."
+    notifier.stop()
+
+
+@pytest.mark.parametrize(
+    ("state", "attributes"),
+    [
+        ("docked", {"started": False}),
+        ("docked", {}),
+        ("unavailable", {}),
+        (None, {}),
+        ("error", {"started": False, "returning_paused": False}),
+    ],
+)
+async def test_resume_of_an_old_error_starts_nothing(hass, state, attributes):
+    """« Reprendre » touché des heures après, erreur réglée et nettoyage fini : lançait un
+    nettoyage complet. « Base » reste sans danger."""
+    from custom_components.dreame_control.control.notifier import ACTION_PREFIX, EVENT_ACTION
+
+    start = async_mock_service(hass, "vacuum", "start")
+    notifier, _ = await _setup(hass)
+    if state:
+        hass.states.async_set("vacuum.robot", state, attributes)
+    else:
+        hass.states.async_remove("vacuum.robot")
+    hass.bus.async_fire(EVENT_ACTION, {"action": f"{ACTION_PREFIX}_RESUME_{notifier._entry_id}"})
+    await hass.async_block_till_done()
+    assert not start
+    # Recharge avant de reprendre, ancien pilote sans « started » : la tâche continue. Tâche finie,
+    # robot arrêté sur le retour ou pendant le vidage ou le lavage : « Démarrer » les continue.
+    resumables = [
+        ("docked", {"started": True}),
+        ("paused", {}),
+        *(("error", {"started": False, paused: True}) for paused in PAUSED_AFTER_TASK),
+    ]
+    for resumable, attrs in resumables:
+        hass.states.async_set("vacuum.robot", resumable, attrs)
+        hass.bus.async_fire(EVENT_ACTION, {"action": f"{ACTION_PREFIX}_RESUME_{notifier._entry_id}"})
+        await hass.async_block_till_done()
+    assert len(start) == len(resumables)
+    notifier.stop()
+
+
+@pytest.mark.parametrize(
+    ("key", "body", "item"),
+    [
+        ("filter_left", "Il est temps de le remplacer.", "Remplacer : Pièce"),
+        ("sensor_dirty_left", "Un nettoyage est nécessaire.", "Nettoyer : Pièce"),
+        ("washboard_cleaning_left", "Un nettoyage est nécessaire.", "Nettoyer : Pièce"),
+    ],
+)
+async def test_parts_to_clean_are_not_announced_as_worn_out(hass, key, body, item):
+    """Capteurs, roue, planche à laver… : à nettoyer. L'alerte disait de les remplacer."""
+    hass.config.language = "fr"
+    notify = async_mock_service(hass, "notify", "mobile_app_phone")
+    todo = async_mock_service(hass, "todo", "add_item")
+    notifier, listeners = await _setup(hass)
+    notifier._settings.data["todo_entity"] = "todo.courses"
+    entry = hass.config_entries.async_get_entry(notifier._entry_id)
+    mac = notifier._mac
+    entity_id = er.async_get(hass).async_get_or_create("sensor", DOMAIN, f"{mac}_{key}", config_entry=entry, suggested_object_id="piece").entity_id
+    await hass.async_block_till_done()
+    hass.states.async_set(entity_id, "3", {"friendly_name": "Pièce", "unit_of_measurement": "%"})
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert [c.data["message"] for c in notify] == [body]
+    assert [c.data["item"] for c in todo] == [item]
+    notifier.stop()
+
+
+def test_every_wear_sensor_is_replaced_or_cleaned():
+    """Toutes les clés d'usure du pilote : « à nettoyer » exactement pour celles dont l'alerte
+    de l'intégration parle de nettoyage (et pas de remplacement)."""
+    import json
+    from pathlib import Path
+
+    from custom_components.dreame_control import const
+    from custom_components.dreame_control.control.notifier import _to_clean
+
+    data = json.loads((Path(const.__file__).parent / "translations/en.json").read_text(encoding="utf-8"))
+    texts = data["entity_component"]["notification"]["state"]
+    keys = [k for k in data["entity"]["sensor"] if k.endswith("_left") and not k.endswith("_time_left") and k in texts]
+    assert len(keys) >= 15
+    for key in keys:
+        assert _to_clean(key) == ("clean" in texts[key].lower()), (key, texts[key])
+
+
+async def test_error_notification_can_be_turned_off(hass):
+    """Réglage « erreurs » coupé : une nouvelle erreur n'envoie rien au téléphone."""
+    notify = async_mock_service(hass, "notify", "mobile_app_phone")
+    notifier, listeners = await _setup(hass)
+    notifier._settings.data["notify_error"] = False
+    for state in ("no_error", "bin_full"):
+        hass.states.async_set("sensor.robot_error", state)
+        listeners[0]()
+    await hass.async_block_till_done()
+    assert not notify
+    notifier.stop()
+
+
+async def test_each_kind_of_notification_has_its_own_tag(hass):
+    """Même étiquette = notification remplacée sur le téléphone : une fin de nettoyage n'efface
+    pas une erreur encore non lue, ni une alerte d'usure."""
+    notify = async_mock_service(hass, "notify", "mobile_app_phone")
+    async_mock_service(hass, "todo", "add_item")
+    notifier, listeners = await _setup(hass)
+    hass.states.async_set("sensor.robot_error", "no_error")
+    listeners[0]()
+    hass.states.async_set("sensor.robot_error", "bin_full")
+    hass.states.async_set("sensor.robot_filter", "5", {"friendly_name": "Filtre", "unit_of_measurement": "%"})
+    listeners[0]()
+    hass.bus.async_fire(EVENT_TASK, {"entity_id": "vacuum.robot", "completed": True, "cleaned_area": 42, "cleaning_time": 30})
+    await hass.async_block_till_done()
+    tags = [call.data["data"]["tag"] for call in notify]
+    assert len(tags) == 3 and len(set(tags)) == 3, tags
+    # Étiquettes propres à ce robot : deux robots ne se remplacent pas.
+    assert all(notifier._entry_id in tag for tag in tags), tags
+    notifier.stop()
+
+
+async def test_finished_notification_shows_the_map(hass):
+    """Image de la carte jointe à la fin de nettoyage."""
+    notify = async_mock_service(hass, "notify", "mobile_app_phone")
+    notifier, _ = await _setup(hass)
+    er.async_get(hass).async_get_or_create(
+        "camera", DOMAIN, f"{MAC}_map_map", config_entry=hass.config_entries.async_get_entry(notifier._entry_id), suggested_object_id="robot_map"
+    )
+    await hass.async_block_till_done()
+    hass.bus.async_fire(EVENT_TASK, {"entity_id": "vacuum.robot", "completed": True, "cleaned_area": 42, "cleaning_time": 30})
+    await hass.async_block_till_done()
+    assert notify[0].data["data"]["image"] == "/api/camera_proxy/camera.robot_map"
+    notifier.stop()
+
+
+async def test_same_values_much_later_are_a_new_cleaning(hass):
+    """Même surface et même durée un autre jour, sans départ reçu entre les deux (HA hors ligne) :
+    la fenêtre d'une minute n'écarte que les répétitions immédiates."""
+    from custom_components.dreame_control.control import notifier as notifier_module
+
+    notify = async_mock_service(hass, "notify", "mobile_app_phone")
+    notifier, _ = await _setup(hass)
+    now = 1000.0
+    done = {"entity_id": "vacuum.robot", "completed": True, "cleaned_area": 39, "cleaning_time": 40}
+    with patch.object(notifier_module, "time", SimpleNamespace(monotonic=lambda: now)):
+        for later, expected in ((0, 1), (30, 1), (3600, 2)):
+            now += later
+            hass.bus.async_fire(EVENT_TASK, dict(done))
+            await hass.async_block_till_done()
+            assert len(notify) == expected, later
     notifier.stop()

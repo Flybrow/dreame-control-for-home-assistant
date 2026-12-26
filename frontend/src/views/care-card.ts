@@ -2,7 +2,7 @@
 
 import { LitElement, css, html } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { wearThreshold, WEAR_THRESHOLD_CHANGED, type DeviceInfo } from "../api";
+import { isOffline, wearThreshold, WEAR_THRESHOLD_CHANGED, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { icon, mdiAlertCircle, mdiCheckCircle, mdiChevronRight, mdiWrench } from "../icons";
@@ -78,6 +78,7 @@ export class DcCareCard extends LitElement {
   render() {
     const t = (k: StringKey) => localize(this.hass, k);
     const alerts = this._alerts();
+    const offline = isOffline(this.hass, this.device);
     return html`
       <h3>${t("section_maintenance")}</h3>
       ${alerts.length
@@ -89,8 +90,8 @@ export class DcCareCard extends LitElement {
             </button>`,
           )
         : html`<button class="row" @click=${() => openSection(this, "maintenance")}>
-            <span class="ok">${icon(mdiCheckCircle)}</span>
-            <div class="grow value">${t("all_good")}</div>
+            <span class=${offline ? "" : "ok"}>${icon(offline ? mdiAlertCircle : mdiCheckCircle)}</span>
+            <div class="grow value">${t(offline ? "error_offline" : "all_good")}</div>
             ${icon(mdiChevronRight)}
           </button>`}
     `;

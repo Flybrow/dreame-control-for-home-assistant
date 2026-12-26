@@ -6,6 +6,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadLanguage } from "../../src/i18n";
 import "../../src/views/migration-card";
+import { loadPendingFix, savePendingFix } from "../../src/views/migration-rules";
 import { settle } from "./helpers";
 import { FR, buttonText, entity, fakeDevice, fakeHass, fr } from "./fake-hass";
 
@@ -211,5 +212,13 @@ describe("bascule faite : reprise de la correction", () => {
     document.body.innerHTML = "";
     const { el: again } = await mount();
     expect(again.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("ignorer après une bascule interrompue : correction abandonnée (toutes les automatisations de HA seraient sinon relues à chaque affichage)", async () => {
+    savePendingFix(localStorage, "e1", { renames: [{ from: "vacuum.robot_2", to: "vacuum.robot" }], deviceIds: [], registryIds: [] });
+    const { el } = await mount();
+    buttonText(root(el), fr("migration_repair_dismiss"))!.click();
+    await settle(el);
+    expect(loadPendingFix(localStorage, "e1")).toBeUndefined();
   });
 });

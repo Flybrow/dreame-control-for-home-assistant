@@ -69,6 +69,16 @@ describe("réglages du robot (Planning)", () => {
     ]);
   });
 
+  it("« unavailable » ou « unknown » à la place des choix : jamais proposé ; le réglage enregistré reste visible", () => {
+    for (const none of ["unavailable", "unknown"]) {
+      const el = section({ "select.robot_cleaning_mode": state("select.robot_cleaning_mode", "unavailable", { options: [none], friendly_name: "Robot Mode" }) });
+      expect(rows(el, newSchedule()), none).toEqual([]);
+      const [row] = rows(el, { ...newSchedule(), settings: { cleaning_mode: "mopping" } });
+      expect(row).toMatchObject({ label: "Mode", on: "mopping" });
+      expect(row.choices.slice(1), none).toEqual(["mopping"]);
+    }
+  });
+
   it("réglage enregistré dont l'entité n'a pas d'état (désactivée) : visible, pour pouvoir le retirer", () => {
     const el = section({});
     const r = rows(el, { ...newSchedule(), settings: { customized_cleaning: true, cleaning_mode: "mopping" } });

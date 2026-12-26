@@ -8,9 +8,9 @@ import { errorText, fetchHistoryMap, roomNamesFor } from "../api";
 import type { StringKey } from "../i18n";
 import { MapModel } from "../map/model";
 import { dayKey, formatDateTime, formatMinutes, previousDay } from "./format";
-import { groupByDay, historyEntries, isCancelled, recentSummary, translatedStatus, type HistoryEntry } from "./history-data";
+import { groupByDay, historyEntries, isCancelled, recentSummary, translatedReason, translatedStatus, type HistoryEntry } from "./history-data";
 import { CALL_AFTER, CALL_BEFORE, historyDetails, type Actor, type CleaningDetails, type DetailsOptions, type LogEvent } from "./history-details";
-import { isAdmin, vacuumEntityOf } from "../api";
+import { isAdmin, isOffline, vacuumEntityOf } from "../api";
 import { DEFAULT_MAP_STATE, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
 import { onActivateKey, renderError } from "./widgets";
@@ -261,7 +261,7 @@ export class DcHistorySection extends SectionBase {
     if (!parts.length && !errors.length && !e.reason && !blocked.length) return nothing;
     return html`${parts.length ? html`<div class="sub detail">${parts.join(" · ")}</div>` : nothing}
       ${blocked.length ? html`<div class="sub warn-text">${this.t("hist_blocked", { rooms: blocked.join(", ") })}</div>` : nothing}
-      ${e.reason ? html`<div class="sub warn-text">${this.t("hist_reason", { reason: e.reason })}</div>` : nothing}
+      ${e.reason ? html`<div class="sub warn-text">${this.t("hist_reason", { reason: translatedReason(this.hass, e.reason) })}</div>` : nothing}
       ${errors.map(
         (err) => html`<div class="sub warn-text">${this.t("error_prefix", { error: err.title })}</div>
           ${open && err.description ? html`<div class="sub explain">${err.description}</div>` : nothing}`,
@@ -347,7 +347,7 @@ export class DcHistorySection extends SectionBase {
 
   render() {
     const entries = this._entries;
-    if (!entries.length) return html`<div class="hint center">${this.t("history_none")}</div>`;
+    if (!entries.length) return html`<div class="hint center">${this.t(isOffline(this.hass, this.device) ? "error_offline" : "history_none")}</div>`;
     const now = Date.now() / 1000;
     const cancelled = entries.filter(isCancelled).length;
     // Le nettoyage affiché sur la carte reste dans la liste même replié.

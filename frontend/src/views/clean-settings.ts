@@ -36,3 +36,19 @@ export const SCHEDULE_SWITCHES = [
   "tight_mopping",
   "mopping_with_detergent",
 ];
+
+/** États de HA publiés à la place des choix d'une liste indisponible : ce ne sont pas des choix. */
+const NOT_OPTIONS: readonly unknown[] = ["unavailable", "unknown"];
+export const isOption = (value: unknown): value is string => typeof value === "string" && !NOT_OPTIONS.includes(value);
+
+/** Vrais choix d'une liste (aucun si le réglage est indisponible et que l'intégration ne les publie pas). */
+export const optionsOf = (obj?: { attributes: Record<string, unknown> }): string[] => {
+  const options = obj?.attributes.options;
+  return Array.isArray(options) ? options.filter(isOption) : [];
+};
+
+/** Choix à proposer : une valeur enregistrée qui n'y est pas (plus) reste visible, pour pouvoir la retirer. */
+export const choicesOf = (obj: { attributes: Record<string, unknown> } | undefined, saved?: string | null): string[] => {
+  const options = optionsOf(obj);
+  return saved && !options.includes(saved) ? [...options, saved] : options;
+};

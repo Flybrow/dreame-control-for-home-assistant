@@ -21,12 +21,12 @@ const RAW = { size: [0, 0, 0, 0, 10, 10, 50, 0, [0, 0, 0, 0], null], data: {}, m
 
 type Panel = HTMLElement & { updateComplete: Promise<boolean> };
 
-const mount = async (callWS: (msg: Record<string, unknown>) => Promise<unknown>) => {
+const mount = async (callWS: (msg: Record<string, unknown>) => Promise<unknown>, attributes: Record<string, unknown> = {}) => {
   const hass = {
     user: { is_admin: true },
     language: "fr",
     locale: { language: "fr" },
-    states: { "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes: {} } },
+    states: { "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes } },
     callWS,
   } as unknown as HomeAssistant;
   const device = { entry_id: "e1", name: "Robot", device_ids: ["d1"], entities: { vacuum: { vacuum: "vacuum.robot" } } } as unknown as DeviceInfo;
@@ -59,6 +59,33 @@ describe("gestion des cartes : états", () => {
     button(el, "Recharger")!.click();
     await settle(el);
     expect(buttons(el).filter((b) => b.classList.contains("danger"))).toHaveLength(2);
+  });
+
+  it("carte changée ailleurs (appli, autre écran) : « Carte active » et « Utiliser » suivent", async () => {
+    let selected = 3;
+    const list = async (msg: Record<string, unknown>) => (msg.type === "dreame_control/maps/list" ? { ...LIST, maps: [map(3, selected === 3), map(4, selected === 4)] } : null);
+    const el = await mount(list, { selected_map_id: 3 });
+    const active = () =>
+      [...el.shadowRoot!.querySelectorAll(".item")].filter((row) => row.querySelector(".sub")?.textContent === "Carte active").map((row) => row.querySelector(".title")!.textContent);
+    expect(active()).toEqual(["Étage 3"]);
+    selected = 4;
+    const { hass } = el as unknown as { hass: HomeAssistant };
+    Object.assign(el, { hass: { ...hass, states: { "vacuum.robot": { ...hass.states["vacuum.robot"], attributes: { selected_map_id: 4 } } } } });
+    await settle(el);
+    expect(active()).toEqual(["Étage 4"]);
+    expect(button(el, "Utiliser")!.closest(".item")!.querySelector(".title")!.textContent).toBe("Étage 3");
+  });
+
+  it.each([
+    ["cartographie, que Home Assistant dit « à la base »", { started: true, mapping: true }],
+    ["recharge au milieu d'un nettoyage", { started: true }],
+  ])("%s : une tâche est en cours, pas de nouvelle cartographie (le serveur la refuserait)", async (_name, attributes) => {
+    const list = async (msg: Record<string, unknown>) => (msg.type === "dreame_control/maps/list" ? LIST : null);
+    const busy = await mount(list, attributes);
+    expect(button(busy, "Nouvelle cartographie rapide")!.disabled).toBe(true);
+    expect(busy.shadowRoot!.textContent).toContain("indisponibles pendant un nettoyage");
+    const free = await mount(list, { started: false });
+    expect(button(free, "Nouvelle cartographie rapide")!.disabled).toBe(false);
   });
 
   it("aperçu terminé pendant « Utiliser » (changement de carte) : les boutons restent bloqués jusqu'à la fin de l'action", async () => {

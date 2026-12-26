@@ -72,21 +72,21 @@ describe("tapis renvoyés au robot", () => {
 describe("zones envoyées seulement si elles ont changé", () => {
   it("rien de changé : pas d'envoi des zones (ni de redressement des zones en biais)", () => {
     const model = new MapModel(raw(), {});
-    expect(restrictionsChanged(model, toRestrictions(shapesFromModel(model)))).toBe(false);
+    expect(restrictionsChanged(shapesFromModel(model), toRestrictions(shapesFromModel(model)))).toBe(false);
   });
 
   it("un tapis modifié ne change pas les zones", () => {
     const model = new MapModel(raw(), {});
     const shapes = shapesFromModel(model).map((s) => (s.style === "carpet" ? translate(s, 50, 50) : s));
-    expect(restrictionsChanged(model, toRestrictions(shapes))).toBe(false);
+    expect(restrictionsChanged(shapesFromModel(model), toRestrictions(shapes))).toBe(false);
   });
 
   it("une zone ajoutée, déplacée ou supprimée est un changement", () => {
     const model = new MapModel(raw(), {});
     const shapes = shapesFromModel(model);
-    expect(restrictionsChanged(model, toRestrictions([...shapes, rectAround(8000, 8000, 500, "no-go")]))).toBe(true);
-    expect(restrictionsChanged(model, toRestrictions(shapes.map((s) => (s.style === "no-go" ? translate(s, 10, 0) : s))))).toBe(true);
-    expect(restrictionsChanged(model, toRestrictions(shapes.filter((s) => s.style !== "wall")))).toBe(true);
+    expect(restrictionsChanged(shapesFromModel(model), toRestrictions([...shapes, rectAround(8000, 8000, 500, "no-go")]))).toBe(true);
+    expect(restrictionsChanged(shapesFromModel(model), toRestrictions(shapes.map((s) => (s.style === "no-go" ? translate(s, 10, 0) : s))))).toBe(true);
+    expect(restrictionsChanged(shapesFromModel(model), toRestrictions(shapes.filter((s) => s.style !== "wall")))).toBe(true);
   });
 
   it("sans carte : on envoie (rien à comparer)", () => {

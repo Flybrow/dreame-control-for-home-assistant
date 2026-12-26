@@ -22,14 +22,15 @@ const model = {
   carpets: [[[0, 0], [100, 0], [100, 100], [0, 100]]],
   carpetEllipses: [false],
   carpetInfo: [
-    { id: 7, objectType: 1, type: 6, cleaning: 2, x: 2000, y: 0 },
+    // Nettoyage 1 : au premier rendu, happy-dom se trompe d'option après la deuxième.
+    { id: 7, objectType: 1, type: 6, cleaning: 1, x: 2000, y: 0 },
     { id: 9, objectType: 0, type: null, cleaning: null, x: 9000, y: 0 },
   ],
   toScreen: (x: number, y: number) => [x, y],
   roomAt: (x: number) => (x === 2000 ? 2 : 0),
 } as unknown as MapModel;
 
-const setup = async (opts: { selectedMap?: number; capabilities?: Record<string, boolean> } = {}) => {
+const setup = async (opts: { selectedMap?: number; capabilities?: Record<string, boolean>; refused?: boolean } = {}) => {
   const sent: Record<string, unknown>[] = [];
   const hass = {
     user: { is_admin: true },
@@ -38,6 +39,7 @@ const setup = async (opts: { selectedMap?: number; capabilities?: Record<string,
     states: { "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes: { selected_map_id: opts.selectedMap ?? 3 } } },
     callWS: async (msg: Record<string, unknown>) => {
       sent.push(msg);
+      if (opts.refused) throw new Error("refusé");
       return null;
     },
     callService: async () => undefined,
@@ -76,10 +78,8 @@ describe("éditeur : tapis", () => {
     const titles = [...el.shadowRoot!.querySelectorAll(".list .title")].map((t) => t.textContent!.replace(/\s+/g, " ").trim());
     expect(titles).toEqual(["Tapis 1 · Séjour", "Tapis 2 (détecté)"]);
     const [type1, cleaning1, type2] = selects(el);
-    // Option marquée « selected » dans le rendu (happy-dom ne recalcule pas toujours .value).
-    const marked = (select: HTMLSelectElement) => select.querySelector<HTMLOptionElement>("option[selected]")?.value;
-    expect(marked(type1)).toBe("6");
-    expect(marked(cleaning1)).toBe("2");
+    expect(type1.value).toBe("6");
+    expect(cleaning1.value).toBe("1");
     // Tapis de sol proposé (robot qui les gère) ; valeur inconnue : « — ».
     expect([...type1.options].map((o) => o.value)).toEqual(["5", "6", "7", "8"]);
     expect(type2.options[0].textContent).toBe("—");
@@ -101,6 +101,26 @@ describe("éditeur : tapis", () => {
     expect(sent).toEqual([]);
     expect(type1.value).toBe("6");
     expect(el.shadowRoot!.textContent).toContain("L'étage affiché n'est pas celui sélectionné");
+  });
+
+  it("refusé par le robot : message, la liste revient à la valeur de la carte", async () => {
+    const { el, sent } = await setup({ refused: true });
+    const type1 = selects(el)[0];
+    await pick(el, type1, "7");
+    expect(sent).toHaveLength(1);
+    expect(type1.value).toBe("6");
+    expect(el.shadowRoot!.textContent).toContain("refusé");
+  });
+
+  it("choisi ici, puis changé dans l'appli, puis revenu : la liste suit la carte", async () => {
+    const { el } = await setup();
+    await pick(el, selects(el)[0], "7");
+    const [first, ...others] = model.carpetInfo;
+    for (const type of [7, 6, 7]) {
+      el.model = { ...model, carpetInfo: [{ ...first, type }, ...others] } as unknown as MapModel;
+      await el.updateComplete;
+      expect(selects(el)[0].value).toBe(String(type));
+    }
   });
 
   it("robot sans réglage des tapis : pas de liste", async () => {

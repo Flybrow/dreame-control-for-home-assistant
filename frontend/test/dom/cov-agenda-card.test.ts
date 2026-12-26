@@ -30,6 +30,8 @@ interface MountOptions {
   robotTasks?: unknown[];
   history?: Record<string, unknown>;
   device?: Partial<DeviceInfo>;
+  /** Registre des entités (l'appareil de chacune). */
+  entities?: HomeAssistant["entities"];
 }
 
 const robotTask = (id: number, time: string) => ({
@@ -69,6 +71,7 @@ const makeHass = (opts: MountOptions) => {
     locale: { language: "fr", time_format: "24", time_zone: "server" },
     config: { time_zone: "Europe/Paris" },
     states,
+    entities: opts.entities,
     callWS,
     callApi,
   } as unknown as HomeAssistant;
@@ -133,6 +136,15 @@ describe("carte Agenda : programmations simples", () => {
     expect(values(el)[0]).toMatch(/12:30 · Étage$/);
   });
 
+  it("condition de plage horaire : l'heure en dehors n'est pas annoncée (la programmation n'y partira pas)", async () => {
+    vi.useFakeTimers({ now: FRIDAY_NOON, toFake: ["Date"] });
+    const times = { time: "10:00", extraTimes: ["19:00"], days: [0, 1, 2, 3, 4, 5, 6] };
+    const { el } = await mount({
+      autos: [{ entity: "automation.matin", id: "dc_matin", name: "Matin", config: simpleConfig("dc_matin", { ...times, conditions: [{ kind: "time", after: "08:00", before: "12:00" }] }) }],
+    });
+    expect(values(el)[0]).toMatch(/^samedi.*10:00 · Matin$/);
+  });
+
   it("programmation HA et programmation du robot : la plus proche des deux est affichée", async () => {
     vi.useFakeTimers({ now: FRIDAY_NOON, toFake: ["Date"] });
     const { el } = await mount({
@@ -141,6 +153,23 @@ describe("carte Agenda : programmations simples", () => {
       robotTasks: [robotTask(1, "20:00"), robotTask(2, "13:00")],
     });
     expect(values(el)[0]).toMatch(/13:00 · Programmation du robot$/);
+  });
+
+  it("automatisation liée à ce robot qui en lance un autre : pas annoncée ici", async () => {
+    vi.useFakeTimers({ now: FRIDAY_NOON, toFake: ["Date"] });
+    const starts = (vacuum: string, at: string) => ({
+      triggers: [{ trigger: "time", at }],
+      conditions: [{ condition: "state", entity_id: "vacuum.robot", state: "docked" }],
+      actions: [{ action: "vacuum.start", target: { entity_id: vacuum } }],
+    });
+    const { el } = await mount({
+      autos: [
+        { entity: "automation.haut", id: "haut", name: "Celui du haut", config: starts("vacuum.haut", "13:00:00") },
+        { entity: "automation.bas", id: "bas", name: "Celui du bas", config: starts("vacuum.robot", "15:00:00") },
+      ],
+      entities: { "vacuum.robot": { entity_id: "vacuum.robot", device_id: "d1" }, "vacuum.haut": { entity_id: "vacuum.haut", device_id: "d2" } },
+    });
+    expect(values(el)[0]).toMatch(/15:00 · Celui du bas$/);
   });
 
   it("automatisation sans configuration lisible (ni fichier ni entité) : pas de prochain départ", async () => {
@@ -198,6 +227,22 @@ describe("carte Agenda : dernier nettoyage et navigation", () => {
   it("sans historique : « Aucun »", async () => {
     const { el } = await mount();
     expect(values(el)[1]).toBe("Aucun");
+  });
+
+  it("robot hors ligne : dit, pas « Aucun » ; une programmation de Home Assistant reste annoncée", async () => {
+    const offline = (el: DcAgendaCard) => {
+      const vacuum = { ...el.hass!.states["vacuum.robot"], state: "unavailable", attributes: {} };
+      el.hass = { ...el.hass!, states: { ...el.hass!.states, "vacuum.robot": vacuum } };
+    };
+    const { el } = await mount({ robotTasks: [robotTask(1, "20:00")] });
+    expect(values(el)[0]).toMatch(/20:00 · Programmation du robot$/);
+    offline(el);
+    await flush(el);
+    expect(values(el)).toEqual(["Le robot est hors ligne.", "Le robot est hors ligne."]);
+    const { el: planned } = await mount({ autos: [{ entity: "automation.matin", id: "dc_matin", name: "Matin", config: simpleConfig("dc_matin", { time: "10:00" }) }] });
+    offline(planned);
+    await flush(planned);
+    expect(values(planned)[0]).toMatch(/10:00 · Matin$/);
   });
 
   it("chaque ligne ouvre son onglet (Planning, Historique)", async () => {

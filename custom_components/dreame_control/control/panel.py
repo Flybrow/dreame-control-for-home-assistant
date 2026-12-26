@@ -53,6 +53,10 @@ class BundleView(HomeAssistantView):
     async def get(self, request: web.Request, version: str | None = None) -> web.FileResponse:
         return web.FileResponse(WWW_DIR / BUNDLE_NAME, headers={"Cache-Control": "no-cache"})
 
+    async def head(self, request: web.Request, version: str | None = None) -> web.FileResponse:
+        """En-têtes seuls : l'interface y lit l'empreinte (ETag) sans télécharger le fichier."""
+        return await self.get(request, version)
+
 
 CHUNK_NAME = re.compile(r"[A-Za-z0-9_-]+\.js")
 
@@ -96,17 +100,29 @@ async def async_show_panel(hass: HomeAssistant) -> None:
     """Panneau latéral « Dreame Control » (sans effet s'il est déjà là)."""
     if hass.data.get(DATA_PANEL_SHOWN) or DATA_MODULE_URL not in hass.data:
         return
+    try:
+        await panel_custom.async_register_panel(
+            hass,
+            frontend_url_path=PANEL_URL_PATH,
+            webcomponent_name=PANEL_COMPONENT,
+            sidebar_title=PANEL_TITLE,
+            sidebar_icon=PANEL_ICON,
+            module_url=hass.data[DATA_MODULE_URL],
+            embed_iframe=False,
+            require_admin=False,
+        )
+    except ValueError as err:
+        # Adresse déjà prise par un tableau de bord de l'utilisateur : il est gardé. Le robot, ses
+        # entités et la carte Lovelace restent utilisables.
+        LOGGER.error(
+            "Dreame Control : panneau latéral non ajouté, un tableau de bord utilise déjà l'adresse « %s » (%s). "
+            "Changez l'adresse de ce tableau de bord, puis redémarrez Home Assistant",
+            PANEL_URL_PATH,
+            err,
+        )
+        return
+    # Seulement une fois inscrit : async_hide_panel ne retire que ce panneau.
     hass.data[DATA_PANEL_SHOWN] = True
-    await panel_custom.async_register_panel(
-        hass,
-        frontend_url_path=PANEL_URL_PATH,
-        webcomponent_name=PANEL_COMPONENT,
-        sidebar_title=PANEL_TITLE,
-        sidebar_icon=PANEL_ICON,
-        module_url=hass.data[DATA_MODULE_URL],
-        embed_iframe=False,
-        require_admin=False,
-    )
     LOGGER.debug("Dreame Control : panneau inscrit (%s)", hass.data[DATA_MODULE_URL])
 
 

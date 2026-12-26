@@ -26,10 +26,11 @@ const fakePad = (el: Remote) => {
   p.getBoundingClientRect = () => ({ left: 0, top: 0, width: 180, height: 180, right: 180, bottom: 180, x: 0, y: 0, toJSON: () => ({}) });
   return p;
 };
-const pointer = (type: string, clientX: number, clientY: number) => {
-  const ev = new PointerEvent(type, { pointerId: 1, isPrimary: true, clientX, clientY, bubbles: true });
+const pointer = (type: string, clientX: number, clientY: number, pointerId = 1) => {
+  const isPrimary = pointerId === 1;
+  const ev = new PointerEvent(type, { pointerId, isPrimary, clientX, clientY, bubbles: true });
   // Doigt principal forcé (happy-dom ne le garantit pas).
-  Object.defineProperty(ev, "isPrimary", { value: true });
+  Object.defineProperty(ev, "isPrimary", { value: isPrimary });
   return ev;
 };
 const press = (el: Remote, key = "ArrowUp") => pad(el).dispatchEvent(new KeyboardEvent("keydown", { key, code: key, bubbles: true }));
@@ -103,6 +104,44 @@ describe("télécommande : répétition des ordres", () => {
     expect([last[2].velocity, last[2].rotation].map((v) => Math.abs(v as number))).toEqual([0, 0]);
     await vi.advanceTimersByTimeAsync(2000);
     expect(callService.mock.calls.length).toBe(before + 1);
+  });
+
+  it("deuxième doigt posé et déplacé pendant le pilotage : la direction reste celle du premier", async () => {
+    const callService = vi.fn(async () => undefined);
+    const el = await mount(callService);
+    const p = fakePad(el);
+    p.dispatchEvent(pointer("pointerdown", 90, 20));
+    p.dispatchEvent(pointer("pointerdown", 90, 160, 2));
+    p.dispatchEvent(pointer("pointermove", 95, 165, 2));
+    await vi.advanceTimersByTimeAsync(800);
+    expect(moves(callService).map(([, , data]) => data.velocity)).toEqual([300, 300, 300]);
+  });
+
+  it("deuxième doigt levé (ou interrompu) : le premier pilote toujours ; levé à son tour : arrêt", async () => {
+    const callService = vi.fn(async () => undefined);
+    const el = await mount(callService);
+    const p = fakePad(el);
+    p.dispatchEvent(pointer("pointerdown", 90, 20));
+    p.dispatchEvent(pointer("pointerdown", 90, 160, 2));
+    p.dispatchEvent(pointer("pointerup", 90, 160, 2));
+    p.dispatchEvent(pointer("pointercancel", 90, 160, 3));
+    await vi.advanceTimersByTimeAsync(800);
+    expect(moves(callService)).toHaveLength(3);
+    expect(stops(callService)).toHaveLength(0);
+    p.dispatchEvent(pointer("pointerup", 90, 20));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(moves(callService)).toHaveLength(3);
+    expect(stops(callService)).toHaveLength(1);
+  });
+
+  it("pilotage au clavier : la souris qui passe sur le rond ne change pas la direction", async () => {
+    const callService = vi.fn(async () => undefined);
+    const el = await mount(callService);
+    const p = fakePad(el);
+    press(el);
+    p.dispatchEvent(pointer("pointermove", 90, 160));
+    await vi.advanceTimersByTimeAsync(800);
+    expect(moves(callService).map(([, , data]) => data.velocity)).toEqual([300, 300, 300]);
   });
 
   it("perte du focus pendant l'appui : arrêt, plus aucun ordre", async () => {

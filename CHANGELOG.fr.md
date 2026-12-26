@@ -2,7 +2,7 @@
 
 ## Non publié
 
-- **Correction — « Nettoyage terminé » en double après « Arrêter » ou « Retour à la base »** : pendant son retour, le robot annonce encore la tâche que Home Assistant vient d'arrêter, et un relevé demandé juste avant l'ordre pouvait arriver après lui. Dans les deux cas, le nettoyage semblait repartir (surface et durée remises à zéro), puis finir une deuxième fois. Il n'y a plus qu'une fin, même si le retour est mis en pause puis repris ; un vrai départ pendant le retour est toujours vu.
+- **Correction — « Nettoyage terminé » en double après « Arrêter » ou « Retour à la base »** : pendant son retour, le robot annonce encore la tâche que Home Assistant vient d'arrêter, et un relevé demandé juste avant l'ordre pouvait arriver après lui. Dans les deux cas, le nettoyage semblait repartir (surface et durée remises à zéro), puis finir une deuxième fois. Il n'y a plus qu'une fin, même si le retour est mis en pause, ou le robot bloqué en chemin, puis repris ; un vrai départ pendant le retour est toujours vu.
 - **Pilote du robot : Dreame Vacuum 2.0.5** (2.0.3 avant) :
   - **Comptes Dreame, Mova et Trouver** : départ, surface et carte de nouveau mis à jour en direct (l'intégration se connecte maintenant au même serveur que l'appli).
   - **5 modèles de plus**, dont MOVA P50 Pro Ultra et Aqua20 Pro Ultra Roller X.
@@ -13,6 +13,83 @@
   - Adresse du serveur : le pilote la demande à un service DNS public, comme l'appli. Une adresse locale donnée par votre propre DNS (cloud local, Pi-hole, AdGuard) reste maintenant prioritaire, et si l'adresse obtenue ne répond plus, celle de votre DNS prend le relais. Le certificat du serveur est toujours vérifié.
   - Robot au repos : son état est relu dans le cloud une fois par minute, au lieu de toutes les 10 secondes.
   - Sauvegarde de carte : plus de « non confirmée » à tort quand le robot n'envoie pas ses messages en direct (son état est relu toutes les 3 secondes pendant la sauvegarde).
+- **Audit complet du code** (bugs, erreurs silencieuses, sécurité, performances, mémoire). Chaque défaut a été reproduit avant d'être corrigé, et a maintenant son test. Le détail :
+- **Nettoyage en cours** :
+  - Recharge au milieu d'un nettoyage : « Arrêter » n'est plus grisé, le bouton principal dit « Reprendre », et choisir des pièces ou des zones demande confirmation avant de remplacer la tâche.
+  - Pièces terminées et progression : suivies par Home Assistant même sans page ouverte, et gardées pendant une recharge ou un lavage des serpillières. Les pièces du nettoyage précédent ne restent plus cochées au départ du suivant.
+  - Nombre de passages gardé après une courte coupure de connexion.
+  - Après « Reprendre », l'écran ne repasse plus « en pause » pendant quelques secondes.
+  - « Aller ici » : la carte montre la destination, et la progression n'affiche plus le pourcentage et les pièces d'un nettoyage de toute la maison.
+  - Cartographie : annoncée comme telle au lieu de « à la base », avec le bouton « Base » pour faire rentrer le robot.
+  - Fin de tâche annoncée (événement et notification) aussi pour un nettoyage de zone sur les robots sans « Aller à un point » (dont le D10 Plus), et après un redémarrage de Home Assistant en plein nettoyage.
+  - Tuile : niveau de batterie et éclair de charge de retour. Robot indisponible : « — » au lieu d'une batterie à 0 % en rouge.
+- **Planning** :
+  - Programmation modifiée ou supprimée ailleurs (autre écran, éditeur de Home Assistant) pendant qu'elle est ouverte : plus jamais écrasée. Les deux modifications sont réunies ; si elles touchent la même chose, rien n'est enregistré et un message le dit.
+  - Programmation qui coupe CleanGenius ou les réglages par pièce avant de choisir la puissance, le mode ou l'eau : elle démarre toujours et applique ces réglages (le nettoyage pouvait ne pas partir).
+  - « Attendre que la maison soit vide » : l'étage, « Ne pas refaire si déjà nettoyé aujourd'hui » et les conditions sont vérifiés de nouveau au moment de partir.
+  - « Ne pas refaire si déjà nettoyé aujourd'hui » : un départ annulé (0 min, 0 m²) ne compte plus comme un nettoyage.
+  - Ces trois points s'appliquent aux programmations existantes à leur prochain enregistrement. Une condition changée ensuite dans l'éditeur de Home Assistant demande aussi un nouvel enregistrement ici : la liste le signale (« à réenregistrer »).
+  - Réglage momentanément indisponible : ses vrais choix restent proposés et la valeur enregistrée est gardée (l'éditeur proposait « unavailable », et une restauration effaçait la puissance).
+  - Programmation retouchée dans l'éditeur de Home Assistant : une étape qui y est désactivée n'est plus montrée comme active ; une condition réactivée, ou un court moment où Home Assistant ne répond pas, ne la font plus passer pour « Personnalisée ».
+  - Programmation ouverte pendant que la précédente s'enregistre, ou dont l'étage s'affiche ensuite : elle garde vos modifications, ses pièces et ses zones.
+  - « Prochain nettoyage » : compte les programmations du robot, l'action `vacuum.clean_area` et les répétitions ; ne se trompe plus de robot, d'étage (robot injoignable) ni de plage horaire. L'Agenda fait de même ; avec deux robots, une automatisation qui démarre l'autre n'y est plus annoncée.
+  - Heures données par une entité (`input_datetime`…) et attentes en secondes : décrites correctement dans la liste.
+- **Carte et éditeur** :
+  - Pincer pour zoomer avec un doigt posé sur une zone ou un meuble zoome la carte, au lieu de déplacer la forme.
+  - Zone ajoutée pendant qu'un enregistrement est en cours, ou créée ailleurs (appli Dreame, autre écran) pendant une édition : gardée. Si la même forme a changé des deux côtés, rien n'est envoyé et un message le dit.
+  - Forme changée ou annulée juste après un enregistrement, avant que la carte ne soit à jour : l'éditeur part de ce qui vient d'être envoyé. Une ancienne carte reçue en retard ne fait plus revenir ni disparaître une forme, et un seuil ajouté puis supprimé ne revient plus.
+  - Tapis déplacé ou supprimé pendant son envoi : la modification est bien appliquée au tapis créé par le robot.
+  - Changement d'étage refusé par le robot : l'interface reste sur son étage (les zones enregistrées ensuite partaient sur le mauvais). Nouvelle carte que le robot refuse de garder ou d'abandonner : le choix reste proposé.
+  - Zones nommées d'une carte supprimée ou remplacée : montrées dans l'éditeur, où on peut les supprimer (leur nom restait pris).
+  - Outil « Sans serpillière » proposé aussi aux robots avec station de lavage ou réservoir intégré.
+  - Ancien nettoyage, version de récupération ou carte Wi-Fi ouverts pendant un nettoyage : leurs pièces ne sont plus marquées « terminée » ou « en cours ».
+  - Robot sans carte : l'interface le dit, au lieu de rester sur « Chargement de la carte… ».
+  - Cartographie rapide ou complète : plus proposée pendant une autre cartographie, ni pendant une recharge au milieu d'un nettoyage (elle y était refusée).
+- **Sauvegarde et restauration** :
+  - Le fichier contient aussi les programmations complétées dans l'éditeur de Home Assistant, et l'import dit ce qu'il n'a repris qu'en partie (condition, règle de présence, réglage).
+  - Export avant l'arrivée de la carte : le message dit que ses zones et ses murs ne sont pas dans le fichier.
+  - Restauration de carte acceptée puis ratée par le robot : l'échec est maintenant signalé.
+  - Restauration ratée alors qu'un nettoyage vient de partir : l'étage n'est plus changé en pleine tâche.
+  - Version restaurée sans avoir été affichée avant : la carte est à jour tout de suite.
+- **Voix et zones nommées** :
+  - Robot hors ligne : Assist et les zones nommées le disent, au lieu de répondre « C'est parti ».
+  - Assist reconnaît les pièces par leur nom affiché (« Cuisine »), dès le démarrage de Home Assistant, et les zones dont le nom contient « zone ».
+  - Pièces sans nom, et pièces des autres étages : nommées dans votre langue (« Pièce 3 » au lieu de « Room 3 »).
+  - Étage du robot inconnu : une zone nommée d'un autre étage n'est plus lancée.
+- **Notifications** :
+  - « Reprendre » sur la notification d'une erreur réglée depuis ne lance plus un nettoyage complet.
+  - Capteurs, roue, planche à laver… : « à nettoyer » au lieu de « à remplacer ».
+  - Alerte ou téléphone changés sur un autre écran : plus remis à leur ancienne valeur par une page restée ouverte.
+  - Connexion coupée pendant un changement : l'interrupteur revient à sa vraie valeur et l'erreur est affichée.
+- **Comptes Xiaomi** :
+  - Panne passagère des serveurs de Xiaomi : la carte repart toute seule (elle restait figée jusqu'au rechargement de l'intégration), et la panne n'est plus prise pour un mauvais mot de passe.
+  - Session expirée pendant que la liste des appareils ne répond pas : l'adresse du robot est gardée (il devenait indisponible jusqu'au rechargement).
+  - Compte refusé en cours de route (mot de passe changé, vérification redemandée) : Home Assistant demande de se reconnecter, au lieu de laisser la carte figée sans rien dire. Un robot commandé en local reste utilisable en attendant.
+  - Demande de reconnexion en attente : « Ajouter une intégration » ne l'annule plus.
+  - Robot déjà configuré ajouté de nouveau avec une autre adresse : l'intégration n'est rechargée qu'une fois (Home Assistant annonçait ne plus accepter l'ancienne façon de faire à partir de 2026.12).
+- **Sécurité** :
+  - Import d'une sauvegarde : une programmation dont un texte contient un modèle de Home Assistant (`{{ … }}`, `{% … %}`) est refusée (il aurait été exécuté à chaque départ), et seuls des réglages connus du robot sont repris.
+  - Comptes Dreame, Mova et Trouver : durée et taille maximales pour l'ouverture d'une connexion chiffrée (un serveur défaillant pouvait bloquer l'intégration).
+  - Adresse de téléchargement d'une carte, et contenu d'une carte illisible : plus jamais écrits au journal.
+  - Action `vacuum_set_segment_type` (type d'une pièce) réservée aux administrateurs, comme les autres modifications de la carte.
+- **Divers** :
+  - Deux robots : celui qui démarre plus tard est repris tout seul, et la page ne passe plus sur l'autre.
+  - Annonce d'une nouvelle version : affichée aussi sur une page ouverte avant la mise à jour où rien de Dreame Control n'avait encore été affiché ; en HTTPS, elle ne revient plus à tort après le rechargement.
+  - Historique et Agenda : sur une page restée ouverte, le nettoyage qui vient de finir s'affiche en premier (il se plaçait en dernier). Un départ annulé puis un vrai départ dans la même minute donnent bien deux entrées.
+  - Heures sur 12 ou 24 h, comme dans votre profil Home Assistant.
+  - Historique : une recharge ou un lavage des serpillières au milieu d'un nettoyage n'est plus pris pour son arrêt (pauses, erreurs et personne qui l'a arrêté sont justes). Le motif d'interruption donné par le robot est traduit, et n'apparaît plus pour un nettoyage terminé.
+  - Listes déroulantes des réglages et des tapis : montrent toujours la valeur réelle, même après un choix fait ici puis changé ailleurs.
+  - Robot hors ligne : l'Entretien, l'Agenda et l'Historique le disent, au lieu de « tout va bien » et « aucun nettoyage ».
+  - Cartes du robot : « Carte active » suit un changement d'étage fait ailleurs.
+  - Télécommande : un deuxième doigt, ou la souris pendant un pilotage au clavier, ne change plus la direction, et lever ce doigt n'arrête plus le robot.
+  - Tableau de bord déjà créé à l'adresse `dreame-control` : l'intégration démarre quand même, sans le panneau latéral (le journal dit pourquoi).
+  - Bascule depuis Dreame Vacuum déjà désactivé : les entités que vous utilisiez sont activées.
+  - Action `vacuum_delete_map` : le numéro de la carte est obligatoire (sans lui, elle échouait avec une erreur incompréhensible).
+- **Performances et mémoire** :
+  - Planning : dans une grande installation, jusqu'à 30 ms de calcul en moins à chaque changement d'état de Home Assistant, et éditeur ouvert 3 à 5 fois plus vite. Historique : environ 1,5 ms au lieu de 10 à chaque changement.
+  - Fin d'un nettoyage : les cartes de l'historique ne sont plus toutes recopiées (jusqu'à 2 s de calcul).
+  - « Prochain nettoyage » : plus recalculé à chaque déclenchement d'une automatisation. Image de la carte d'un robot déconnecté : dessinée seulement quand un écran la demande (et plus d'erreur 500 pour ses données de carte).
+  - Intégration rechargée pendant une reconnexion (comptes Dreame), ou page quittée pendant son chargement : plus de connexion ni d'écoute laissées derrière.
 
 ## 1.6.7 — 2026-12-22
 

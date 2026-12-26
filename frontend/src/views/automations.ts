@@ -10,6 +10,7 @@
 
 export * from "./automation-model";
 export * from "./automation-build";
+export { recheckOutdated } from "./automation-recheck";
 export * from "./automation-parse";
 export * from "./automation-store";
 export * from "./automation-agenda";

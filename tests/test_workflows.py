@@ -17,3 +17,5 @@ def test_workflows_are_valid_yaml_with_jobs():
         assert data.get("jobs"), path.name
         for name, job in data["jobs"].items():
             assert job.get("runs-on") and job.get("steps"), f"{path.name}: {name}"
+            # Travail bloqué : arrêté, au lieu de tourner six heures (défaut de GitHub).
+            assert 0 < job.get("timeout-minutes", 0) <= 30, f"{path.name}: {name}"

@@ -1,11 +1,13 @@
 // Outil « Zones de nettoyage » de l'éditeur : zones nommées gardées par HA (bouton, action,
-// Assist, programmations), nom demandé à la création, unique, affichable sur la carte.
+// Assist, programmations), nom demandé à la création, unique, affichable sur la carte. Celles
+// d'autres cartes sont listées aussi : une carte remplacée ne se rouvre plus, et ses zones
+// garderaient sinon pour toujours leur nom et leur bouton.
 // Contrôleur de la section : les formes restent à la section (enregistrées avec les autres).
 
 import { html, nothing, type ReactiveController, type ReactiveControllerHost } from "lit";
 import type { StringKey } from "../i18n";
-import { icon, mdiEye, mdiEyeOff, mdiPlus } from "../icons";
-import { MAX_ZONE_NAME, zoneKey } from "../map/local-map";
+import { icon, mdiDelete, mdiEye, mdiEyeOff, mdiPlus } from "../icons";
+import { MAX_ZONE_NAME, type ZoneElsewhere, zoneKey } from "../map/local-map";
 import { rectAround, type Shape } from "../map/shapes";
 
 export interface CleaningZonesDeps {
@@ -14,6 +16,12 @@ export interface CleaningZonesDeps {
   shapes(): Shape[];
   /** Formes modifiées : la section les garde et note la modification. */
   setShapes(shapes: Shape[]): void;
+  /** Zones gardées pour d'autres cartes, et nom d'une carte (si le robot l'a encore). */
+  elsewhere(): ZoneElsewhere[];
+  mapName(floor: number): string | undefined;
+  /** Supprime une de ces zones de HA (avec son bouton), tout de suite. */
+  removeElsewhere(item: ZoneElsewhere): void;
+  busy(): boolean;
   /** Centre de la vue de la carte (mm), où la zone est créée. */
   center(): [number, number] | undefined;
   /** Enregistrer / annuler / historique, communs aux outils des zones. */
@@ -49,16 +57,18 @@ export class CleaningZonesTool implements ReactiveController {
     this._setName("");
   }
 
-  /** Problème d'un nom de zone (vide, ou déjà pris par une autre zone de cet étage) ; le
-   *  serveur vérifie aussi les autres étages. */
+  /** Problème d'un nom de zone : vide, ou déjà pris par une autre zone (même règle que le
+   *  serveur : toutes les cartes). */
   private _nameProblem(name: string, except?: string): StringKey | undefined {
     const key = zoneKey(name);
     if (!key) return "zone_name_empty";
-    const taken = this._deps.shapes().some((s) => s.style === "cleaning-zone" && s.id !== except && zoneKey(s.label ?? "") === key);
+    const taken =
+      this._deps.shapes().some((s) => s.style === "cleaning-zone" && s.id !== except && zoneKey(s.label ?? "") === key) ||
+      this._deps.elsewhere().some(({ zone }) => zoneKey(zone.name) === key);
     return taken ? "zone_name_taken" : undefined;
   }
 
-  /** Premier nom de zone à corriger (vide, ou pris par une autre zone de l'étage). */
+  /** Premier nom de zone à corriger. */
   problem(): StringKey | undefined {
     return this._deps
       .shapes()
@@ -113,7 +123,28 @@ export class CleaningZonesTool implements ReactiveController {
             })}
           </div>`
         : html`<div class="hint">${t("cleaning_zones_none")}</div>`}
-      ${this._deps.saveRow()}
+      ${this._deps.saveRow()} ${this._renderElsewhere()}
     `;
+  }
+
+  private _renderElsewhere() {
+    const items = this._deps.elsewhere();
+    if (!items.length) return nothing;
+    const label = this._deps.t("delete");
+    return html`<div class="hint">${this._deps.t("zones_elsewhere")}</div>
+      <div class="list elsewhere">
+        ${items.map((item) => {
+          const map = this._deps.mapName(item.floor);
+          return html`<div class="item">
+            <div class="grow">
+              <div class="title">${item.zone.name}</div>
+              ${map ? html`<div class="sub">${map}</div>` : nothing}
+            </div>
+            <button class="btn icon-only" title=${label} aria-label="${label} ${item.zone.name}" ?disabled=${this._deps.busy()} @click=${() => this._deps.removeElsewhere(item)}>
+              ${icon(mdiDelete)}
+            </button>
+          </div>`;
+        })}
+      </div>`;
   }
 }

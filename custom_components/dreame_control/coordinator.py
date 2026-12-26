@@ -336,7 +336,7 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
         if previous_value is not None:
             completed = self._device.status.cleanup_completed
             announced = self._completion_announced
-            if announced and (completed or self._device.status.status.name in ("BACK_HOME", "PAUSED")):
+            if announced and (completed or self._device.status.status.name in ("BACK_HOME", "PAUSED", "ERROR")):
                 return
             self._completion_announced = completed
             if completed:
@@ -741,9 +741,11 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
                 data[CONF_AUTH_KEY] = self._auth_key
                 self.hass.config_entries.async_update_entry(self._entry, data=data)
         elif self._device.auth_failed:
-            ## Reload entry to trigger reauth and unload
-            self.hass.config_entries.async_schedule_reload(self._entry.entry_id)
-            return
+            if self._device._protocol.prefer_cloud:
+                ## Reload entry to trigger reauth and unload
+                self.hass.config_entries.async_schedule_reload(self._entry.entry_id)
+                return
+            self._entry.async_start_reauth(self.hass)  # Once: ignored while it is in progress
 
         self._available = self._device and self._device.available
         super().async_set_updated_data(self._device)

@@ -30,28 +30,34 @@ export class DcNotificationsCard extends DcElement {
 
   @state() private _data?: Payload;
   @state() private _error?: string;
-
+  /** Changements de la liste des téléphones, l'un après l'autre. */
+  private _targets: Promise<void> = Promise.resolve();
 
   connectedCallback(): void {
     super.connectedCallback();
     this._load().catch((err) => (this._error = errorText(err, this.hass)));
   }
 
+  /** Téléphones enregistrés, d'après la dernière réponse du serveur. */
+  private _savedTargets: string[] = [];
+
   private async _load(): Promise<void> {
     if (!this.hass || !this.device) return;
     this._data = await getSettings<Payload>(this.hass, this.device.entry_id);
+    this._savedTargets = this._data.settings.notify_targets;
   }
 
+  /** Seul le réglage modifié est envoyé : cette page peut avoir gardé les anciennes valeurs des autres. */
   private async _set(patch: Partial<NotifySettings>): Promise<void> {
     if (!this._data || !this.hass || !this.device) return;
     const previous = this._data;
-    const settings = { ...previous.settings, ...patch };
-    this._data = { ...previous, settings };
+    this._data = { ...previous, settings: { ...previous.settings, ...patch } };
     try {
-      const saved = await setSettings(this.hass, this.device.entry_id, settings);
+      const saved = await setSettings(this.hass, this.device.entry_id, patch);
       forgetWearThreshold(this.device.entry_id);
       // Valeurs réellement enregistrées par le serveur.
       if (saved && this._data) this._data = { ...this._data, settings: { ...this._data.settings, ...saved } };
+      this._savedTargets = saved?.notify_targets ?? patch.notify_targets ?? this._savedTargets;
       this._error = undefined;
     } catch (err) {
       // Refusé : l'affichage reprend l'état réellement enregistré (relu au serveur ; un
@@ -66,9 +72,27 @@ export class DcNotificationsCard extends DcElement {
     }
   }
 
+  /**
+   * Téléphone ajouté ou retiré : affiché tout de suite. La liste s'enregistre en entier : relue
+   * juste avant, un autre écran a pu la changer.
+   */
   private _toggleTarget(target: string): void {
-    const list = this._data!.settings.notify_targets;
-    this._set({ notify_targets: list.includes(target) ? list.filter((t) => t !== target) : [...list, target] });
+    const add = !this._data!.settings.notify_targets.includes(target);
+    const change = (list: string[]) => [...list.filter((t) => t !== target), ...(add ? [target] : [])];
+    const show = (notify_targets: string[]) => (this._data = { ...this._data!, settings: { ...this._data!.settings, notify_targets } });
+    show(change(this._data!.settings.notify_targets));
+    this._targets = this._targets.then(async () => {
+      try {
+        await this._load();
+      } catch (err) {
+        // Liste illisible (liaison coupée) : rien n'est envoyé, les interrupteurs reviennent à ce
+        // qui est enregistré (et non à l'inverse du geste : le même a pu être touché deux fois).
+        this._error = errorText(err, this.hass);
+        show(this._savedTargets);
+        return;
+      }
+      await this._set({ notify_targets: change(this._data!.settings.notify_targets) });
+    });
   }
 
   private _friendly(entityId: string): string {

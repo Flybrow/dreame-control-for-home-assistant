@@ -8,6 +8,9 @@ export const LABEL_NAME = "Dreame Control";
 /** Alias de l'action qui applique un réglage du robot. */
 export const SETTING_ALIAS = "dc:set:";
 
+/** Alias de l'étape qui revérifie les conditions après l'attente « maison vide ». */
+export const RECHECK_ALIAS = "dc:recheck";
+
 /** Liste d'objets (HA accepte aussi un objet seul) ; undefined si un élément n'est pas un objet. */
 export const objectList = (value: unknown): Record<string, any>[] | undefined => {
   const list = value == null ? [] : Array.isArray(value) ? value : [value];
@@ -115,7 +118,12 @@ export interface SimpleSchedule {
    * de choix, ou marche / arrêt d'un interrupteur). Absent = inchangé.
    */
   settings: Record<string, string | boolean>;
+  /** Étapes du Planning désactivées dans Home Assistant (repères « dc: ») : gardées, sans effet. */
+  off?: string[];
 }
+
+/** Étape de la programmation désactivée dans Home Assistant. */
+export const isOff = (s: Pick<SimpleSchedule, "off">, alias: string): boolean => !!s.off?.includes(alias);
 
 /**
  * Nettoyage complet en plusieurs passages : le robot ne sait répéter que des pièces ; toutes

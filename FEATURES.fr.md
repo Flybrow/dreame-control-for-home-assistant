@@ -54,7 +54,9 @@ l'installation et les limites connues, voir le [README](README.fr.md).
   temps de l'essayer.
 - **Plusieurs robots** gérés en même temps, avec un sélecteur de robot.
 - **Diagnostics** téléchargeables depuis la page de l'appareil (pour signaler
-  un problème).
+  un problème). Mots de passe et jetons y sont masqués, mais pas la carte :
+  **plan du logement et noms des pièces** s'y trouvent. À envoyer en privé
+  plutôt qu'à joindre à un signalement public.
 
 ## 2. Où afficher Dreame Control
 
@@ -99,17 +101,22 @@ les repérer d'un coup d'œil.
   consommables sous le seuil choisi, station : réservoir d'eau vide ou absent,
   réservoir d'eau sale plein, sac à vérifier, détergent bas).
 - **Progression** du nettoyage en cours : surface, durée, pourcentage,
-  surface restante estimée, **pièces terminées cochées ✓** et pièce en cours
-  signalée. Avec **plusieurs passages** demandés depuis Home Assistant
-  (Dreame Control, programmation, automatisation, Assist) : « Passage 2/3 »
-  pour une seule pièce, « 3 passages » pour plusieurs, et un pourcentage qui
-  continue d'avancer pendant les passages suivants (estimé au temps, 99 % au
-  plus avant la fin réelle, jamais en recul). Nettoyage lancé ailleurs (appli
-  Dreame…) dont la surface ne bouge plus : « Passage supplémentaire en cours ».
+  surface restante estimée, **pièces terminées cochées ✓** (suivies par Home
+  Assistant, même sans page ouverte, et gardées pendant une recharge ou un
+  lavage des serpillières) et pièce en cours signalée. Avec **plusieurs
+  passages** demandés depuis Home Assistant (Dreame Control, programmation,
+  automatisation, Assist) : « Passage 2/3 » pour une seule pièce, « 3
+  passages » pour plusieurs, et un pourcentage qui continue d'avancer pendant
+  les passages suivants (estimé au temps, 99 % au plus avant la fin réelle,
+  jamais en recul). Nettoyage lancé ailleurs (appli Dreame…) dont la surface
+  ne bouge plus : « Passage supplémentaire en cours ».
 
 ### Commandes
 - **Démarrer / Reprendre, Pause, Arrêter, Base** : boutons grisés quand
-  l'action n'a pas de sens, « Base » masqué si le robot y est déjà.
+  l'action n'a pas de sens, « Base » masqué si le robot y est déjà. Pendant
+  une recharge au milieu d'un nettoyage, **Reprendre** et **Arrêter** restent
+  possibles ; des pièces ou des zones choisies remplacent la tâche, après
+  confirmation.
 - **Localiser (son)** : le robot émet un son (bouton de la tuile).
 
 ### Modes de nettoyage
@@ -215,7 +222,9 @@ la carte montre ce qu'a le robot sans rien de modifiable.
   (« Nettoie la zone canapé ») ou l'action
   **`dreame_control.vacuum_clean_named_zone`** (noms des zones, passages). Les
   anciens meubles gardés dans Home Assistant deviennent des zones nommées
-  d'après leur type (« Table à manger »).
+  d'après leur type (« Table à manger »). Les zones d'**autres cartes** (autre
+  étage, carte remplacée ou supprimée) sont listées dessous et peuvent y être
+  supprimées : tant qu'elles existent, leur nom reste pris.
 - **Meubles** (robots qui en gèrent : lits, canapés, tables, toilettes, gamelle,
   réfrigérateur, lave-linge, armoire…) et **rideaux** (expérimental, confirmation demandée).
 - **Enregistrer** ou **annuler les modifications** ; prévient si vous quittez
@@ -304,7 +313,11 @@ Batterie > 30 »…).
   **plage horaire**, **jour ouvré**, **calendrier libre**. L'heure fixe peut être
   retirée s'il reste un autre déclencheur ; les jours s'appliquent alors comme
   condition.
-- **Quoi** : nettoyage complet, pièces choisies sur la carte, ou zones.
+- **Quoi** : nettoyage complet, pièces choisies sur la carte, ou zones. Si une
+  tâche est en pause à l'heure du départ (retour à la base compris), un nettoyage
+  complet en un passage **reprend cette tâche** au lieu d'en commencer une
+  nouvelle, comme le bouton « Reprendre » ; des pièces, des zones ou plusieurs
+  passages lancent bien un nouveau nettoyage.
 - **Passages** (1 à 3) et **aspiration**. Nettoyage complet en plusieurs
   passages : les pièces de l'étage affiché au moment de l'enregistrement, dans
   leur ordre (un nettoyage complet ne se répète pas) ; la programmation ne part
@@ -318,7 +331,11 @@ Batterie > 30 »…).
   par défaut). Ils restent ensuite sur le robot ; un réglage impossible à ce
   moment-là (serpillière retirée…) n'empêche pas le nettoyage.
 - **Présence** : toujours, **annuler si quelqu'un est là**, ou **attendre que
-  la maison soit vide** (pendant au plus X heures).
+  la maison soit vide** (pendant au plus X heures ; l'étage, « Pas deux fois
+  par jour » et les conditions choisies ici sont vérifiés de nouveau au moment
+  de partir). Une condition changée ensuite dans l'éditeur de Home Assistant
+  n'est vérifiée après l'attente qu'une fois la programmation réenregistrée
+  ici : le Planning la signale « à réenregistrer ».
   - Par défaut, basée sur la **zone Maison** de Home Assistant : les personnes
     (entités « personne ») à la maison, d'après leurs appareils suivis.
   - **Entités au choix** : personnes, traceurs, capteurs de présence,
@@ -326,7 +343,8 @@ Batterie > 30 »…).
     présence ; une entité indisponible compte comme une présence.
   - L'éditeur explique la règle et montre ce qui détecte une présence en ce
     moment. Une condition modifiée dans Home Assistant est conservée.
-- **Pas deux fois par jour** : ne pas refaire si déjà nettoyé aujourd'hui.
+- **Pas deux fois par jour** : ne pas refaire si déjà nettoyé aujourd'hui (un
+  départ annulé tout de suite, 0 min et 0 m², ne compte pas).
 - **Activer / désactiver**, **lancer maintenant**, **modifier**, **supprimer**.
 - **Ouvrir dans l'éditeur de Home Assistant** pour aller plus loin (actions,
   autres déclencheurs) ; une automatisation modifiée à la main hors de ce
@@ -338,6 +356,9 @@ Batterie > 30 »…).
   lance à la main) que si sa carte est sélectionnée ; depuis un autre étage,
   seuls l'heure, les jours et les options sont modifiables.
 - Prévient si vous quittez une programmation modifiée sans l'enregistrer.
+- **Modifiée ailleurs** pendant qu'elle est ouverte (autre écran, éditeur de
+  Home Assistant) : les deux modifications sont réunies ; si elles touchent la
+  même chose, rien n'est enregistré et un message le dit.
 
 ### Programmations du robot
 
@@ -445,9 +466,11 @@ Assistant de remplacement (voir [Bascule](#14-bascule-depuis-dreame-vacuum)).
 - Choix des **destinataires** parmi les services de notification de Home
   Assistant.
 - **Nettoyage terminé**, avec la **carte** du nettoyage.
-- **Erreur**, avec des boutons **Reprendre** et **Base** dans la notification.
+- **Erreur**, avec des boutons **Reprendre** (tant qu'un nettoyage est en cours)
+  et **Base** dans la notification.
 - **Consommable usé**, au **seuil choisi**.
-- Ajout automatique du consommable à remplacer à une **liste « À faire »**
+- Ajout automatique du consommable à remplacer ou à nettoyer à une **liste « À
+  faire »**
   (par exemple la liste de courses).
 
 ### Dans Home Assistant
@@ -471,19 +494,23 @@ En français et en anglais, avec l'assistant vocal de Home Assistant :
 - « Nettoie la zone canapé », « Clean the sofa zone » : une zone de nettoyage
   nommée (le mot « zone » est nécessaire), avec le nombre de passages.
 - Seules les pièces de la carte sélectionnée sont reconnues ; une zone d'un
-  autre étage est refusée avec une explication.
+  autre étage est refusée avec une explication. Robot hors ligne : la réponse
+  le dit.
 
 ## 13. Sauvegarde dans un fichier
 
 Les données de Dreame Control font déjà partie des sauvegardes de Home
 Assistant. En plus :
 - **Exporter** dans un fichier : zones et murs, versions sauvegardées,
-  programmations créées par le Planning (les zones en biais sont redressées,
-  après confirmation).
+  programmations créées par le Planning, même complétées dans l'éditeur de Home
+  Assistant (les zones en biais sont redressées, après confirmation).
 - **Importer** : aperçu du contenu avant de confirmer, mise à jour sans
   doublon, zones refusées si elles viennent d'un autre robot ou d'une autre
   carte. Depuis un autre robot, seules les programmations de nettoyage complet
-  sont reprises.
+  sont reprises. Une programmation recréée n'a pas les déclencheurs et
+  conditions ajoutés dans l'éditeur de Home Assistant : un message dit ce qui
+  n'a été repris qu'en partie. Une programmation dont un texte contient un
+  modèle de Home Assistant (`{{ … }}`) est refusée.
 
 ## 14. Bascule depuis Dreame Vacuum
 
@@ -539,7 +566,7 @@ Utilisables dans les automatisations et scripts (`dreame_control.*`) :
 
 Celles qui modifient la carte ou le robot en profondeur (Cartes sauf
 `vacuum_request_map` et `vacuum_select_map` ; renommer, fusionner, diviser,
-masquer des pièces et type de sol ; Zones et objets sauf
+masquer des pièces, type de pièce et type de sol ; Zones et objets sauf
 `vacuum_set_custom_carpet_cleaning` ; renommer et supprimer un raccourci, pack
 vocal, Avancé), ainsi que la commande brute `vacuum.send_command`, sont
 réservées aux administrateurs quand un utilisateur les appelle, directement ou
@@ -578,6 +605,9 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
   telle.
 - **Étage vérifié** : si la carte change pendant l'édition, l'édition est
   abandonnée plutôt qu'écrite sur la mauvaise carte.
+- **Modifiée ailleurs** pendant l'édition (appli Dreame, autre écran) : les
+  zones et meubles ajoutés ou déplacés ailleurs sont gardés ; si le même a
+  changé des deux côtés, rien n'est envoyé et un message le dit.
 - **Sauvegarde de la carte** par le robot avant une fusion, une division, une
   restauration ou l'enregistrement des tapis, seuils, meubles et rideaux (quand
   le modèle le permet) ; si elle échoue, vous choisissez de continuer ou non.
@@ -585,7 +615,7 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
   nouvelle cartographie).
 - **Refusé pendant un nettoyage** : supprimer ou changer de carte, nouvelle
   cartographie, restauration, fusion, division, renommage d'une pièce,
-  enregistrement des tapis et objets.
+  enregistrement des tapis.
 - **Zones en biais** (dessinées dans l'appli Dreame) : l'enregistrement les
   redresse, après confirmation.
 - Zones, murs et renommages : « Enregistré » n'est affiché qu'avec l'accusé de
@@ -620,6 +650,15 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
   DNS lui donne une adresse locale (cloud local, Pi-hole, AdGuard), c'est elle
   qui est utilisée, sans demande extérieure. Le certificat du serveur est
   vérifié dans tous les cas. Les comptes Xiaomi ne sont pas concernés.
+- **Home Assistant démarré sans Internet** : avec un compte, l'intégration attend
+  et réessaie toute seule, même si le robot est commandé en local (Xiaomi) ; il
+  revient moins de deux minutes après Internet. Une coupure en cours de route ne
+  bloque pas un robot commandé en local : seuls la carte et l'historique
+  attendent.
+- **Compte refusé** (mot de passe changé…) : Home Assistant demande de se
+  reconnecter. En attendant, un robot commandé en local reste utilisable, sans
+  sa carte ; mais après un redémarrage de Home Assistant, l'intégration attend
+  la reconnexion du compte.
 - **Progression avec plusieurs passages** : le robot annonce la surface
   *distincte* nettoyée et fait ses passages pièce par pièce ; pendant les
   passages supplémentaires d'une pièce, la surface ne bouge plus. Dreame
@@ -630,7 +669,7 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
   un peu avant la fin, ou annoncer le passage suivant pendant que le robot
   finit les recoins. Le nombre de passages n'est pas connu pour un nettoyage
   lancé depuis l'appli Dreame, ni après un redémarrage de Home Assistant en
-  cours de nettoyage.
+  cours de nettoyage (les pièces déjà terminées sont alors oubliées aussi).
 - **Cartes de récupération** : la plupart des robots n'en gardent que 3, chaque
   modification de carte chasse la plus ancienne. Les zones et murs sont aussi
   sauvegardés dans Home Assistant (30 versions).
@@ -668,9 +707,10 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
   l'interface indique qu'ils sont envoyés mais pas encore confirmés.
   Restaurer une version d'un autre étage sélectionne cet étage pour le
   sauvegarder : si la restauration n'aboutit pas, l'étage d'avant est
-  resélectionné. Une
-  version de récupération est restaurée d'après son fichier : si cette version
-  n'existe plus, la restauration est refusée.
+  resélectionné, sauf si un nettoyage est parti entre-temps. Une version de
+  récupération est restaurée d'après son fichier : si cette version n'existe
+  plus, la restauration est refusée. Le résultat annoncé est celui du robot,
+  qui peut accepter la demande puis échouer.
 - **Commandes vocales** : seules les pièces de la carte sélectionnée sont
   reconnues, par leur nom (jusqu'à 3 par phrase) ; une phrase sans pièce connue
   (« nettoie la vaisselle ») est laissée aux autres intentions. « Lance / arrête l'aspirateur » et « renvoie-le à la base » ne

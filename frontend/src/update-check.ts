@@ -10,13 +10,13 @@ const BUNDLE_URL = "/dreame_control_static/dreame-control.js";
 const CHECK_EVERY = 5 * 60 * 1000;
 
 let started = false;
+let noted = false;
 let loaded: string | null = null;
 let shown = false;
 
-/** ETag du bundle servi (revalidation : le fichier n'est retransféré que s'il a changé). */
+/** ETag du bundle servi, sans télécharger le fichier : demandé à chaque page de HA. */
 const bundleTag = async (): Promise<string | null> => {
-  const res = await fetch(BUNDLE_URL, { cache: "no-cache" });
-  res.body?.cancel().catch(() => undefined);
+  const res = await fetch(BUNDLE_URL, { method: "HEAD", cache: "no-cache" });
   return res.headers.get("etag");
 };
 
@@ -53,6 +53,19 @@ const showToast = (hass: HomeAssistant): void => {
 };
 
 /**
+ * Note l'empreinte du bundle au chargement de la page (point d'entrée). Lue seulement au premier
+ * affichage d'un élément, ce serait déjà celle de la nouvelle version si la mise à jour a eu lieu
+ * entre-temps, et l'ancien code resterait affiché sans rien annoncer.
+ */
+export const noteLoadedTag = (): void => {
+  if (noted) return;
+  noted = true;
+  bundleTag()
+    .then((tag) => (loaded = tag))
+    .catch(() => undefined);
+};
+
+/**
  * Comparaison d'une empreinte relue avec celle du chargement. Si la première lecture a
  * échoué (page ouverte pendant un redémarrage de HA), l'empreinte relue devient celle du
  * chargement, sans annoncer de mise à jour (sinon plus aucune ne serait jamais annoncée).
@@ -67,9 +80,6 @@ export const compareTag = (loadedTag: string | null, tag: string | null): { load
 export const watchUpdates = (hass: HomeAssistant): void => {
   if (started) return;
   started = true;
-  bundleTag()
-    .then((tag) => (loaded = tag))
-    .catch(() => undefined);
   const check = async () => {
     try {
       const result = compareTag(loaded, await bundleTag());
@@ -79,6 +89,9 @@ export const watchUpdates = (hass: HomeAssistant): void => {
       // HA injoignable (redémarrage) : nouvel essai à la prochaine occasion.
     }
   };
+  // Page ouverte depuis un moment : une mise à jour a pu avoir lieu avant ce premier affichage.
+  if (loaded) check();
+  else noteLoadedTag();
   window.setInterval(check, CHECK_EVERY);
   hass.connection.addEventListener("ready", () => window.setTimeout(check, 5000));
   document.addEventListener("visibilitychange", () => {

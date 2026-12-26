@@ -146,6 +146,78 @@ describe("« Démarrer » selon le mode", () => {
   });
 });
 
+describe("recharge à la base au milieu d'un nettoyage", () => {
+  const recharging = () => mount("docked", { started: true, charging: true });
+  const asked = (answer: boolean) => {
+    const ask = vi.fn((_text?: string) => answer);
+    vi.stubGlobal("confirm", ask);
+    return ask;
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("rien de choisi : « Reprendre » relance la tâche sans question, même avec 2× ; « Arrêter » est possible", async () => {
+    const ask = asked(true);
+    const { el, callService } = await recharging();
+    await click(el, "2×");
+    expect(startButton(el).textContent!.trim()).toBe("Reprendre");
+    startButton(el).click();
+    await settle(el);
+    const stop = buttons(el).find((b) => b.getAttribute("aria-label") === "Arrêter")!;
+    expect(stop.disabled).toBe(false);
+    stop.click();
+    await settle(el);
+    expect(ask).not.toHaveBeenCalled();
+    expect(callService.mock.calls).toEqual([
+      ["vacuum", "start", { entity_id: "vacuum.robot" }],
+      ["vacuum", "stop", { entity_id: "vacuum.robot" }],
+    ]);
+  });
+
+  it("mode Pièces sans pièce choisie : « Reprendre » reste possible", async () => {
+    const { el } = await recharging();
+    await click(el, "Pièces");
+    expect([startButton(el).textContent!.trim(), startButton(el).disabled]).toEqual(["Reprendre", false]);
+  });
+
+  it("pièces choisies : confirmation avant de remplacer la tâche ; refusée, rien ne part", async () => {
+    const ask = asked(false);
+    const { el, callService } = await recharging();
+    await click(el, "Pièces");
+    await click(el, "Cuisine");
+    expect(startButton(el).textContent!.trim()).toBe("Nettoyer 1 pièce(s)");
+    startButton(el).click();
+    await settle(el);
+    expect(ask.mock.calls).toEqual([["Un nettoyage est en cours : le remplacer par cette action ?"]]);
+    expect(callService).not.toHaveBeenCalled();
+    ask.mockReturnValue(true);
+    startButton(el).click();
+    await settle(el);
+    expect(callService.mock.calls).toEqual([["dreame_control", "vacuum_clean_segment", { entity_id: "vacuum.robot", segments: [2], repeats: 1 }]]);
+  });
+
+  it("zones choisies : même confirmation", async () => {
+    const ask = asked(true);
+    const { el, callService } = await recharging();
+    await click(el, "Zone");
+    expect(startButton(el).textContent!.trim()).toBe("Nettoyer 1 zone(s)");
+    startButton(el).click();
+    await settle(el);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(callService.mock.calls.map((c) => c[1])).toEqual(["vacuum_clean_zone"]);
+  });
+
+  it("à la base sans tâche : les pièces partent sans question", async () => {
+    const ask = asked(false);
+    const { el, callService } = await mount("docked", { started: false });
+    await click(el, "Pièces");
+    await click(el, "Salon");
+    startButton(el).click();
+    await settle(el);
+    expect(ask).not.toHaveBeenCalled();
+    expect(callService).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("« Nettoyage complet » avec plusieurs passages", () => {
   const hint = (el: Section) => el.shadowRoot!.textContent!.includes("toutes les pièces de l'étage affiché");
   const pressed = (el: Section, text: string) => buttons(el).find((b) => b.textContent!.trim() === text)?.getAttribute("aria-pressed");

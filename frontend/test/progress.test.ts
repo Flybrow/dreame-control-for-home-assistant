@@ -1,12 +1,16 @@
-// Progression du nettoyage : pièces prévues, pièce en cours, pièces terminées (signalées par
-// le robot ou quittées après un séjour suffisant), surface restante ; rien hors nettoyage.
+// Progression du nettoyage : pièces prévues, pièce en cours, pièces terminées (suivies par
+// l'intégration ou annoncées par le robot), surface restante ; rien hors nettoyage.
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import type { TaskInfo } from "../src/api";
 import type { HassEntity } from "../src/ha-types";
 import type { MapModel } from "../src/map/model";
-import { ProgressTracker } from "../src/views/progress";
+import { ProgressTracker, withPasses } from "../src/views/progress";
 
-const vac = (state: string, cleaned_area?: number) => ({ entity_id: "vacuum.robot", state, attributes: { cleaned_area } }) as unknown as HassEntity;
+const vac = (state: string, cleaned_area?: number, attributes: Record<string, unknown> = {}) =>
+  ({ entity_id: "vacuum.robot", state, attributes: { cleaned_area, ...attributes } }) as unknown as HassEntity;
+/** Nettoyage suivi par l'intégration, avec ses pièces terminées. */
+const task = (done?: number[], area_at: number | null = null): TaskInfo => ({ repeats: 1, area_at, stall: 0, done });
 
 /** Carte factice : pièce sous le robot = pièce dont l'abscisse (écran) est la plus proche. */
 const model = (opts: { robotRoom?: number; active?: number[]; completed?: number[]; areas?: unknown[]; points?: unknown[]; empty?: boolean } = {}) =>
@@ -28,10 +32,6 @@ const model = (opts: { robotRoom?: number; active?: number[]; completed?: number
   }) as unknown as MapModel;
 
 const states = (p: ReturnType<ProgressTracker["update"]>) => p!.rooms.map((r) => `${r.name}:${r.state}`);
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 describe("progression du nettoyage", () => {
   it("hors nettoyage, sans carte ou carte vide : rien", () => {
@@ -64,28 +64,38 @@ describe("progression du nettoyage", () => {
     }
   });
 
-  it("pièces signalées terminées par le robot : terminées, gardées ensuite", () => {
-    const t = new ProgressTracker();
-    expect(states(t.update(model({ robotRoom: 2, completed: [1] }), vac("cleaning")))).toEqual(["Salon:done", "Cuisine:current", "Chambre:todo"]);
-    expect(states(t.update(model({ robotRoom: 3 }), vac("paused")))).toContain("Salon:done");
+  it("pièces terminées : celles suivies par l'intégration (page ouverte en cours de route), et celles annoncées avec la carte", () => {
+    expect(states(new ProgressTracker().update(model({ robotRoom: 3 }), vac("cleaning"), task([1, 2])))).toEqual(["Salon:done", "Cuisine:done", "Chambre:current"]);
+    expect(states(new ProgressTracker().update(model({ robotRoom: 3, completed: [1] }), vac("cleaning"), task([2])))).toEqual(["Salon:done", "Cuisine:done", "Chambre:current"]);
+    // Le robot repasse dans une pièce déjà terminée : c'est la pièce en cours.
+    expect(states(new ProgressTracker().update(model({ robotRoom: 1 }), vac("paused"), task([1])))).toEqual(["Salon:current", "Cuisine:todo", "Chambre:todo"]);
   });
 
-  it("pièce quittée après au moins une minute : terminée ; simple passage : non", () => {
-    vi.useFakeTimers();
+  it("recharge ou lavage au milieu de la tâche : progression gardée, aucune pièce en cours", () => {
     const t = new ProgressTracker();
-    t.update(model({ robotRoom: 1 }), vac("cleaning"));
-    vi.advanceTimersByTime(30_000);
-    // Passage de 30 s dans le salon : pas terminé.
-    expect(states(t.update(model({ robotRoom: 2 }), vac("cleaning")))).toEqual(["Salon:todo", "Cuisine:current", "Chambre:todo"]);
-    vi.advanceTimersByTime(60_000);
-    expect(states(t.update(model({ robotRoom: 3 }), vac("error")))).toEqual(["Salon:todo", "Cuisine:done", "Chambre:current"]);
+    const started = { started: true };
+    const before = t.update(model({ robotRoom: 2 }), vac("cleaning", 21, started), task([1]))!;
+    expect(states(before)).toEqual(["Salon:done", "Cuisine:current", "Chambre:todo"]);
+    for (const at of [vac("returning", 21, started), vac("docked", 21, started), vac("cleaning", 21, { ...started, docked: true })]) {
+      const p = t.update(model({ robotRoom: 1 }), at, task([1]));
+      expect(states(p)).toEqual(["Salon:done", "Cuisine:todo", "Chambre:todo"]);
+      expect(p!.ratio).toBe(before.ratio);
+    }
   });
 
-  it("fin du nettoyage : tout est oublié pour le suivant", () => {
+  it("tâche finie (« started » faux) : rien, même en erreur à la base ou pendant un lavage ; cartographie : rien", () => {
+    const over = { started: false, docked: true };
+    for (const state of ["docked", "returning", "error", "cleaning"]) expect(new ProgressTracker().update(model(), vac(state, 42, over))).toBeUndefined();
+    expect(new ProgressTracker().update(model(), vac("docked", 0, { started: true, mapping: true }))).toBeUndefined();
+  });
+
+  it("nouveau nettoyage sans arrêt (temps reparti de zéro) : les pièces du précédent ne sont plus cochées, même avant la nouvelle carte", () => {
     const t = new ProgressTracker();
-    t.update(model({ completed: [1] }), vac("cleaning"));
-    expect(t.update(model(), vac("returning"))).toBeUndefined();
-    expect(states(t.update(model(), vac("cleaning")))).toEqual(["Salon:todo", "Cuisine:todo", "Chambre:todo"]);
+    const at = (minutes: number) => vac("cleaning", minutes, { started: true, cleaning_time: minutes });
+    const previous = model({ robotRoom: 3, completed: [1] });
+    expect(states(t.update(previous, at(25), task([1, 2], 24)))).toEqual(["Salon:done", "Cuisine:done", "Chambre:current"]);
+    expect(states(t.update(previous, at(0), task([1, 2], 24)))).toEqual(["Salon:todo", "Cuisine:todo", "Chambre:current"]);
+    expect(states(t.update(model({ robotRoom: 1 }), at(5), task(undefined, 5)))).toEqual(["Salon:current", "Cuisine:todo", "Chambre:todo"]);
   });
 
   it("robot hors des pièces : aucune en cours", () => {
@@ -95,7 +105,6 @@ describe("progression du nettoyage", () => {
 });
 
 describe("plusieurs passages (relevés réels, D10 Plus)", () => {
-  type Task = { repeats: number | null; area_at: number | null; stall?: number };
   const cleaning = (minutes: number, cleaned: number) =>
     ({ entity_id: "vacuum.robot", state: "cleaning", attributes: { cleaned_area: cleaned, cleaning_time: minutes } }) as unknown as HassEntity;
   /** Carte : Séjour 20,6 m² et Cuisine 19,8 m² ; pièces prévues `active`. */
@@ -107,7 +116,7 @@ describe("plusieurs passages (relevés réels, D10 Plus)", () => {
         { id: 2, name: "Cuisine", area: 19.8, x: 200 },
       ],
     }) as unknown as MapModel;
-  const run = (active: number[], minutes: number, cleaned: number, task: Task | null) =>
+  const run = (active: number[], minutes: number, cleaned: number, task: TaskInfo | null) =>
     new ProgressTracker().update(home(active), cleaning(minutes, cleaned), task)!;
 
   // 13/12 : Cuisine, 3 passages ; 19 m² atteints à 15 min, puis figés jusqu'à la fin (36 min).
@@ -194,5 +203,11 @@ describe("plusieurs passages (relevés réels, D10 Plus)", () => {
     expect(run([2], 20, 19, null).ratio).toBeCloseTo(0.95);
     const noTime = new ProgressTracker().update(home([2]), { entity_id: "vacuum.robot", state: "cleaning", attributes: { cleaned_area: 19 } } as unknown as HassEntity, { repeats: 3, area_at: 15 })!;
     expect(noTime.ratio).toBeCloseTo(0.95);
+  });
+
+  it("robot plus lent que prévu : jamais 100 % avant la fin", () => {
+    // Surface couverte et temps largement écoulé : l'estimation seule donnerait 100 %.
+    const late = withPasses({ rooms: [], total: 20, cleaned: 20 }, 90, { repeats: 3, area_at: 15, stall: 0 });
+    expect(late.ratio).toBe(0.99);
   });
 });

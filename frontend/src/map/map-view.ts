@@ -47,6 +47,8 @@ interface ShapeDrag {
   start: [number, number];
   /** Position de départ à l'écran (px) : sans déplacement, c'est un simple toucher. */
   startPx: { x: number; y: number };
+  /** Dernière position du doigt (plan de la carte), pour un pincement commencé sur la forme. */
+  at: { x: number; y: number };
   /** Tolérance (px) avant de considérer un déplacement : plus fine à la souris qu'au doigt. */
   slop: number;
   /** Déplacement commencé (définitif pour ce geste) : la forme suit le pointeur. */
@@ -196,7 +198,9 @@ export class DcMapView extends LitElement {
     super.disconnectedCallback();
     this._resize?.disconnect();
     this._robot.stop();
+    // Indication partie avec sa minuterie : elle resterait affichée au retour de la carte.
     window.clearTimeout(this._hintTimer);
+    this._hint = undefined;
     window.clearTimeout(this._holdTimer);
     // Glissé d'une forme interrompu par le retrait : il ne doit pas survivre (il bloquerait le défilement).
     this._drag = undefined;
@@ -387,6 +391,7 @@ export class DcMapView extends LitElement {
   private _onPointerDown(ev: PointerEvent): void {
     if (ev.pointerType === "mouse" && ev.button !== 0) return;
     if (!this._tapOnly(ev)) (ev.currentTarget as Element).setPointerCapture(ev.pointerId);
+    if (!ev.isPrimary) this._releaseShape();
     const p = this._local(ev);
     this._pointers.set(ev.pointerId, p);
     window.clearTimeout(this._holdTimer);
@@ -566,6 +571,8 @@ export class DcMapView extends LitElement {
   private _onShapeDown(ev: PointerEvent, shape: Shape, mode: ShapeDrag["mode"]): void {
     // Clic droit, molette : ni déplacement ni toucher (comme sur la carte).
     if (ev.pointerType === "mouse" && ev.button !== 0) return;
+    // Deuxième doigt : pincement de la carte, qui reçoit l'appui.
+    if (!ev.isPrimary && (this._drag || this._pointers.size)) return;
     ev.stopPropagation();
     (ev.currentTarget as Element).setPointerCapture(ev.pointerId);
     this._drag = {
@@ -573,6 +580,7 @@ export class DcMapView extends LitElement {
       mode,
       start: this._mmAt(ev),
       startPx: { x: ev.clientX, y: ev.clientY },
+      at: this._local(ev),
       slop: ev.pointerType === "mouse" ? MOUSE_SHAPE_SLOP : TAP_TOLERANCE,
       moved: false,
       t: Date.now(),
@@ -585,6 +593,7 @@ export class DcMapView extends LitElement {
     const drag = this._drag;
     if (!drag || drag.pointerId !== ev.pointerId) return;
     ev.stopPropagation();
+    drag.at = this._local(ev);
     // Tant que le pointeur reste dans la tolérance, la forme ne bouge pas (un toucher reste un toucher).
     if (!drag.moved && Math.hypot(ev.clientX - drag.startPx.x, ev.clientY - drag.startPx.y) < drag.slop) return;
     const [x, y] = this._mmAt(ev);
@@ -593,6 +602,14 @@ export class DcMapView extends LitElement {
         ? translate(drag.original, x - drag.start[0], y - drag.start[1])
         : moveHandle(drag.original, drag.mode, x, y);
     this._drag = { ...drag, moved: true, current };
+  }
+
+  /** Un deuxième doigt se pose : la forme tenue reprend sa place, son doigt compte pour le pincement. */
+  private _releaseShape(): void {
+    const drag = this._drag;
+    if (!drag) return;
+    this._drag = undefined;
+    this._pointers.set(drag.pointerId, drag.at);
   }
 
   private _onShapeUp(ev: PointerEvent): void {

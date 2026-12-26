@@ -4,7 +4,7 @@
 
 import { html, nothing } from "lit";
 import { property, query, state } from "lit/decorators.js";
-import { type DeviceInfo, isAdmin, type MapEvent, roomNamesFor, subscribeLocalMap, subscribeNativeMap, vacuumOf } from "../api";
+import { batteryOf, type DeviceInfo, isAdmin, type MapEvent, roomNamesFor, subscribeLocalMap, subscribeNativeMap, vacuumOf } from "../api";
 import { LocalMapFeed, localFloorOf, zonesOf } from "../map/local-map";
 import type { HassEntity } from "../ha-types";
 import { deepActiveElement } from "../focus";
@@ -28,6 +28,7 @@ import { SECTIONS, type Section } from "./sections";
 import "./temp-map-banner";
 import { MapToolsMenu, readMapFlag, renderMapTools, saveMapFlag } from "./map-tools";
 import { MapSubscription } from "./map-subscription";
+import { isDocked, stateText } from "./vacuum-actions";
 import { HoldMenu } from "./hold-menu";
 import { SectionLoader } from "./section-loader";
 import { renderLinesSkeleton, renderMapSkeleton } from "./skeleton";
@@ -43,12 +44,14 @@ export abstract class ViewBase extends DcElement {
 
   @state() protected _model?: MapModel;
   @state() protected _error = false;
+  /** Abonné depuis un moment sans aucune carte : le robot n'en a pas. */
+  @state() private _noMap = false;
   /** Carte affichée mais plus mise à jour (réabonnement en échec, nouvel essai en cours). */
   /** Dernière carte reçue (pour la reconstruire, par ex. plus petite après un refus de canvas). */
   private _lastMap?: MapEvent;
 
   private _buildModel(ev: MapEvent): MapModel {
-    return new MapModel(ev.map, roomNamesFor(ev.map, ev.names, this._vacuum), this._vacuum?.state === "docked");
+    return new MapModel(ev.map, roomNamesFor(ev.map, ev.names, this._vacuum), isDocked(this._vacuum));
   }
 
   @state() protected _stale = false;
@@ -124,6 +127,7 @@ export abstract class ViewBase extends DcElement {
       this._obstacle = undefined;
       this._hold = undefined;
       this._error = false;
+      this._noMap = false;
       this._stale = false;
     },
     opened: (hass, entry) => {
@@ -146,6 +150,11 @@ export abstract class ViewBase extends DcElement {
       // Une carte est déjà affichée mais n'est plus mise à jour : le dire, sans l'effacer.
       this._stale = !!this._model;
     },
+    empty: () => {
+      // Réabonné après un échec : ce n'est plus lui qu'il faut annoncer.
+      this._error = false;
+      this._noMap = true;
+    },
   });
   private _themeKey = "";
   /** Section affichée : même instance tant que l'onglet et le robot ne changent pas. */
@@ -154,7 +163,7 @@ export abstract class ViewBase extends DcElement {
 
   /** Page rechargée ou fermée avec des modifications non enregistrées : le navigateur demande. */
   private _onBeforeUnload = (ev: BeforeUnloadEvent) => {
-    if (!this._sectionEl?.isDirty()) return;
+    if (!this.hasUnsaved()) return;
     ev.preventDefault();
     ev.returnValue = "";
   };
@@ -263,12 +272,17 @@ export abstract class ViewBase extends DcElement {
     return true;
   }
 
+  /** La section affichée a des modifications non enregistrées. */
+  hasUnsaved(): boolean {
+    return !!this._sectionEl?.isDirty();
+  }
+
   /**
    * Quitter la section affichée (onglet, robot, fenêtre fermée) : si elle a des
    * modifications non enregistrées, l'utilisateur confirme d'abord.
    */
   confirmLeave(): boolean {
-    return !this._sectionEl?.isDirty() || confirm(this.t("unsaved_confirm"));
+    return !this.hasUnsaved() || confirm(this.t("unsaved_confirm"));
   }
 
   /** Ouvre un onglet puis agit sur sa section (une fois affichée). */
@@ -408,17 +422,17 @@ export abstract class ViewBase extends DcElement {
     el.model = this._model;
     el.mapView = this._mapView;
     el.localFloor = localFloorOf(this._localFeed.floors, this._model?.floorId);
+    el.localFloors = this._localFeed.floors;
     return el;
   }
 
   private _renderStatus(vac: HassEntity) {
     const a = vac.attributes;
-    const battery = a.battery_level ?? a.battery;
-    const state = this.hass?.formatEntityState?.(vac) ?? vac.state;
+    const battery = batteryOf(vac);
     return html`
       <div class="status">
-        <span class="chip state">${state}</span>
-        ${battery != null ? html`<span class="chip">${icon(mdiBattery, 16)} ${battery} %</span>` : nothing}
+        <span class="chip state">${stateText(this.hass, vac)}</span>
+        ${battery !== undefined ? html`<span class="chip">${icon(mdiBattery, 16)} ${battery} %</span>` : nothing}
         ${a.cleaned_area ? html`<span class="chip">${icon(mdiFloorPlan, 16)} ${a.cleaned_area} m²</span>` : nothing}
         ${a.cleaning_time ? html`<span class="chip">${icon(mdiTimerOutline, 16)} ${a.cleaning_time} min</span>` : nothing}
         ${this._progress?.ratio !== undefined ? html`<span class="chip">${icon(mdiBroom, 16)} ${Math.round(this._progress.ratio * 100)} %</span>` : nothing}
@@ -437,6 +451,8 @@ export abstract class ViewBase extends DcElement {
     const mapState = this._mapState;
     const model = this._overrideModel(mapState) ?? this._model;
     const local = localFloorOf(this._localFeed.floors, model?.floorId);
+    // Aperçu (historique, récupération) : ses numéros de pièce ne sont pas ceux du nettoyage en cours.
+    const roomStates = mapState.override ? undefined : this._roomStates;
     return html`
       ${model && !model.empty
         ? html`<dc-map-view
@@ -483,9 +499,9 @@ export abstract class ViewBase extends DcElement {
               haptic("medium");
               this._hold = e.detail;
             }}
-            .roomStates=${this._roomStates}
+            .roomStates=${roomStates}
           ></dc-map-view>`
-        : this._error || model
+        : this._error || this._noMap || model
           ? html`<div class="message">${this._error ? this.t("map_error") : this.t("empty_map")}</div>`
           : renderMapSkeleton(this.t("loading_map"))}
       ${this._stale && !mapState.override ? html`<div class="chip stale" role="status">${this.t("map_stale")}</div>` : nothing}

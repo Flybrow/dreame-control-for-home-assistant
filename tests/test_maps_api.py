@@ -1,13 +1,15 @@
 """Restauration d'une version de récupération après sauvegarde de la carte."""
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
-from custom_components.dreame_control.control import maps_api
+from custom_components.dreame_control.control import maps_api, robot_ops
 from custom_components.dreame_control.control.robot_ops import RobotError
-from tests.helpers import serving
+from custom_components.dreame_control.dreame.types import DreameVacuumProperty as P
+from tests.helpers import robot_answers, serving
 
 
 def _device(versions, backup=True):
@@ -15,9 +17,20 @@ def _device(versions, backup=True):
     restored = []
     device = SimpleNamespace(
         capability=SimpleNamespace(backup_map=backup),
-        status=SimpleNamespace(map_data_list={3: map_data}, selected_map=SimpleNamespace(map_id=3)),
-        restore_map=lambda index, map_id: restored.append((index, map_id)) or {"code": 0},
+        status=SimpleNamespace(
+            map_data_list={3: map_data}, selected_map=SimpleNamespace(map_id=3), started=False, map_recovery_status=0
+        ),
+        _answers={},
+        _request_properties=lambda properties: None,
     )
+
+    def restore(index, map_id):
+        restored.append((index, map_id))
+        robot_answers(device, P.MAP_RECOVERY_STATUS, 2)
+        robot_answers(device, P.MAP_RECOVERY_STATUS, 3)  # réussie
+        return [{"code": 0}]
+
+    device.restore_map = restore
     return device, map_data, restored
 
 
@@ -115,6 +128,72 @@ async def test_refused_restore_of_other_floor_reselects_previous_floor(hass):
     assert selected == [3, 5]
 
 
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [(lambda d: setattr(d.status, "started", True), "nettoyage"), (lambda d: setattr(d, "disconnected", True), "rechargée")],
+    ids=["nettoyage parti", "intégration rechargée"],
+)
+async def test_previous_floor_is_not_reselected_at_a_bad_time(hass, caplog, change, reason):
+    # La sauvegarde dure jusqu'à 90 s : une programmation du robot peut partir entre-temps. Le
+    # changement d'étage serait alors refusé à l'utilisateur ; il n'est pas envoyé non plus ici.
+    device, _, restored = _device(["a", "b"])
+    device.status.selected_map = SimpleNamespace(map_id=5)
+    selected = _switching(device)
+
+    async def backup(_hass, dev, map_id):
+        dev.set_selected_map(map_id)
+        change(dev)
+        raise RobotError("backup_failed", "no proof")
+
+    with patch.object(maps_api, "backup_map", backup), pytest.raises(RobotError, match="no proof"):
+        await maps_api._restore(hass, device, {"index": 1, "map_id": 3, "skip_backup": False})
+    assert selected == [3] and not restored
+    assert "étage 5 non resélectionné" in caplog.text and reason in caplog.text
+
+
+async def test_restore_accepted_then_failed_by_the_robot(hass, hass_ws_client, monkeypatch):
+    """Le robot accepte la demande (code 0), puis n'y arrive pas : l'échec est signalé (« Carte
+    restaurée » était annoncé), la vraie carte est relue et l'étage d'avant resélectionné."""
+    real_sleep = asyncio.sleep
+    device, _, _ = _device(["a", "b"], backup=False)
+    device.device_connected = True
+    device.status.selected_map = SimpleNamespace(map_id=5)
+    selected, asked = _switching(device), []
+    device._map_manager = SimpleNamespace(
+        request_next_map_list=lambda: asked.append("list"), request_next_map=lambda new: asked.append("map")
+    )
+    states = []
+
+    async def sleep(_):
+        if states:
+            robot_answers(device, P.MAP_RECOVERY_STATUS, states.pop(0))
+        await real_sleep(0)
+
+    monkeypatch.setattr(robot_ops, "asyncio", SimpleNamespace(sleep=sleep, Lock=asyncio.Lock))
+
+    def restore(index, map_id):
+        device.set_selected_map(map_id)
+        device.status.map_recovery_status = 2  # noté par le pilote à l'envoi
+        return [{"code": 0}]
+
+    device.restore_map = restore
+    maps_api.register(hass)
+    client = await hass_ws_client(hass)
+    request = {"type": "dreame_control/maps/action", "entry_id": "e", "op": "restore", "map_id": 3, "index": 1, "name": "a"}
+    with serving(maps_api, device):
+        states[:] = [2, 2, 4]
+        await client.send_json({"id": 1, **request})
+        assert (await client.receive_json())["error"]["code"] == "restore_failed"
+        assert asked == ["list", "map"] and selected == [3, 5]
+        asked.clear()
+        # Aucun résultat lu : envoyée, pas encore confirmée ; l'étage choisi reste, la carte du
+        # robot est relue (le pilote montre déjà la version demandée).
+        states[:] = [0]
+        await client.send_json({"id": 2, **request})
+        assert (await client.receive_json())["result"] == {"confirmed": False}
+    assert asked == ["list", "map"] and selected == [3, 5, 3]
+
+
 async def test_failed_restore_on_same_floor_does_not_reselect(hass):
     device, _, _ = _device(["a", "b"])
     selected = _switching(device)
@@ -132,8 +211,6 @@ async def test_restore_end_to_end_by_name(hass, hass_ws_client):
     # fichier, plus par son numéro ; la réponse du robot (une liste) est vérifiée.
     device, map_data, restored = _device(["a", "b"], backup=False)
     device.device_connected = True
-    device.status.started = False
-    device.restore_map = lambda index, map_id: restored.append((index, map_id)) or [{"code": 0}]
     maps_api.register(hass)
     client = await hass_ws_client(hass)
     with serving(maps_api, device):
@@ -142,7 +219,7 @@ async def test_restore_end_to_end_by_name(hass, hass_ws_client):
             {"id": 1, "type": "dreame_control/maps/action", "entry_id": "e", "op": "restore", "map_id": 3, "index": 2, "name": "b"}
         )
         msg = await client.receive_json()
-        assert msg["success"], msg
+        assert msg["result"] == {"confirmed": True}, msg
         assert restored == [(3, 3)]
         # Version disparue : refus explicite, aucune restauration.
         await client.send_json(
@@ -242,7 +319,8 @@ def _preview_device(versions):
     return device, map_data, read
 
 
-def _fake_payload(_device, map_data, _icon_set, *_args):
+def _fake_payload(coordinator, map_data, _icon_set, *_args):
+    assert coordinator.device.get_map_for_render  # le coordinateur, qui traduit les noms : pas l'appareil
     return '{"map":{"version":%d},"names":{"1":"Séjour"}}' % map_data.index
 
 

@@ -138,6 +138,16 @@ describe("réglages du robot de la programmation", () => {
     expect(patch).toHaveBeenLastCalledWith({ settings: { carpet_boost: false } });
   });
 
+  it("réglage désactivé dans HA : dit sous son choix, plus une fois retiré", () => {
+    const { ctx } = robot();
+    const off = ["dc:set:cleaning_mode", "dc:set:carpet_boost"];
+    const hints = (settings: SimpleSchedule["settings"]) =>
+      [...draw(renderScheduleSettings(ctx, { ...newSchedule(), settings, off }, true)).querySelectorAll(".hint")].filter((h) => h.textContent === fr("extra_off"));
+    expect(hints({ cleaning_mode: "sweeping", carpet_boost: false })).toHaveLength(2);
+    expect(hints({ carpet_boost: false }).map((h) => h.previousElementSibling!.querySelector(".row-label")!.textContent!.trim())).toEqual(["Tapis"]);
+    expect(hints({})).toEqual([]);
+  });
+
   it("aucun réglage proposé par le robot : rien d'affiché", () => {
     const { ctx } = makeCtx();
     expect(draw(renderScheduleSettings(ctx, newSchedule(), false)).querySelector("details")).toBeNull();
@@ -223,6 +233,16 @@ describe("bloc « Conditions »", () => {
     const div = draw(renderConditionsBlock(ctx, newSchedule(), undefined, undefined));
     div.querySelector<HTMLButtonElement>(`button[aria-label="${fr("not_today")}"]`)!.click();
     expect(patch).toHaveBeenLastCalledWith({ notToday: true });
+  });
+
+  it("présence ou « pas deux fois » désactivées dans HA : dit, seulement pour le choix en cours", () => {
+    const { ctx } = makeCtx([], { device: { entities: { sensor: { cleaning_history: "sensor.robot_history" } } } });
+    const count = (patch: Partial<SimpleSchedule>) =>
+      [...draw(renderConditionsBlock(ctx, { ...newSchedule(), ...patch }, undefined, undefined)).querySelectorAll(".hint")].filter((h) => h.textContent === fr("extra_off")).length;
+    expect(count({ presence: "skip", notToday: true, off: ["dc:away", "dc:not_today"] })).toBe(2);
+    expect(count({ presence: "wait", off: ["dc:wait_away"] })).toBe(1);
+    expect(count({ presence: "wait", off: ["dc:away", "dc:not_today"] })).toBe(0);
+    expect(count({ presence: "any", off: ["dc:away"] })).toBe(0);
   });
 
   it("condition ajoutée : modifiée puis retirée", () => {

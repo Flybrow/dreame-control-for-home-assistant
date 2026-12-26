@@ -24,7 +24,8 @@ const hhmm = (v: unknown) => (typeof v === "string" && /^\d{2}:\d{2}(:\d{2})?$/.
 /** Durée HA (« 00:10:00 », secondes, { minutes… }) en minutes ; undefined si illisible. */
 const durationMinutes = (v: unknown): number | undefined => {
   if (v == null) return undefined;
-  if (typeof v === "number") return Math.round(v / 60);
+  // Nombre seul, même entre guillemets : des secondes pour HA (« 30 » n'est pas 30 heures).
+  if (typeof v === "number" || (typeof v === "string" && /^[-+]?\d+(\.\d+)?$/.test(v.trim()))) return Math.round(Number(v) / 60);
   if (typeof v === "string") {
     // « -01:30:00 » : le signe porte sur toute la durée.
     const sign = v.trim().startsWith("-") ? -1 : 1;
@@ -39,6 +40,15 @@ const durationMinutes = (v: unknown): number | undefined => {
   }
   return undefined;
 };
+
+/** Heure ou événement, avec son décalage éventuel : « coucher du soleil (+15 min) ». */
+const withOffset = (ctx: DescribeContext, text: string, offset: unknown) => {
+  const minutes = durationMinutes(offset);
+  return minutes ? `${text} (${minutes < 0 ? "-" : "+"}${ctx.t("minutes_short", { count: Math.abs(minutes) })})` : text;
+};
+
+/** Heure d'un déclencheur : en clair, ou celle d'une entité ({ entity_id, offset }). */
+const timeOf = (ctx: DescribeContext, at: any) => (at?.entity_id ? withOffset(ctx, ctx.name(String(at.entity_id)), at.offset) : hhmm(at));
 
 const entities = (ctx: DescribeContext, v: unknown) => list(v).map((e) => ctx.name(String(e))).join(", ");
 
@@ -72,7 +82,7 @@ export function describeTrigger(raw: Record<string, any>, ctx: DescribeContext):
   const kind = raw?.trigger ?? raw?.platform;
   switch (kind) {
     case "time": {
-      const text = ctx.t("desc_at", { times: list(raw.at).map(hhmm).join(", ") });
+      const text = ctx.t("desc_at", { times: list(raw.at).map((at) => timeOf(ctx, at)).join(", ") });
       return raw.weekday ? `${text} (${days(ctx, raw.weekday)})` : text;
     }
     case "state":
@@ -95,11 +105,8 @@ export function describeTrigger(raw: Record<string, any>, ctx: DescribeContext):
     }
     case "template":
       return withFor(ctx, entitiesOfTemplate(raw.value_template) !== null ? ctx.t("desc_trigger_away") : ctx.t("desc_trigger_template"), raw);
-    case "sun": {
-      const minutes = durationMinutes(raw.offset);
-      const text = ctx.t("desc_trigger_sun", { event: sunEvent(ctx, raw.event) });
-      return minutes ? `${text} (${minutes < 0 ? "-" : "+"}${ctx.t("minutes_short", { count: Math.abs(minutes) })})` : text;
-    }
+    case "sun":
+      return withOffset(ctx, ctx.t("desc_trigger_sun", { event: sunEvent(ctx, raw.event) }), raw.offset);
     case "zone":
       return ctx.t(raw.event === "leave" ? "desc_trigger_zone_leave" : "desc_trigger_zone_enter", { entity: entities(ctx, raw.entity_id), zone: ctx.name(String(raw.zone)) });
     case "homeassistant":

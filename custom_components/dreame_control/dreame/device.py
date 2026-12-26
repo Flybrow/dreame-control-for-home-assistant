@@ -386,6 +386,7 @@ class DreameVacuumDevice:
         self._last_map_request: float = 0  # Last map request trigger time
         self._last_change: float = 0  # Last property change time
         self._last_active: float = 0  # Last active state change time
+        self._next_login: float = 0  # Next attempt to log in to the cloud, at the earliest
         self._last_resting_poll: float | None = None  # Last forced read of a resting robot
         self._last_update_failed: float = None  # Last update failed time
         self._cleaning_history_update: float = 0  # Cleaning history update time
@@ -399,6 +400,7 @@ class DreameVacuumDevice:
         self._error_callback = None  # External update failed callback
         # External update callbacks for specific device property
         self._property_update_callback = {}
+        self._answers: dict[int, Any] = {}  # Values answered by the robot, for the awaited properties
         self._update_timer: RestartableTimer = None  # Update schedule timer
         self._keep_alive_timer: RestartableTimer = None  # Keep alive request timer
         self._water_tank: bool = False
@@ -631,6 +633,7 @@ class DreameVacuumDevice:
                 continue
             if prop["code"] == 0 and "value" in prop:
                 value = prop["value"]
+                self._answers.get(did, []).append(value)
                 if did == DreameVacuumProperty.TASK_STATUS.value and self._repeats_ended_task(value, properties):
                     continue
                 dirty = self._dirty_data.get(did)
@@ -1342,7 +1345,11 @@ class DreameVacuumDevice:
 
     def _task_status_changed(self, previous_task_status: Any = None) -> None:
         """Task status is a very important property and must be listened to trigger necessary actions when a task started or ended"""
-        if previous_task_status is not None:
+        if previous_task_status is None:
+            self.status.cleanup_started = self.status.started and not (
+                self.status.fast_mapping or self.status.cruising
+            )
+        else:
             if previous_task_status in DreameVacuumTaskStatus._value2member_map_:
                 previous_task_status = DreameVacuumTaskStatus(previous_task_status)
 
@@ -1522,6 +1529,7 @@ class DreameVacuumDevice:
 
             if (
                 not self.capability.cruising
+                and self.status.go_to_zone
                 and status == DreameVacuumStatus.BACK_HOME
                 and previous_status == DreameVacuumStatus.ZONE_CLEANING
                 and self.status.started
@@ -2085,7 +2093,7 @@ class DreameVacuumDevice:
                         pass
 
                     if self._ready:
-                        for k, v in copy.deepcopy(self.status._history_map_data).items():
+                        for k in list(self.status._history_map_data):
                             found = False
                             if self.status._cleaning_history:
                                 for item in self.status._cleaning_history:
@@ -2594,6 +2602,9 @@ class DreameVacuumDevice:
         """Connect to the device api."""
         _LOGGER.info("Connecting to device")
         info = self._protocol.connect(self._message_callback, self._connected_callback)
+        if self.disconnected:  # Unloaded meanwhile: close what was just opened
+            self._protocol.disconnect()
+            return
         if info:
             self.info = DreameVacuumDeviceInfo(info)
             if self.mac is None:
@@ -2677,7 +2688,10 @@ class DreameVacuumDevice:
                 if self._protocol.connected:
                     self._map_manager.schedule_update(5)
 
-                self.token, self.host = self._protocol.cloud.get_info(self.mac)
+                token, host = self._protocol.cloud.get_info(self.mac)
+                if self._ready and not (token and host):
+                    return  # No device list for now: the known address still holds
+                self.token, self.host = token, host
                 if not self._protocol.dreame_cloud:
                     self._protocol.set_credentials(self.host, self.token, self.mac, self.account_type)
 
@@ -3759,8 +3773,11 @@ class DreameVacuumDevice:
         """Get properties from the device."""
         _LOGGER.debug("Device update: %s", self._update_interval)
 
-        if not self.cloud_connected:
+        cloud = self._protocol.cloud
+        if cloud and not cloud.logged_in and not self.auth_failed and time.monotonic() >= self._next_login:
             self.connect_cloud()
+            soon = self._protocol.prefer_cloud and not cloud.logged_in
+            self._next_login = time.monotonic() + (10 if soon else 60)
 
         if not self.device_connected:
             self.connect_device()
@@ -4870,6 +4887,7 @@ class DreameVacuumDevice:
             if self.capability.cleaning_progress:
                 self._update_property(DreameVacuumProperty.CLEANING_PROGRESS, 0)
         elif self.status.paused and not self.status.cruising:
+            self._ignore_older_readings(True)
             self._update_property(DreameVacuumProperty.STATUS, DreameVacuumStatus.CLEANING.value)
 
             if self.status.task_status is not DreameVacuumTaskStatus.COMPLETED:
@@ -7287,15 +7305,26 @@ class DreameVacuumDevice:
             if walls_info:
                 return self.update_map_data_async(walls_info)
 
+    def _change_map(self, parameters: dict[str, Any], change: str, *args) -> dict[str, Any] | None:
+        """Envoie un changement de carte ; la copie locale ne suit que si le robot l'accepte."""
+        response = self.update_map_data(parameters)
+        if response and self._map_manager:
+            try:
+                getattr(self._map_manager.editor, change)(*args)
+            except Exception as ex:
+                _LOGGER.warning("%s accepted by the robot, shown with its next map: %s", change, ex)
+                self._map_manager.request_next_map_list()
+            self._property_changed(False)
+        return response
+
     def set_selected_map(self, map_id: int) -> dict[str, Any] | None:
         """Change currently selected map when multi floor map is enabled."""
         if self._map_manager:
             map_data_list = self.status.map_data_list
             if not map_data_list or map_id not in map_data_list:
                 raise NotFoundException(item="map", id=map_id)
-            self._map_manager.editor.set_selected_map(map_id)
         self._map_select_time = time.time()
-        return self.update_map_data({"sm": {}, "mapid": map_id})
+        return self._change_map({"sm": {}, "mapid": map_id}, "set_selected_map", map_id)
 
     def delete_map(self, map_id: int = None) -> dict[str, Any] | None:
         """Delete a map."""
@@ -7321,40 +7350,35 @@ class DreameVacuumDevice:
             if self.status.multi_map:
                 if not map_id and self._map_manager.selected_map:
                     map_id = self._map_manager.selected_map.map_id
-                self._map_manager.editor.delete_map(map_id)
+                deleted = map_id
+            elif self._map_manager.selected_map and map_id == self._map_manager.selected_map.map_id:
+                deleted = None  # All the local maps
             else:
-                if self._map_manager.selected_map and map_id == self._map_manager.selected_map.map_id:
-                    self._map_manager.editor.delete_map()
-                else:
-                    self._map_manager.editor.delete_map(map_id)
+                deleted = map_id
+        else:
+            deleted = map_id
         parameters = {"cm": {}}
         if map_id:
             parameters["mapid"] = map_id
-        return self.update_map_data(parameters)
+        return self._change_map(parameters, "delete_map", deleted)
 
     def save_temporary_map(self) -> dict[str, Any] | None:
         """Replace new map with an old one when multi floor map is disabled."""
         if self.status.has_temporary_map:
-            if self._map_manager:
-                self._map_manager.editor.save_temporary_map()
-            return self.update_map_data({"cw": 5})
+            return self._change_map({"cw": 5}, "save_temporary_map")
 
     def discard_temporary_map(self) -> dict[str, Any] | None:
         """Discard new map when device have reached maximum number of maps it can store."""
         if self.status.has_temporary_map:
-            if self._map_manager:
-                self._map_manager.editor.discard_temporary_map()
-            return self.update_map_data({"cw": 0})
+            return self._change_map({"cw": 0}, "discard_temporary_map")
 
     def replace_temporary_map(self, map_id: int = None) -> dict[str, Any] | None:
         """Replace new map with an old one when device have reached maximum number of maps it can store."""
         if self.status.has_temporary_map:
-            if self._map_manager:
-                self._map_manager.editor.replace_temporary_map(map_id)
             parameters = {"cw": 1}
             if map_id:
                 parameters["mapid"] = map_id
-            return self.update_map_data(parameters)
+            return self._change_map(parameters, "replace_temporary_map", map_id)
 
     def restore_map_from_file(self, map_url: int, map_id: int = None) -> dict[str, Any] | None:
         map_recovery_status = self.status.map_recovery_status
@@ -7444,11 +7468,15 @@ class DreameVacuumDevice:
                     raise InvalidActionException(key="map_recovery_failed", error=f"file url {object_name}")
 
                 if file == None:
-                    raise InvalidActionException(key="map_recovery_failed", error=f"download {map_url}")
+                    raise InvalidActionException(key="map_recovery_failed", error=f"download {object_name}")
 
                 response = self.restore_map_from_file(map_url, map_id)
                 if response and response[0]["code"] == 0:
-                    self._map_manager.editor.restore_map(recovery_map_info)
+                    try:
+                        self._map_manager.editor.restore_map(recovery_map_info)
+                    except Exception as ex:
+                        _LOGGER.warning("Restored map can not be displayed yet: %s", ex)
+                        self._map_manager.request_next_map_list()
                 return response
             raise InvalidActionException(key="invalid_recovery_map", parameter="object_name", value=object_name)
 
@@ -10177,6 +10205,8 @@ class DreameVacuumDeviceStatus:
                         "%Y-%m-%d %H:%M" if datetime.now().year != history.date.year else "%m-%d %H:%M",
                         time.localtime(history.date.timestamp()),
                     )
+                    if date in list:
+                        date = f'{date}:{history.date.second:02d}'
                     list[date] = {
                         ATTR_TIMESTAMP: history.date.timestamp(),
                         ATTR_CLEANING_TIME: f"{history.cleaning_time} min",
@@ -10229,6 +10259,8 @@ class DreameVacuumDeviceStatus:
                         "%Y-%m-%d %H:%M" if datetime.now().year != history.date.year else "%m-%d %H:%M",
                         time.localtime(history.date.timestamp()),
                     )
+                    if date in list:
+                        date = f'{date}:{history.date.second:02d}'
                     list[date] = {
                         ATTR_TIMESTAMP: history.date.timestamp(),
                         ATTR_CRUISING_TIME: f"{history.cleaning_time} min",

@@ -1,6 +1,7 @@
 """Ajouts de carte gardés par HA (image de fond, zones de nettoyage) : lecture pour tous, modification par
 les administrateurs, images remplacées supprimées, cartes ouvertes prévenues."""
 
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dreame_control.const import DOMAIN
@@ -316,3 +317,14 @@ async def test_failed_image_deletion_does_not_block(hass, caplog):
     await local.async_set_background(1, None)
     assert await local.async_floors() == {}
     assert f"image de fond {IMG_A} non supprimée : disque plein" in caplog.text
+
+
+async def test_zone_changes_reach_the_voice_sentences(hass):
+    """Zone ajoutée, renommée ou retirée : le signal écouté par les phrases Assist est envoyé
+    (test_assist.py l'envoie lui-même, sans passer par l'enregistrement des zones)."""
+    seen = []
+    stop = async_dispatcher_connect(hass, local_map_api.SIGNAL_ANY_UPDATED, lambda: seen.append(True))
+    await local_map_api.get_local_map(hass, "e").async_set_zones(3, [SOFA])
+    await hass.async_block_till_done()
+    stop()
+    assert seen == [True]

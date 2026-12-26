@@ -64,6 +64,15 @@ describe("graphique d'activité : données", () => {
     expect(root(el).querySelectorAll("text.axis")).toHaveLength(6);
   });
 
+  it("non-administrateur : plan de bascule (réservé) jamais demandé, chaque refus serait une erreur au journal de HA", async () => {
+    const { hass, callWS } = fakeHass({ admin: false });
+    const el = document.createElement("dc-stats-chart") as Chart;
+    Object.assign(el, { hass, device: fakeDevice({ sensor: SENSORS }) });
+    document.body.append(el);
+    await settle(el);
+    expect(callWS.mock.calls.map(([msg]) => msg.type)).toEqual(["recorder/statistics_during_period"]);
+  });
+
   it("baisse d'un compteur (remise à zéro) : comptée 0, pas en négatif", async () => {
     const now = Date.now();
     const { el } = await mount((r) => answer(r.statistic_ids[0], [[now, 10], [now - 7 * DAY, -500]]));

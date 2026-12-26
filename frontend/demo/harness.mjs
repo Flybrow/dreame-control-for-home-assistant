@@ -117,7 +117,7 @@ export function watchErrors(page) {
     if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) errors.push(`console : ${m.text()}`);
   });
   page.on("requestfailed", (r) => {
-    // Vérification de mise à jour : seul l'ETag est lu, le transfert est annulé exprès.
+    // Vérification de mise à jour (en-têtes seuls) : sans importance si la page est quittée avant la réponse.
     if (r.failure()?.errorText === "net::ERR_ABORTED" && r.url().includes("/dreame_control_static/")) return;
     errors.push(`requête en échec : ${r.url()} (${r.failure()?.errorText})`);
   });

@@ -84,7 +84,7 @@ const states: Record<string, HassEntity> = Object.fromEntries(
   [
     ent("vacuum.robot", "cleaning", {
       name: "",
-      battery_level: 76,
+      battery: 76,
       cleaned_area: 18,
       cleaning_time: 14,
       rooms: { [tr("Carte 1", "Map 1")]: ROOMS.map((r) => ({ id: r.id, name: roomName(r, lang) })) },

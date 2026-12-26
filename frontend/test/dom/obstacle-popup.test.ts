@@ -107,7 +107,7 @@ describe("fenêtre d'un obstacle", () => {
     expect(root(view).querySelector(".popup .chip.error")).toBeNull();
   });
 
-  it("Échap ferme ; obstacle d'une carte d'aperçu : ni photo ni « Ignorer »", async () => {
+  it("Échap ferme ; obstacle déjà ignoré : « Ne plus l'ignorer »", async () => {
     const view = await mount(async () => undefined);
     await tap(view);
     popup(view)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));

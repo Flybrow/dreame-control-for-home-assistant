@@ -4,6 +4,7 @@ Le D10 Plus de développement passe par un compte Xiaomi : ces chemins ne sont e
 vraies méthodes amont, sur un protocole simulé.
 """
 
+from itertools import pairwise
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -11,6 +12,7 @@ import pytest
 
 from custom_components.dreame_control.dreame import device as device_module, protocol
 from custom_components.dreame_control.dreame.device import DreameVacuumDevice
+from custom_components.dreame_control.dreame.exceptions import DeviceException
 from custom_components.dreame_control.dreame.types import (
     DreameVacuumChargingStatus,
     DreameVacuumProperty as P,
@@ -18,6 +20,7 @@ from custom_components.dreame_control.dreame.types import (
     DreameVacuumStatus,
     DreameVacuumTaskStatus,
 )
+from custom_components.dreame_control.dreame.types import DreameVacuumMapRecoveryStatus as Recovery
 
 Cloud = protocol.DreameVacuumDreameHomeCloudProtocol
 BROKER = "app.mt.eu.iot.dreame.tech"  # serveur de l'appli
@@ -167,6 +170,40 @@ def test_first_connection_without_the_detailed_progress(others_answer):
         assert not device.available
 
 
+@pytest.mark.parametrize("outage", [3, 14, 45])
+def test_robot_is_back_soon_after_a_network_outage(outage):
+    # Connexion au compte perdue pendant une coupure du réseau : le robot n'est joint que par lui. Une
+    # reconnexion manquée le rendait indisponible une minute, même après une coupure de 14 s.
+    device = DreameVacuumDevice("Robot", None, None, "AA:BB:CC:DD:EE:FF", "u", "p", "eu", True, "dreame", "1")
+    device._map_manager = MagicMock(selected_map=None)
+    device.schedule_update = device._request_properties = MagicMock()
+    device._ready = device.available = True
+    cloud = device._protocol.cloud
+    cloud._client_connected = True  # messages en direct : reviennent d'eux-mêmes avec le réseau
+    clock = [1000.0]
+    network_back = clock[0] + outage
+    logins = []
+
+    def login():
+        logins.append(clock[0])
+        cloud._logged_in = cloud._connected = clock[0] >= network_back
+
+    info = {"model": "dreame.vacuum.r2205", "fw_ver": "1", "mac": "AA:BB:CC:DD:EE:FF"}
+    with (
+        patch.object(cloud, "login", login),
+        patch.object(cloud, "connect", lambda *_: info if cloud.logged_in else None),
+        patch.object(cloud, "get_info", return_value=("jeton", "serveur")),
+        patch.object(device_module.time, "monotonic", lambda: clock[0]),
+    ):
+        while not device.device_connected and clock[0] < network_back + 100:
+            try:
+                device.update()
+            except DeviceException:
+                clock[0] += 5  # pas du minuteur après un échec
+    assert clock[0] - network_back <= 10
+    assert all(after - before >= 10 for before, after in pairwise(logins))
+
+
 def _reads_in_one_hour(prepare=lambda device: None, **values):
     """Lectures du cloud en une heure, robot dans l'état donné, au pas du minuteur (2 à 10 s)."""
     device = DreameVacuumDevice("Robot", "127.0.0.1", "0" * 32)
@@ -238,3 +275,24 @@ def test_working_robot_and_map_backup_keep_the_upstream_pace():
 
     reads = _reads_in_one_hour(backup, **ASLEEP)
     assert len([read for read in reads if P.MAP_BACKUP_STATUS in read]) >= 360
+
+
+def test_consumable_reset_is_read_at_once():
+    """Filtre changé (compteur remis à zéro) : relu au relevé suivant, sans attendre la minute de repos."""
+
+    def reset(device):
+        device._last_resting_poll = 1_800_000_000.0 - 5  # déjà relu il y a 5 s
+        device._consumable_change = True
+
+    assert P.FILTER_LEFT in _reads_in_one_hour(reset, **ASLEEP)[0]
+
+
+@pytest.mark.parametrize("result", [Recovery.SUCCESS, Recovery.FAIL])
+def test_resting_robot_is_read_once_a_minute_after_a_restored_map(result):
+    """Carte restaurée (ou refusée) : le robot garde ce résultat, rien n'est plus en cours. Il n'est
+    pas relu toutes les 10 s jusqu'au redémarrage de HA (même règle que pour une sauvegarde)."""
+
+    def restored(device):
+        device.data[P.MAP_RECOVERY_STATUS.value] = result.value
+
+    assert len(_reads_in_one_hour(restored, **ASLEEP)) <= 62

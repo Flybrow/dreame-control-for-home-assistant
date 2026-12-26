@@ -31,6 +31,8 @@ TASSHACK_DOMAIN = "dreame_vacuum"
 STORAGE_VERSION = 1
 # Bascule en cours, par appareil : un double clic ne la lance pas deux fois.
 DATA_RUNNING = f"{DOMAIN}_migration_running"
+# Entité que l'utilisateur utilisait : activée, ou désactivée seulement avec Dreame Vacuum.
+WAS_ENABLED = (None, er.RegistryEntryDisabler.CONFIG_ENTRY, er.RegistryEntryDisabler.DEVICE)
 # Alias « nom calculé » du registre HA (None une fois enregistré en JSON).
 _COMPUTED_NAME = getattr(er, "COMPUTED_NAME", None)
 
@@ -106,7 +108,8 @@ def _customizations(hass: HomeAssistant, plan: dict[str, Any]) -> dict[str, Any]
                 "disabled_by": old.disabled_by.value if old.disabled_by is er.RegistryEntryDisabler.USER else None,
                 # Activée sous Dreame Vacuum (ex. capteur désactivé par défaut que l'utilisateur
                 # avait activé) : l'entité Dreame Control désactivée par défaut est réactivée.
-                "enabled": old.disabled_by is None,
+                # Désactivée avec toute l'intégration ou l'appareil : elle était activée avant.
+                "enabled": old.disabled_by in WAS_ENABLED,
                 # « Afficher comme » (classe choisie par l'utilisateur, distincte de celle de
                 # l'intégration) et catégories.
                 "device_class": old.device_class,

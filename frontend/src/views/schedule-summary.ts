@@ -5,7 +5,7 @@ import type { HassEntity, HomeAssistant } from "../ha-types";
 import type { StringKey } from "../i18n";
 import type { MapModel } from "../map/model";
 import { allRoomsOf } from "../map/room-order";
-import { allRoomsPasses, scheduleFloor, usesMap, type ForeignParts, type RobotAutomation, type SimpleSchedule } from "./automations";
+import { allRoomsPasses, isOff, scheduleFloor, SETTING_ALIAS, usesMap, type ForeignParts, type RobotAutomation, type SimpleSchedule } from "./automations";
 import { describeAutomation, describeCondition, describeTrigger, type DescribeContext } from "./automation-describe";
 import { weekdayNames } from "./format";
 import { buildConditions, buildTriggers } from "./schedule-rules";
@@ -59,7 +59,9 @@ export function scheduleSummary(ctx: SummaryCtx, s: SimpleSchedule): string {
         : s.mode === "named"
           ? s.namedZones.join(", ")
           : t("mode_all");
-  const settings = Object.keys(s.settings).length + (s.suction ? 1 : 0);
+  // Étapes désactivées dans HA : sans effet, pas résumées (comme les déclencheurs et conditions ajoutés).
+  const on = (alias: string) => !isOff(s, alias);
+  const settings = Object.keys(s.settings).filter((key) => on(SETTING_ALIAS + key)).length + (s.suction && on("dc:suction") ? 1 : 0);
   // Complet en plusieurs passages : pièces prises à l'enregistrement ; carte modifiée depuis
   // (pièce divisée, fusionnée, ajoutée) = à réenregistrer.
   const current = !otherFloor && allRoomsPasses(s) && model ? allRoomsOf(model) : undefined;
@@ -68,8 +70,8 @@ export function scheduleSummary(ctx: SummaryCtx, s: SimpleSchedule): string {
     outdated ? t("schedule_rooms_outdated") : "",
     s.repeats > 1 ? t("passes_count", { count: s.repeats }) : "",
     settings ? t("settings_count", { count: settings }) : "",
-    s.presence === "skip" ? t("cond_away") : s.presence === "wait" ? t("cond_wait") : "",
-    s.notToday ? t("cond_not_today") : "",
+    s.presence === "skip" && on("dc:away") ? t("cond_away") : s.presence === "wait" && on("dc:wait_away") ? t("cond_wait") : "",
+    s.notToday && on("dc:not_today") ? t("cond_not_today") : "",
     otherMap,
     ...extrasSummary(ctx, s),
   ]

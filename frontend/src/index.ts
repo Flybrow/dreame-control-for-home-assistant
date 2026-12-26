@@ -5,5 +5,7 @@ import "./define-guard";
 import { registerCard } from "./card/card";
 import "./card/tile-card";
 import "./panel/panel";
+import { noteLoadedTag } from "./update-check";
 
 registerCard();
+noteLoadedTag();

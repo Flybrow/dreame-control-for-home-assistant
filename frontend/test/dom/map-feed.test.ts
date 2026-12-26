@@ -7,8 +7,11 @@ import { html } from "lit";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadLanguage } from "../../src/i18n";
 import type { HomeAssistant } from "../../src/ha-types";
+import type { DcMapView } from "../../src/map/map-view";
+import { MapModel, type RawMap } from "../../src/map/model";
 import { ViewBase } from "../../src/views/view-base";
 import { mapLayerStyles } from "../../src/views/map-layer-styles";
+import { DEFAULT_MAP_STATE, type MapState } from "../../src/views/section";
 import type { Section } from "../../src/views/sections";
 
 class FeedView extends ViewBase {
@@ -40,15 +43,15 @@ interface Sub {
 }
 
 /** Faux HA : chaque abonnement est noté ; `fail` fait échouer les abonnements à la carte. */
-const fakeHass = (opts: { fail?: () => boolean; state?: string; admin?: boolean } = {}) => {
+const fakeHass = (opts: { fail?: () => boolean; state?: string; attributes?: Record<string, unknown> } = {}) => {
   const subs: Sub[] = [];
   const listeners = new Map<string, () => void>();
   const callService = vi.fn(async () => undefined);
   const hass = {
     language: "fr",
     locale: { language: "fr" },
-    user: { is_admin: opts.admin ?? true },
-    states: { "vacuum.robot": { entity_id: "vacuum.robot", state: opts.state ?? "docked", attributes: {} } },
+    user: { is_admin: true },
+    states: { "vacuum.robot": { entity_id: "vacuum.robot", state: opts.state ?? "docked", attributes: opts.attributes ?? {} } },
     themes: { darkMode: false },
     connection: {
       subscribeMessage: (cb: Callback, msg: { type: string; entry_id: string }) => {
@@ -114,6 +117,19 @@ describe("abonnement à la carte", () => {
     expect(mapSubs(subs)).toHaveLength(1);
   });
 
+  it("carte sans position du robot : dessiné sur sa base s'il y est, pas pendant une cartographie (que HA dit « à la base »)", async () => {
+    const robotOn = async (attributes: Record<string, unknown>) => {
+      const { hass, subs } = fakeHass({ attributes });
+      const view = await mount(hass);
+      await flush(view);
+      mapSubs(subs)[0].cb({ ...EVENT, map: { ...RAW, charger_position: [100, 200, 0] } });
+      await flush(view);
+      return $<DcMapView>(view, "dc-map-view")!.model!.robot;
+    };
+    expect(await robotOn({ mapping: false })).toMatchObject({ x: 100, y: 200 });
+    expect(await robotOn({ mapping: true })).toBeNull();
+  });
+
   it("échec sans carte : message d'erreur, nouvel essai après 2 s puis 4 s", async () => {
     vi.useFakeTimers();
     const { hass, subs } = fakeHass({ fail: () => true });
@@ -129,6 +145,30 @@ describe("abonnement à la carte", () => {
     expect(mapSubs(subs)).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(1);
     expect(mapSubs(subs)).toHaveLength(3);
+    // Entre deux essais espacés, le message reste celui de l'échec.
+    await vi.advanceTimersByTimeAsync(46_000);
+    await flush(view);
+    expect($(view, ".message")?.textContent).toContain("Impossible de charger la carte");
+  });
+
+  it("abonné sans recevoir de carte (robot jamais cartographié) : annoncé au bout de 20 s, puis la carte dès qu'elle arrive", async () => {
+    vi.useFakeTimers();
+    const { hass, subs } = fakeHass();
+    const view = await mount(hass);
+    await flush(view);
+    // Démarrage normal : quelques secondes sans carte, rien d'autre que le chargement.
+    await vi.advanceTimersByTimeAsync(19_000);
+    await flush(view);
+    expect($(view, ".skeleton-map")).not.toBeNull();
+    expect($(view, ".message")).toBeNull();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await flush(view);
+    expect($(view, ".skeleton-map")).toBeNull();
+    expect($(view, ".message")?.textContent).toBe("Aucune carte disponible pour l'instant.");
+    mapSubs(subs)[0].cb(EVENT);
+    await flush(view);
+    expect($(view, "dc-map-view")).not.toBeNull();
+    expect($(view, ".message")).toBeNull();
   });
 
   it("échec avec une carte déjà affichée : carte gardée, signalée non actualisée ; carte reçue : signal retiré", async () => {
@@ -219,6 +259,23 @@ describe("abonnement à la carte", () => {
     localStorage.removeItem("dreame_control.lock.e2");
   });
 
+  it("nettoyage en cours : pièces repérées sur la carte en direct, pas sur la carte d'un ancien nettoyage", async () => {
+    const { hass, subs } = fakeHass({ state: "cleaning" });
+    const view = await mount(hass);
+    await flush(view);
+    mapSubs(subs)[0].cb({ ...EVENT, map: { ...RAW, active_segments: [1] } });
+    await flush(view);
+    const map = () => $<DcMapView>(view, "dc-map-view")!;
+    expect([...map().roomStates!.keys()]).toEqual([1]);
+    // Carte ouverte depuis l'Historique : ses numéros de pièce ne sont pas ceux du nettoyage en cours.
+    const model = new MapModel({ ...RAW, map_id: 8 } as unknown as RawMap, {});
+    vi.spyOn(view as unknown as { _mapState: MapState }, "_mapState", "get").mockReturnValue({ ...DEFAULT_MAP_STATE, override: { model, label: "Hier" } });
+    view.requestUpdate();
+    await flush(view);
+    expect(map().model).toBe(model);
+    expect(map().roomStates).toBeUndefined();
+  });
+
   it("vue retirée : abonnements coupés, plus d'écoute de la reconnexion", async () => {
     const { hass, subs, listeners } = fakeHass();
     const view = await mount(hass);
@@ -303,7 +360,7 @@ describe("menu d'appui long", () => {
     expect(items(view).every((b) => b.disabled)).toBe(true);
   });
 
-  it("robot avec carte Wi-Fi, administrateur : « Placer le routeur ici » ; sinon absent", async () => {
+  it("robot avec carte Wi-Fi : « Placer le routeur ici » (administrateur seulement : view-guards.test.ts)", async () => {
     const fake = fakeHass();
     const view = await mount(fake.hass);
     view.device = { ...(device() as object), capabilities: { wifi_map: true } } as never;
@@ -317,8 +374,6 @@ describe("menu d'appui long", () => {
     router.click();
     await flush(view);
     expect(fake.callService).toHaveBeenLastCalledWith("dreame_control", "vacuum_set_router_position", { entity_id: "vacuum.robot", x: 5, y: 6 });
-    const { view: other } = await open({ admin: false });
-    expect(labels(other).some((l) => l.includes("routeur"))).toBe(false);
   });
 
   it("onglets limités : pas de « Ajouter à la sélection » ni de « Réglages de la pièce »", async () => {

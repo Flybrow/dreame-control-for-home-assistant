@@ -32,24 +32,24 @@ export function renderCarpets(ctx: CarpetsCtx) {
   const types = [5, 6, 7, ...(ctx.cap("floor_mats") ? [8] : [])];
   const cleanings = [0, 1, 2, 3, 4, 5, 6];
   /** Type ou nettoyage d'un tapis : seulement sur l'étage sélectionné du robot (comme les pièces). */
-  const send = (setting: "carpet_type" | "carpet_cleaning", c: CarpetInfo, value: number): boolean => {
-    if (!ctx.floorSelected()) return false;
-    void ctx.settingCall({ setting, carpet_id: c.id, object_type: c.objectType, value });
-    return true;
-  };
-  // Choix refusé avant l'envoi (autre étage) : la liste revient à la valeur de la carte.
-  const select = (label: string, options: number[], value: number | null, prefix: string, change: (v: number) => boolean) =>
+  const send = async (setting: "carpet_type" | "carpet_cleaning", c: CarpetInfo, value: number): Promise<boolean> =>
+    ctx.floorSelected() && ctx.settingCall({ setting, carpet_id: c.id, object_type: c.objectType, value });
+  // Choix refusé (autre étage, ou par le robot) : la liste revient à la valeur de la carte.
+  const select = (label: string, options: number[], value: number | null, prefix: string, change: (v: number) => Promise<boolean>) =>
     html`<label class="item">
       <span class="grow sub">${label}</span>
       <select
         ?disabled=${ctx.busy}
-        @change=${(e: Event) => {
+        @change=${async (e: Event) => {
           const el = e.target as HTMLSelectElement;
-          if (!change(Number(el.value))) el.value = value == null ? "" : String(value);
+          if (!(await change(Number(el.value)))) el.value = value == null ? "" : String(value);
         }}
       >
         ${value == null || !options.includes(value) ? html`<option value="" selected disabled>—</option>` : nothing}
-        ${options.map((o) => html`<option value=${o} ?selected=${o === value}>${t(`${prefix}${o}` as StringKey)}</option>`)}
+        ${
+          // Propriété, pas attribut : le navigateur ignore celui d'une option déjà choisie à la main.
+          options.map((o) => html`<option value=${o} .selected=${o === value}>${t(`${prefix}${o}` as StringKey)}</option>`)
+        }
       </select>
     </label>`;
   return html`

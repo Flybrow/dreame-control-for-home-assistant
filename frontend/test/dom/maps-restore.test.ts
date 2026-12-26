@@ -105,6 +105,25 @@ describe("restauration : sauvegarde préalable impossible", () => {
     expect(message(el)).toContain("robot occupé");
   });
 
+  it("continuée sans sauvegarde, résultat pas encore connu : pas annoncée « restaurée »", async () => {
+    vi.stubGlobal("confirm", () => true);
+    const { el } = await mount(async (msg) => {
+      if (!msg.skip_backup) throw backupFailed;
+      return { confirmed: false };
+    });
+    await restore(el);
+    expect(message(el)).toContain("Le robot ne l'a pas encore confirmé");
+  });
+
+  it("acceptée puis ratée par le robot : l'échec est dit dans la langue de l'utilisateur", async () => {
+    vi.stubGlobal("confirm", () => true);
+    const { el } = await mount(async () => {
+      throw { code: "restore_failed", message: "The robot could not restore this version" };
+    });
+    await restore(el);
+    expect(message(el)).toBe("Erreur : Le robot n'a pas pu restaurer cette version.");
+  });
+
   it("première confirmation refusée : rien n'est envoyé", async () => {
     vi.stubGlobal("confirm", () => false);
     const { el, actions } = await mount(async () => ({ confirmed: true }));

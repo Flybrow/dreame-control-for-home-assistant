@@ -2246,7 +2246,13 @@
     }
   },
   "entity_component": {
-    "frontend_title": {},
+    "frontend_title": {
+      "state": {
+        "cruising": "Parcours",
+        "segment_name_placeholder": "Pièce %index%",
+        "segment_unavailable": "Pièce %index% indisponible"
+      }
+    },
     "notification": {
       "state": {
         "cleanup_completed": "Nettoyage terminé",
@@ -2810,6 +2816,12 @@
     },
     "zone_no_vacuum": {
       "message": "Aucun aspirateur Dreame Control pour cette action."
+    },
+    "zone_floor_unknown": {
+      "message": "L'étage du robot n'est pas connu (carte pas encore reçue, ou nouvelle carte en attente d'une décision) : la zone de nettoyage « {zone} » n'a pas été lancée."
+    },
+    "zone_offline": {
+      "message": "Le robot est injoignable : aucune zone n'a été lancée."
     }
   }
 }

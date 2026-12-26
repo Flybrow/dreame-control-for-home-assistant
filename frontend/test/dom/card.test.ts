@@ -12,6 +12,9 @@ vi.mock("../../src/views/vacuum-view", () => {
     confirmLeave(): boolean {
       return stub.leave;
     }
+    hasUnsaved(): boolean {
+      return !stub.leave;
+    }
   }
   customElements.define("dc-vacuum-view", StubView);
   return {};

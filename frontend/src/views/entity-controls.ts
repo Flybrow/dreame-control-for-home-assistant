@@ -85,7 +85,10 @@ export const renderEntityControl = (
             // choisie et la sélectionner ne changerait rien.
             options.includes(obj.state) ? nothing : html`<option value="" disabled selected>—</option>`
           }
-          ${options.map((o) => html`<option value=${o} ?selected=${obj.state === o}>${format(hass, obj, o)}</option>`)}
+          ${
+            // Propriété, pas attribut : le navigateur ignore celui d'une option déjà choisie à la main.
+            options.map((o) => html`<option value=${o} .selected=${obj.state === o}>${format(hass, obj, o)}</option>`)
+          }
         </select>
       </div>`;
     }

@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import Context, ServiceCall
@@ -32,8 +32,33 @@ def test_admin_list_names_real_actions_and_keeps_everyday_ones_open():
     assert ADMIN_SERVICES <= registered, ADMIN_SERVICES - registered
     for everyday in ("vacuum_clean_segment", "vacuum_clean_zone", "vacuum_clean_spot", "vacuum_goto", "vacuum_select_map", "vacuum_set_obstacle_ignore"):
         assert everyday not in ADMIN_SERVICES
-    for destructive in ("vacuum_delete_map", "vacuum_restore_map", "vacuum_merge_segments", "vacuum_set_restricted_zone", "vacuum_set_property", "vacuum_call_action"):
+    for destructive in ("vacuum_delete_map", "vacuum_restore_map", "vacuum_merge_segments", "vacuum_set_restricted_zone", "vacuum_set_property", "vacuum_call_action", "vacuum_rename_segment", "vacuum_set_segment_type"):
         assert destructive in ADMIN_SERVICES
+
+
+async def test_the_map_to_delete_is_never_guessed(hass):
+    # Annoncé facultatif, son absence donnait « int() argument must be… » (TypeError).
+    import voluptuous as vol
+    import yaml
+    from homeassistant.helpers import entity_platform
+
+    from custom_components.dreame_control import vacuum
+
+    schemas = {}
+    platform = SimpleNamespace(async_register_entity_service=lambda name, schema, *_, **__: schemas.update({name: schema}))
+    hass.data["dreame_control"] = {"entry": SimpleNamespace()}
+    token = entity_platform.current_platform.set(platform)
+    try:
+        with patch.object(vacuum.DreameVacuum, "__init__", lambda *_: None):
+            await vacuum.async_setup_entry(hass, SimpleNamespace(entry_id="entry"), lambda *_: None)
+    finally:
+        entity_platform.current_platform.reset(token)
+    schema = vol.Schema(schemas["vacuum_delete_map"])
+    assert schema({"map_id": 3}) == {"map_id": 3}
+    with pytest.raises(vol.Invalid):
+        schema({})
+    described = yaml.safe_load((VACUUM.parent / "services.yaml").read_text(encoding="utf-8"))
+    assert described["vacuum_delete_map"]["fields"]["map_id"]["required"] is True
 
 
 def test_guarded_keeps_open_actions_as_method_names():
@@ -160,3 +185,33 @@ async def test_unknown_user_is_refused(hass):
     with pytest.raises(UnknownUser):
         await admin_only("async_delete_map")(entity, _call("0123456789abcdef0123456789abcdef"))
     entity.async_delete_map.assert_not_called()
+
+
+# Actions laissées à tous (nettoyer, déplacer le robot, réglages de nettoyage). Liste explicite :
+# une action ajoutée par l'amont doit être classée ici ou dans ADMIN_SERVICES avant d'être publiée.
+EVERYDAY_SERVICES = frozenset(
+    {
+        "vacuum_clean_segment",
+        "vacuum_clean_spot",
+        "vacuum_clean_zone",
+        "vacuum_follow_path",
+        "vacuum_goto",
+        "vacuum_remote_control_move_step",
+        "vacuum_request_map",
+        "vacuum_reset_consumable",
+        "vacuum_select_map",
+        "vacuum_set_cleaning_sequence",
+        "vacuum_set_custom_carpet_cleaning",
+        "vacuum_set_custom_cleaning",
+        "vacuum_set_mop_type",
+        "vacuum_set_obstacle_ignore",
+        "vacuum_start_shortcut",
+    }
+)
+
+
+def test_every_action_is_classified():
+    """Une action sortie de ADMIN_SERVICES, ou nouvelle en amont, serait sinon ouverte à tous sans alerte."""
+    registered = set(_registrations())
+    assert not ADMIN_SERVICES & EVERYDAY_SERVICES
+    assert registered == ADMIN_SERVICES | EVERYDAY_SERVICES, sorted(registered ^ (ADMIN_SERVICES | EVERYDAY_SERVICES))

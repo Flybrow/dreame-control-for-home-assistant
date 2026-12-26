@@ -1,11 +1,14 @@
 """Parcours de configuration : import depuis Dreame Vacuum."""
 
-from unittest.mock import patch
+from contextlib import contextmanager
+from unittest.mock import MagicMock, patch
 
+import pytest
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.dreame_control import flow_base, update_listener
 from custom_components.dreame_control.const import DOMAIN
 
 SOURCE_DATA = {"name": "Robot", "host": "1.2.3.4", "token": "t", "username": "u", "password": "p", "country": "de", "mac": "aa:bb:cc:dd:ee:ff", "did": 1, "account_type": "mi"}
@@ -145,3 +148,102 @@ async def test_secrets_are_masked_and_never_prefilled(hass):
             assert default is vol.UNDEFINED, name
             assert isinstance(value, TextSelector) and value.config["type"] == TextSelectorType.PASSWORD, name
     assert sum(len(secrets(s)) for s in schemas) == 4
+
+
+async def test_adding_an_integration_keeps_a_pending_reconnection(hass):
+    """Mot de passe changé : la reconnexion demandée par HA reste proposée quand on ouvre (puis
+    referme) « Ajouter une intégration ». Un ajout resté ouvert, lui, est bien remplacé."""
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="aa:bb:cc:dd:ee:01", title="Robot", data=SOURCE_DATA)
+    entry.add_to_hass(hass)
+    sources = lambda: sorted(f["context"]["source"] for f in hass.config_entries.flow.async_progress())
+    p1, p2, p3 = _patch_setup()
+    with p1, p2, p3:
+        entry.async_start_reauth(hass)
+        await hass.async_block_till_done()
+        assert sources() == ["reauth"]
+        await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+        assert sources() == ["reauth", "user"]
+        second = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+        assert sources() == ["reauth", "user"]
+        hass.config_entries.flow.async_abort(second["flow_id"])
+        assert sources() == ["reauth"]
+
+
+ACCOUNT = {"username": "u", "password": "ancien", "country": "de", "account_type": "mi", "auth_key": "k"}
+ROBOT = {"host": "192.0.2.10", "token": "0" * 32, "mac": "AA:BB:CC:DD:EE:01", "did": "1"}
+
+
+@contextmanager
+def _known_robot(hass, *, running, data):
+    """Robot déjà configuré, en marche (avec son écouteur) ou non, et réponses de son compte."""
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="aa:bb:cc:dd:ee:01", title="Robot", data={"name": "Robot", **data})
+    entry.add_to_hass(hass)
+    entry.mock_state(hass, config_entries.ConfigEntryState.LOADED if running else config_entries.ConfigEntryState.SETUP_RETRY)
+    if running:
+        entry.add_update_listener(update_listener)
+    protocol = MagicMock()
+    protocol.cloud.captcha_img = protocol.cloud.verification_url = None
+    protocol.cloud.logged_in, protocol.cloud.auth_key = True, data.get("auth_key")
+    found = {"name": "Robot", "model": "dreame.vacuum.p2187", "mac": ROBOT["mac"], "did": "1", "localip": ROBOT["host"], "token": ROBOT["token"]}
+    protocol.cloud.get_supported_devices.return_value = ([found], [])
+    protocol.connect.return_value = {"mac": ROBOT["mac"], "model": "dreame.vacuum.p2187"}
+    p1, p2, p3 = _patch_setup()
+    with p1, p2, p3, patch.object(flow_base, "DreameVacuumProtocol", return_value=protocol), patch.object(
+        hass.config_entries, "async_reload"
+    ) as reload:
+        yield entry, reload
+
+
+@pytest.mark.parametrize(
+    ("running", "password", "missing"),
+    [(True, "nouveau", None), (True, "ancien", None), (False, "nouveau", None), (True, "ancien", "auth_key")],
+    ids=["en marche", "en marche, mêmes identifiants", "arrêtée", "en marche, sans clé enregistrée"],
+)
+async def test_signing_in_again_reloads_the_integration_once(hass, caplog, running, password, missing):
+    """Compte refusé pendant que le robot, commandé en local, continue de tourner : la reconnexion
+    rechargeait l'intégration deux fois, et Home Assistant n'accepte plus cette façon de faire."""
+    data = {key: value for key, value in {**ACCOUNT, **ROBOT}.items() if key != missing}
+    with _known_robot(hass, running=running, data=data) as (entry, reload):
+        entry.async_start_reauth(hass)
+        await hass.async_block_till_done()
+        (flow,) = hass.config_entries.flow.async_progress()
+        await hass.config_entries.flow.async_configure(flow["flow_id"], {})
+        result = await hass.config_entries.flow.async_configure(flow["flow_id"], {"username": "u", "password": password})
+        await hass.async_block_till_done()
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "reauth_successful")
+    assert entry.data["password"] == password
+    assert [call.args for call in reload.call_args_list] == [(entry.entry_id,)]
+    assert "update listener" not in caplog.text
+
+
+@pytest.mark.parametrize("running", [True, False], ids=["en marche", "en attente du robot"])
+async def test_robot_added_again_at_a_new_address_reloads_once(hass, caplog, running):
+    with _known_robot(hass, running=running, data={**ACCOUNT, **ROBOT}) as (entry, reload):
+        flow = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+        await hass.config_entries.flow.async_configure(flow["flow_id"], {"configuration_type": "local"})
+        result = await hass.config_entries.flow.async_configure(flow["flow_id"], {"host": "192.0.2.99", "token": ROBOT["token"]})
+        await hass.async_block_till_done()
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "already_configured")
+    assert entry.data["host"] == "192.0.2.99"
+    assert [call.args for call in reload.call_args_list] == [(entry.entry_id,)]
+    assert "update listener" not in caplog.text
+
+
+async def test_robot_added_without_dreame_vacuum(hass):
+    """Ajout complet jusqu'à l'entrée créée (adresse et jeton, robot simulé) : connexion, options,
+    puis création directe, sans le formulaire de clé de la carte payante (non reprise)."""
+    protocol = MagicMock(cloud=None)
+    protocol.connect.return_value = {"mac": "AA:BB:CC:DD:EE:01", "model": "dreame.vacuum.p2028"}
+    p1, p2, p3 = _patch_setup()
+    with p1, p2, p3, patch.object(flow_base, "DreameVacuumProtocol", return_value=protocol):
+        flow = hass.config_entries.flow
+        result = await flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+        result = await flow.async_configure(result["flow_id"], {"configuration_type": "local"})
+        assert result["step_id"] == "local", result
+        result = await flow.async_configure(result["flow_id"], {"host": "192.0.2.10", "token": "0" * 32})
+        assert result["step_id"] == "options", result
+        result = await flow.async_configure(result["flow_id"], result["data_schema"]({"name": "Robot"}))
+    assert result["type"] is FlowResultType.CREATE_ENTRY, result
+    assert result["title"] == "Robot"
+    assert result["result"].unique_id == "aa:bb:cc:dd:ee:01"
+    assert (result["data"]["host"], result["data"]["mac"]) == ("192.0.2.10", "AA:BB:CC:DD:EE:01")

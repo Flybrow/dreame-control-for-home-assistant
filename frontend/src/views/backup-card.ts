@@ -20,7 +20,8 @@ import {
   targetsOf,
   usesMap,
 } from "./automations";
-import { foreignAutomationIds, importablesOf, isOtherRobot, planImport, zonesBlocked, zonesFloor } from "./backup-rules";
+import { foreignAutomationIds, importablesOf, isOtherRobot, losesTouches, planImport, zonesBlocked, zonesFloor } from "./backup-rules";
+import { optionsOf } from "./clean-settings";
 import { formatDateTime } from "./format";
 import { sectionStyles } from "./styles";
 import { type Message, renderError, renderMessage } from "./widgets";
@@ -74,7 +75,8 @@ export class DcBackupCard extends DcElement {
     this._busy = true;
     try {
       const m = this.model;
-      const automations = (await listRobotAutomations(this.hass, this.device)).filter((a) => a.simple && a.config).map((a) => a.config!);
+      const listed = await listRobotAutomations(this.hass, this.device);
+      const automations = listed.filter((a) => (a.simple || a.editable) && a.config).map((a) => a.config!);
       const backup: Backup = {
         format: FORMAT,
         version: 1,
@@ -94,7 +96,9 @@ export class DcBackupCard extends DcElement {
       a.download = `dreame-control-${this.device.name.replace(/\W+/g, "-").toLowerCase()}-${backup.created.slice(0, 10)}.json`;
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-      this._message = { text: this.t("export_done", { count: automations.length }) };
+      const left = listed.length - automations.length;
+      const missing = [...(m ? [] : [this.t("export_no_map")]), ...(left ? [this.t("export_left_out", { count: left })] : [])];
+      this._message = { text: [this.t("export_done", { count: automations.length }), ...missing].join(" ") };
     } catch (err) {
       this._message = this._failure(err);
     } finally {
@@ -180,12 +184,17 @@ export class DcBackupCard extends DcElement {
     if (!data || !this.hass || !this.device || !vacuum || !confirm(this.t("import_automations_confirm"))) return;
     const items = importablesOf(data.automations);
     const targets = targetsOf(this.device, vacuum);
-    // Puissance d'aspiration inconnue de ce robot : l'action échouerait et le nettoyage ne partirait pas.
-    const suctionSelect = targets.suction ? this.hass.states[targets.suction] : undefined;
-    const suctions: string[] = suctionSelect?.attributes.options ?? [];
+    // Puissance ou réglage inconnu de ce robot : l'action échouerait à chaque départ, autant le dire maintenant.
+    const { states } = this.hass;
+    const suctions = optionsOf(targets.suction ? states[targets.suction] : undefined);
+    const settings = {
+      selects: Object.fromEntries(Object.entries(targets.selects ?? {}).map(([key, id]) => [key, optionsOf(states[id])])),
+      switches: Object.keys(targets.switches ?? {}),
+    };
     this._busy = true;
     let done = 0;
     let skipped = 0;
+    let incomplete = 0;
     const warnings: string[] = [];
     try {
       const existing = await listRobotAutomations(this.hass, this.device);
@@ -193,12 +202,13 @@ export class DcBackupCard extends DcElement {
         otherRobot: this._otherRobot(data),
         existing,
         suctions,
+        settings,
         live: this.model,
         knownFloors: this._floors,
         newId: newAutomationId,
         foreignIds: foreignAutomationIds(this.hass.states, existing),
       });
-      for (const step of steps) {
+      for (const [i, step] of steps.entries()) {
         if (step.action === "skip") {
           skipped++;
           continue;
@@ -209,11 +219,16 @@ export class DcBackupCard extends DcElement {
         const config = mergeConfig(step.current?.config, built, step.schedule.presenceEntities === null ? true : undefined);
         const warning = await saveAutomation(this.hass, config, () => this.hass);
         if (warning) warnings.push(warning);
+        if (step.dropped || losesTouches(items[i].config, config)) incomplete++;
         done++;
       }
-      this._message = warnings.length
-        ? { text: this.t("category_not_applied", { error: warnings[0] === ORGANISE_ENTITY_NOT_FOUND ? this.t("automation_not_found_yet") : warnings[0] }), error: true }
-        : { text: skipped ? this.t("import_done_skipped", { count: skipped }) : this.t("import_done") };
+      const text = warnings.length
+        ? this.t("category_not_applied", { error: warnings[0] === ORGANISE_ENTITY_NOT_FOUND ? this.t("automation_not_found_yet") : warnings[0] })
+        : skipped
+          ? this.t("import_done_skipped", { count: skipped })
+          : this.t("import_done");
+      // Restaurée sans une condition, elle partirait plus souvent qu'avant : à dire.
+      this._message = { text: text + (incomplete ? ` ${this.t("import_incomplete", { count: incomplete })}` : ""), error: !!warnings.length };
     } catch (err) {
       // Import interrompu : on dit ce qui a déjà été créé.
       this._message = { text: this.t("import_partial", { done, total: items.length, error: errorText(err, this.hass) }), error: true };

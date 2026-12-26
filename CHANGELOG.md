@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Fix — duplicate "Cleaning finished" after "Stop" or "Return to base"**: on its way back, the robot still reports the task Home Assistant has just ended, and a reading requested right before the order could arrive after it. In both cases the cleaning seemed to start again (area and duration reset), then to finish a second time. There is now a single end, even if the return is paused and then resumed; a real start on the way back is still seen.
+- **Fix — duplicate "Cleaning finished" after "Stop" or "Return to base"**: on its way back, the robot still reports the task Home Assistant has just ended, and a reading requested right before the order could arrive after it. In both cases the cleaning seemed to start again (area and duration reset), then to finish a second time. There is now a single end, even if the return is paused, or the robot gets stuck on the way, and then resumed; a real start on the way back is still seen.
 - **Robot driver: Dreame Vacuum 2.0.5** (was 2.0.3):
   - **Dreame, Mova and Trouver accounts**: start, area and map are updated live again (the integration now connects to the same server as the app).
   - **5 more models**, including MOVA P50 Pro Ultra and Aqua20 Pro Ultra Roller X.
@@ -13,6 +13,83 @@
   - Server address: the driver asks a public DNS service for it, like the app. A local address given by your own DNS (local cloud, Pi-hole, AdGuard) now takes precedence, and if the address obtained stops answering, the one from your DNS takes over. The server certificate is always checked.
   - Robot at rest: its state is read from the cloud once a minute, instead of every 10 seconds.
   - Map backup: no more wrong "not confirmed" when the robot does not send its live messages (its state is read every 3 seconds during the backup).
+- **Full code audit** (bugs, silent errors, security, performance, memory). Every defect was reproduced before being fixed, and now has its test. In detail:
+- **Current cleaning**:
+  - Recharge in the middle of a cleaning: "Stop" is no longer greyed out, the main button says "Resume", and picking rooms or zones asks for a confirmation before replacing the task.
+  - Finished rooms and progress: tracked by Home Assistant even with no page open, and kept while the robot recharges or washes its mops. The rooms of the previous cleaning no longer stay ticked when the next one starts.
+  - Number of passes kept after a short connection loss.
+  - After "Resume", the screen no longer goes back to "paused" for a few seconds.
+  - "Go here": the map shows the destination, and the progress no longer shows the percentage and rooms of a whole-home cleaning.
+  - Mapping: shown as such instead of "docked", with the "Dock" button to send the robot home.
+  - End of task announced (event and notification) also for a zone cleaning on robots without "Go to a point" (D10 Plus included), and after a Home Assistant restart in the middle of a cleaning.
+  - Tile: battery level and charging bolt are back. Robot unavailable: "—" instead of a red 0 % battery.
+- **Schedules**:
+  - Schedule changed or deleted elsewhere (another screen, the Home Assistant editor) while it is open: never overwritten any more. Both changes are merged; if they touch the same thing, nothing is saved and a message says so.
+  - Schedule that turns off CleanGenius or the per-room settings before choosing the suction, mode or water level: it always starts and applies those settings (the cleaning could fail to start).
+  - "Wait until home is empty": the floor, "Skip if already cleaned today" and the conditions are checked again when the robot is about to start.
+  - "Skip if already cleaned today": a cancelled start (0 min, 0 m²) no longer counts as a cleaning.
+  - These three points apply to existing schedules the next time they are saved. A condition changed later in the Home Assistant editor also needs the schedule to be saved again here: the list says so ("save again").
+  - Setting that cannot be changed at the moment: its real choices stay available and the saved value is kept (the editor offered "unavailable", and restoring a backup cleared the suction level).
+  - Schedule edited in the Home Assistant editor: a step disabled there is no longer shown as active; a condition enabled again, or Home Assistant not answering for a moment, no longer turn it into a "Custom" one.
+  - Schedule opened while the previous one is still being saved, or whose floor is displayed afterwards: it keeps your changes, its rooms and its zones.
+  - "Next cleaning": includes the robot's own schedules, the `vacuum.clean_area` action and repeats; no longer picks the wrong robot, floor (robot unreachable) or time window. The Agenda does the same; with two robots, it no longer announces an automation that starts the other one.
+  - Times given by an entity (`input_datetime`…) and waits in seconds: described correctly in the list.
+- **Map and editor**:
+  - Pinching to zoom with a finger on a zone or a piece of furniture zooms the map instead of moving the shape.
+  - Zone added while a save is in progress, or created elsewhere (Dreame app, another screen) while you are editing: kept. If the same shape changed on both sides, nothing is sent and a message says so.
+  - Shape changed or cancelled right after a save, before the map is up to date: the editor starts from what has just been sent. An old map received late no longer brings back or removes a shape, and a threshold added then deleted no longer comes back.
+  - Carpet moved or deleted while it is being sent: the change is applied to the carpet created by the robot.
+  - Floor change refused by the robot: the interface stays on its floor (zones saved afterwards went to the wrong one). New map the robot refuses to keep or discard: the choice stays available.
+  - Named zones of a deleted or replaced map: shown in the editor, where they can be deleted (their name stayed taken).
+  - "No-mop" tool also offered for robots with a washing station or a built-in water tank.
+  - Past cleaning, recovery version or Wi-Fi map opened during a cleaning: their rooms are no longer marked as finished or in progress.
+  - Robot with no map: the interface says so instead of staying on "Loading map…".
+  - Fast or full mapping: no longer offered during another mapping, nor during a recharge in the middle of a cleaning (it was refused there).
+- **Backup and restore**:
+  - The file also contains the schedules completed in the Home Assistant editor, and the import says what was only restored in part (condition, presence rule, setting).
+  - Export before the map has arrived: the message says that its zones and walls are not in the file.
+  - Map restore accepted, then failed by the robot: the failure is now reported.
+  - Map restore that fails just as a cleaning starts: the floor is no longer changed in the middle of the task.
+  - Version restored without having been displayed first: the map is up to date at once.
+- **Voice and named zones**:
+  - Robot offline: Assist and the named zones say so instead of answering "Starting".
+  - Assist knows the rooms by the name you see (in your language), as soon as Home Assistant has started, and the zones whose name contains "zone".
+  - Unnamed rooms, and rooms of the other floors: named in your language instead of English.
+  - Robot's floor unknown: a named zone of another floor is no longer started.
+- **Notifications**:
+  - "Resume" on the notification of an error solved since then no longer starts a full cleaning.
+  - Sensors, wheel, washboard…: "to clean" instead of "to replace".
+  - Alert or phone changed on another screen: no longer set back to its old value by a page left open.
+  - Connection lost during a change: the switch goes back to its real value and the error is shown.
+- **Xiaomi accounts**:
+  - Short outage of the Xiaomi servers: the map resumes by itself (it stayed frozen until the integration was reloaded), and the outage is no longer mistaken for a wrong password.
+  - Session expired while the device list does not answer: the robot's address is kept (it became unavailable until a reload).
+  - Account refused along the way (password changed, verification requested again): Home Assistant asks you to sign in again instead of leaving the map frozen without a word. A robot controlled locally stays usable meanwhile.
+  - Pending request to sign in again: no longer cancelled by "Add integration".
+  - Robot already set up, added again at another address: the integration is reloaded only once (Home Assistant announced it would stop accepting the previous way from 2026.12).
+- **Security**:
+  - Backup import: a schedule whose text contains a Home Assistant template (`{{ … }}`, `{% … %}`) is refused (it would have been run at every start), and only settings the robot knows are applied.
+  - Dreame, Mova and Trouver accounts: time and size limits when an encrypted connection is opened (a faulty server could block the integration).
+  - Download address of a map, and content of an unreadable map: never written to the log any more.
+  - `vacuum_set_segment_type` action (type of a room) reserved to administrators, like the other map changes.
+- **Other fixes**:
+  - Two robots: the one that starts later is picked up by itself, and the page no longer switches to the other one.
+  - New version notice: also shown on a page opened before the update on which nothing from Dreame Control had been displayed yet; over HTTPS, it no longer comes back by mistake after reloading.
+  - History and Agenda: on a page left open, the cleaning that just finished comes first (it was placed last). A cancelled start followed by a real one within the same minute now gives two entries.
+  - Times on a 12 or 24-hour clock, as in your Home Assistant profile.
+  - History: a recharge or a mop washing in the middle of a cleaning is no longer taken for its end (pauses, errors and the person who stopped it are right). The interruption reason given by the robot is translated, and no longer shown for a completed cleaning.
+  - Drop-down lists of the settings and carpets: always show the real value, even after a choice made here and then changed elsewhere.
+  - Robot offline: Care, Agenda and History say so instead of "all good" and "no cleaning".
+  - Robot maps: "Active map" follows a floor change made elsewhere.
+  - Remote control: a second finger, or the mouse while driving with the keyboard, no longer changes the direction, and lifting that finger no longer stops the robot.
+  - Dashboard already created at the address `dreame-control`: the integration starts anyway, without its sidebar page (the log says why).
+  - Switch from a Dreame Vacuum already disabled: the entities you were using are enabled.
+  - `vacuum_delete_map` action: the map number is required (without it, the action failed with a meaningless error).
+- **Performance and memory**:
+  - Schedules: in a large setup, up to 30 ms less work on every Home Assistant state change, and an editor that opens 3 to 5 times faster. History: about 1.5 ms instead of 10 on every change.
+  - End of a cleaning: the maps of the history are no longer all copied (up to 2 s of work).
+  - "Next cleaning": no longer recomputed every time an automation is triggered. Map picture of a disconnected robot: drawn only when a screen asks for it (and no more error 500 for its map data).
+  - Integration reloaded during a reconnection (Dreame accounts), or page left while loading: no connection or listener left behind any more.
 
 ## 1.6.7 — 2026-12-22
 

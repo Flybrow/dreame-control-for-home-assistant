@@ -124,6 +124,18 @@ export const localFloorOf = (floors: LocalFloors | undefined, floorId: number | 
 /** Zones de nettoyage d'un étage (tableau vide stable si aucune). */
 export const zonesOf = (floor: LocalFloor): readonly CleaningZone[] => floor.zones ?? NO_ZONES;
 
+/** Zone gardée pour une autre carte que celle affichée. */
+export interface ZoneElsewhere {
+  floor: number;
+  zone: CleaningZone;
+}
+
+/** Zones d'autres cartes : autre étage, ou carte remplacée ou supprimée hors de Home Assistant. */
+export const zonesElsewhere = (floors: LocalFloors | undefined, floorId: number | undefined): ZoneElsewhere[] =>
+  Object.entries(floors ?? {})
+    .filter(([floor]) => Number(floor) !== floorId)
+    .flatMap(([floor, content]) => zonesOf(content).map((zone) => ({ floor: Number(floor), zone })));
+
 /** Nom de zone comparé comme le serveur (names.norm) : sans accents, majuscules ni ponctuation. */
 export const zoneKey = (name: string): string =>
   name

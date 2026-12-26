@@ -8,7 +8,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { HassEntity } from "../../src/ha-types";
 import { loadLanguage } from "../../src/i18n";
 import { renderCondition, renderEntityLists, renderTrigger, type ExtrasContext } from "../../src/views/schedule-extras";
-import type { ExtraCondition, ExtraTrigger } from "../../src/views/schedule-rules";
+import { newCondition, newTrigger, type ExtraCondition, type ExtraTrigger } from "../../src/views/schedule-rules";
 import { FR, entity, fakeHass, fr } from "./fake-hass";
 
 const STATES = [
@@ -47,7 +47,7 @@ afterEach(() => {
 
 describe("suggestions d'entités", () => {
   it("une liste par usage, triée par nom : toutes, numériques, calendriers, jours ouvrés", () => {
-    const host = draw(renderEntityLists(context()));
+    const host = draw(renderEntityLists(context(), [newTrigger("state"), newCondition("numeric"), newCondition("calendar"), newCondition("workday")]));
     const list = (key: string) => [...host.querySelectorAll(`datalist#x-${key} option`)].map((o) => o.getAttribute("value"));
     expect(list("all")).toEqual([
       "alarm_control_panel.maison",
@@ -61,6 +61,13 @@ describe("suggestions d'entités", () => {
     expect(list("numeric")).toEqual(["sensor.temperature"]);
     expect(list("calendar")).toEqual(["calendar.travail"]);
     expect(list("workday")).toEqual(["binary_sensor.jour_ouvre"]);
+  });
+
+  it("seulement celles dont un champ se sert (des milliers d'options dans une grande installation)", () => {
+    const lists = (...items: (ExtraTrigger | ExtraCondition)[]) => [...draw(renderEntityLists(context(), items)).querySelectorAll("datalist")].map((l) => l.id);
+    expect(lists()).toEqual([]);
+    expect(lists(newTrigger("away"), newCondition("time"), newCondition("numeric"))).toEqual(["x-numeric"]);
+    expect(lists(newCondition("state"))).toEqual(["x-all"]);
   });
 });
 

@@ -14,8 +14,8 @@ problème » sans avoir pu lire).
 Vérifie, pour chaque robot :
 - la liste des appareils et la réception d'une carte en direct ;
 - que l'étage de la carte (saved_map_id) correspond à l'attribut selected_map_id ;
-- que chaque programmation Dreame Control (condition « dc:map ») est évaluable,
-  et indique si elle partirait sur la carte sélectionnée ;
+- que les conditions écrites par le Planning (étage, « pas deux fois par jour »…) de chaque
+  programmation Dreame Control sont évaluables, et indique leur valeur du moment ;
 - que la dernière exécution enregistrée (trace) de chaque programmation n'a pas échoué ;
 - l'absence d'erreurs Dreame Control dans le journal (par module, source ou message,
   y compris les erreurs des automatisations Dreame Control).
@@ -113,19 +113,22 @@ async def run(url: str, token: str) -> list[str]:
                     refused = True
                 continue
             config = (reply.get("result") or {}).get("config") or {}
-            conditions = config.get("conditions") or config.get("condition") or []
-            for cond in conditions if isinstance(conditions, list) else [conditions]:
-                if isinstance(cond, dict) and cond.get("alias") == "dc:map":
-                    schedules.append(entity_id)
-                    problems.extend(await last_run_problems(ha, entity_id, config, states, problems))
-                    try:
-                        event = await ha.first_event({"type": "render_template", "template": cond["value_template"], "report_errors": True})
-                        if "error" in event or "result" not in event:
-                            problems.append(f"{entity_id} : condition d'étage en erreur ({event.get('error')})")
-                        else:
-                            print(f"{config.get('alias', entity_id)} : condition d'étage = {event.get('result')}")
-                    except Exception as err:  # noqa: BLE001
-                        problems.append(f"{entity_id} : condition d'étage non évaluable ({err})")
+            if not is_schedule(config):
+                continue
+            schedules.append(entity_id)
+            problems.extend(await last_run_problems(ha, entity_id, config, states, problems))
+            for cond in steps_of(config, "condition"):
+                name = str(cond.get("alias") or "")
+                if not name.startswith("dc:") or "value_template" not in cond:
+                    continue
+                try:
+                    event = await ha.first_event({"type": "render_template", "template": cond["value_template"], "report_errors": True})
+                    if "error" in event or "result" not in event:
+                        problems.append(f"{entity_id} : condition {name} en erreur ({event.get('error')})")
+                    else:
+                        print(f"{config.get('alias', entity_id)} : condition {name} = {event.get('result')}")
+                except Exception as err:  # noqa: BLE001
+                    problems.append(f"{entity_id} : condition {name} non évaluable ({err})")
 
         logs = result_of(await ha.call({"type": "system_log/list"}), "system_log/list", problems) or []
         loggers = {f"homeassistant.components.automation.{e.split('.', 1)[1]}" for e in schedules}
@@ -133,6 +136,18 @@ async def run(url: str, token: str) -> list[str]:
             if entry.get("level") in ("ERROR", "CRITICAL", "WARNING") and is_ours(entry, loggers):
                 problems.append(f"journal {entry['level']} ({entry.get('name')}) : {json.dumps(entry.get('message'), ensure_ascii=False)[:200]}")
     return problems
+
+
+def steps_of(config: dict, kind: str) -> list[dict]:
+    """Déclencheurs, conditions ou actions d'une automatisation (clé au pluriel, ou au singulier : ancien format)."""
+    steps = config.get(f"{kind}s") or config.get(kind) or []
+    return [step for step in (steps if isinstance(steps, list) else [steps]) if isinstance(step, dict)]
+
+
+def is_schedule(config: dict) -> bool:
+    """Programmation écrite par le Planning : à son identifiant, ou à une étape marquée « dc:… »."""
+    marks = [step.get(key) for kind in ("trigger", "condition", "action") for step in steps_of(config, kind) for key in ("alias", "id")]
+    return str(config.get("id") or "").startswith("dreame_control_") or any(str(mark or "").startswith("dc:") for mark in marks)
 
 
 # Intégration Dreame Vacuum (installée à côté) : ses messages ne sont pas ceux de Dreame Control.

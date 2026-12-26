@@ -13,7 +13,7 @@ import { zonesOf } from "../map/local-map";
 import { allRoomsOf } from "../map/room-order";
 import { zonesAfterObjectTap } from "./zone-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
-import { canResume, isAvailable, replacesTask, vacuumActions } from "./vacuum-actions";
+import { canResume, isAvailable, replacesTask, vacuumActions, waitsAtBase } from "./vacuum-actions";
 import { sectionStyles } from "./styles";
 import { renderChoice, renderError, renderFoldBody, renderFoldHeader, renderRepeats, renderRoomButtons, renderSegmented } from "./widgets";
 import { entityLabel, isUsable } from "./entity-controls";
@@ -189,6 +189,19 @@ export class DcCleanSection extends SectionBase {
     return this._mode === "all" && this._repeats > 1 ? this._fullRooms() : [];
   }
 
+  /** Pièces ou zones choisies (aucune hors de ces deux modes). */
+  private get _count(): number {
+    return this._mode === "zone" ? this._zones.length : this._selected.size;
+  }
+
+  /**
+   * Le bouton principal reprend la tâche interrompue, quoi qu'on ait choisi. Sauf pendant une
+   * recharge à la base, d'où le robot repartira seul : les pièces ou zones choisies passent avant.
+   */
+  private _resumes(vac: HassEntity): boolean {
+    return canResume(vac) && !(waitsAtBase(vac) && this._count > 0);
+  }
+
   /** Démarrer : bouton bloqué jusqu'à la réponse (pas de double envoi sur un double-clic). */
   private async _start(): Promise<void> {
     if (this._sending) return;
@@ -208,11 +221,15 @@ export class DcCleanSection extends SectionBase {
     // Même condition que le libellé « Reprendre » : seule une tâche interrompue reprend ;
     // une erreur sans tâche en cours démarre la sélection choisie.
     const rooms = this._allRoomsRepeated();
-    if (!canResume(vac) && rooms.length) {
+    if (this._resumes(vac) || (this._mode === "all" && !rooms.length)) {
+      await callVacuum(this.hass, "start", vac.entity_id);
+      return;
+    }
+    // Remplace la tâche en cours : même confirmation que « Aller ici ».
+    if (replacesTask(vac) && !confirm(this.t("replace_task_confirm"))) return;
+    if (rooms.length) {
       // Le robot ne répète pas son nettoyage complet : toutes les pièces, en plusieurs passages.
       await callDreame(this.hass, "vacuum_clean_segment", vac.entity_id, { segments: rooms, repeats: this._repeats });
-    } else if (canResume(vac) || this._mode === "all") {
-      await callVacuum(this.hass, "start", vac.entity_id);
     } else if (this._mode === "zone" && this._zones.length) {
       await callDreame(this.hass, "vacuum_clean_zone", vac.entity_id, {
         zone: this._zones.map(normalized),
@@ -380,8 +397,8 @@ export class DcCleanSection extends SectionBase {
     const vac = this.vacuum;
     if (!vac) return nothing;
     const actions = vacuumActions(vac);
-    const paused = canResume(vac);
-    const count = this._mode === "zone" ? this._zones.length : this._selected.size;
+    const paused = this._resumes(vac);
+    const count = this._count;
     const ready = paused || this._mode === "all" || (this._mode !== "point" && count > 0);
     const startLabel = paused
       ? this.t("resume")

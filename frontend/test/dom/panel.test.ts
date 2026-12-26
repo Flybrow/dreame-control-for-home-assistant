@@ -11,6 +11,9 @@ vi.mock("../../src/views/console-view", () => {
     confirmLeave(): boolean {
       return stub.leave;
     }
+    hasUnsaved(): boolean {
+      return !stub.leave;
+    }
   }
   customElements.define("dc-console-view", StubConsole);
   return {};

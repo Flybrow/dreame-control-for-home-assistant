@@ -8,12 +8,16 @@ import type { HomeAssistant } from "../../src/ha-types";
 import { loadLanguage } from "../../src/i18n";
 import { FR, fr } from "./fake-hass";
 
+// Point d'entrée du bundle sans ses éléments : seule la surveillance est testée ici.
+vi.mock("../../src/card/card", () => ({ registerCard: () => undefined }));
+vi.mock("../../src/card/tile-card", () => ({}));
+vi.mock("../../src/panel/panel", () => ({}));
+
 type Watch = (hass: HomeAssistant) => void;
 
 /** Réponses successives du serveur (empreinte, ou erreur). */
 let replies: Array<string | null | Error>;
 let fetchMock: ReturnType<typeof vi.fn>;
-let cancel: ReturnType<typeof vi.fn>;
 let ready: Array<() => void>;
 let interval: Array<() => void>;
 let timeouts: Array<{ cb: () => void; ms: number }>;
@@ -54,11 +58,10 @@ beforeEach(() => {
     listeners.push([type, listener]);
     add(type, listener);
   });
-  cancel = vi.fn(async () => undefined);
   fetchMock = vi.fn(async () => {
     const next = replies.shift() ?? null;
     if (next instanceof Error) throw next;
-    return { headers: { get: (h: string) => (h === "etag" ? next : null) }, body: { cancel } };
+    return { headers: { get: (h: string) => (h === "etag" ? next : null) } };
   });
   vi.stubGlobal("fetch", fetchMock);
   vi.spyOn(window, "setInterval").mockImplementation(((cb: () => void) => interval.push(cb)) as unknown as typeof window.setInterval);
@@ -82,8 +85,8 @@ describe("surveillance des mises à jour", () => {
     watch(hass());
     await flush();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith("/dreame_control_static/dreame-control.js", { cache: "no-cache" });
-    expect(cancel).toHaveBeenCalled();
+    // En-têtes seuls : demandé à chaque page de HA, le fichier ne doit pas être renvoyé.
+    expect(fetchMock).toHaveBeenCalledWith("/dreame_control_static/dreame-control.js", { method: "HEAD", cache: "no-cache" });
     expect(interval).toHaveLength(1);
     expect(ready).toHaveLength(1);
   });
@@ -100,6 +103,19 @@ describe("surveillance des mises à jour", () => {
     expect(toast()!.querySelector("button")!.textContent).toBe(fr("reload"));
     await visible();
     expect(document.body.querySelectorAll('[role="status"]')).toHaveLength(1);
+  });
+
+  it("mise à jour avant le premier affichage : bandeau dès qu'un élément s'affiche", async () => {
+    // Page de HA ouverte sur un autre tableau de bord : le bundle est chargé, rien ne s'affiche.
+    vi.resetModules();
+    replies.push('"a"');
+    await import("../../src/index");
+    await flush();
+    replies = ['"b"', '"b"'];
+    const { watchUpdates } = await import("../../src/update-check");
+    watchUpdates(hass());
+    await flush();
+    expect(toast()).not.toBeNull();
   });
 
   it("page cachée : pas de vérification", async () => {

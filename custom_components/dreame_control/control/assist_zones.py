@@ -28,23 +28,33 @@ ZONE_ANSWERS = {
     "fr": {
         "zone": "C'est parti : zone {zone}.",
         "unknown": "Je ne trouve pas la zone « {text} ».",
-        "other_floor": "La zone {zone} est sur un autre étage que celui du robot.",
+        "zone_other_floor": "La zone {zone} est sur un autre étage que celui du robot.",
+        "zone_floor_unknown": "Je ne sais pas à quel étage est l'aspirateur : rien n'a été lancé.",
+        "zone_offline": "L'aspirateur est injoignable : rien n'a été lancé.",
         "several": "Plusieurs aspirateurs ont une zone de ce nom : utilisez Home Assistant pour choisir lequel.",
         "failed": "L'aspirateur n'a pas pu exécuter la commande : {error}",
     },
     "en": {
         "zone": "Starting: {zone} zone.",
         "unknown": "I can't find the zone “{text}”.",
-        "other_floor": "The {zone} zone is on another floor than the robot's.",
+        "zone_other_floor": "The {zone} zone is on another floor than the robot's.",
+        "zone_floor_unknown": "I don't know which floor the vacuum is on: nothing was started.",
+        "zone_offline": "The vacuum can't be reached: nothing was started.",
         "several": "Several vacuums have a zone with this name: use Home Assistant to choose one.",
         "failed": "The vacuum could not run the command: {error}",
     },
 }
 
 
+def _short_name(name: str) -> str:
+    """Nom sans le mot « zone » qui le commence ou le finit : « Zone repas » se dit « la zone
+    repas », « Play zone » se dit « the play zone »."""
+    return re.sub(r"^zone\b[\s_-]*|[\s_-]*\bzone$", "", name.strip(), count=1, flags=re.IGNORECASE)
+
+
 def zone_sentences(names: set[str]) -> list[str]:
     """Phrases de nettoyage de zones, limitées aux noms donnés (vide : aucune phrase)."""
-    zone = name_alternatives(names)
+    zone = name_alternatives(names | {_short_name(n) for n in names})
     if zone is None:
         return []
     return [
@@ -54,17 +64,14 @@ def zone_sentences(names: set[str]) -> list[str]:
     ]
 
 
-def zone_request(sentence: str) -> tuple[str, int]:
-    """Phrase reconnue → (nom de zone normalisé, passages)."""
+def zone_request(sentence: str) -> tuple[list[str], int]:
+    """Phrase reconnue → (noms de zone possibles, normalisés, le plus probable d'abord ; passages)."""
     names, repeats = _parse_rooms(rooms_text(sentence), split=False, strip=False)
-    words = names[0] if names else ""
-    # « la zone X » ou « the X zone » : un seul « zone » retiré (le nom peut en contenir un).
-    stripped = re.sub(r"^(?:(?:la|the) )?zone ", "", words, count=1)
-    if stripped != words:
-        words = stripped
-    elif words.endswith(" zone"):
-        words = re.sub(r"^the ", "", words[: -len(" zone")], count=1)
-    return words.strip(), repeats
+    words = re.sub(r"^(?:la|the) (?=.*\bzone\b)", "", names[0] if names else "", count=1)
+    # « la zone X » ou « the X zone » : un seul « zone » retiré (le nom peut en contenir un) ;
+    # à défaut, le mot fait partie du nom (« Zone repas »).
+    short = words[len("zone ") :] if words.startswith("zone ") else words.removesuffix(" zone")
+    return list(dict.fromkeys([short.strip(), words.strip()])), repeats
 
 
 async def _device_floors(hass: HomeAssistant) -> dict[str, dict[str, dict[str, Any]]]:
@@ -76,19 +83,23 @@ async def known_zone_names(hass: HomeAssistant) -> set[str]:
 
 
 async def zones_reply(hass: HomeAssistant, sentence: str, answers: dict[str, str], context: Context | None = None) -> str:
-    name, repeats = zone_request(sentence)
-    found = [(entry_id, match) for entry_id, floors in (await _device_floors(hass)).items() if (match := find_zone(floors, name))]
+    names, repeats = zone_request(sentence)
+    devices = (await _device_floors(hass)).items()
+    found: list[tuple[str, tuple[int, dict[str, Any]]]] = []
+    for name in names:
+        found = [(entry_id, match) for entry_id, floors in devices if (match := find_zone(floors, name))]
+        if found:
+            break
     if not found:
-        return answers["unknown"].format(text=name)
+        return answers["unknown"].format(text=names[0])
     if len(found) > 1:
         return answers["several"]
     entry_id, (_floor, zone) = found[0]
     try:
         await async_clean_zones(hass, entry_id, [zone["name"]], repeats, context)
     except ServiceValidationError as err:
-        if err.translation_key == "zone_other_floor":
-            return answers["other_floor"].format(zone=zone["name"])
-        return answers["failed"].format(error=error_text(err))
+        reason = answers.get(err.translation_key or "", answers["failed"])
+        return reason.format(zone=zone["name"], error=error_text(err))
     except Exception as err:  # noqa: BLE001 - réponse vocale plutôt qu'une erreur muette
         LOGGER.warning("Dreame Control : commande vocale de zone en échec : %s", err)
         return answers["failed"].format(error=error_text(err))

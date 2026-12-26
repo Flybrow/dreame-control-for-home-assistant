@@ -58,6 +58,12 @@
     },
     "zone_no_vacuum": {
       "message": "Nessun aspirapolvere Dreame Control per questa azione."
+    },
+    "zone_floor_unknown": {
+      "message": "Il piano del robot non è noto (mappa non ancora ricevuta, o una nuova mappa attende una decisione): la zona di pulizia «{zone}» non è stata avviata."
+    },
+    "zone_offline": {
+      "message": "Il robot non è raggiungibile: nessuna zona è stata avviata."
     }
   }
 }

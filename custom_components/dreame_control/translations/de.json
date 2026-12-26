@@ -2246,7 +2246,13 @@
     }
   },
   "entity_component": {
-    "frontend_title": {},
+    "frontend_title": {
+      "state": {
+        "cruising": "Fahrt",
+        "segment_name_placeholder": "Raum %index%",
+        "segment_unavailable": "Raum %index% nicht verfügbar"
+      }
+    },
     "notification": {
       "state": {
         "cleanup_completed": "Reinigung abgeschlossen",
@@ -2810,6 +2816,12 @@
     },
     "zone_no_vacuum": {
       "message": "Kein Dreame Control-Sauger für diese Aktion."
+    },
+    "zone_floor_unknown": {
+      "message": "Die Etage des Roboters ist nicht bekannt (Karte noch nicht empfangen, oder eine neue Karte wartet auf eine Entscheidung): Die Reinigungszone „{zone}“ wurde nicht gestartet."
+    },
+    "zone_offline": {
+      "message": "Der Roboter ist nicht erreichbar: Es wurde keine Zone gestartet."
     }
   }
 }

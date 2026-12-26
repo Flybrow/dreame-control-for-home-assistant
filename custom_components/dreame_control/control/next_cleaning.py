@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.event import async_track_point_in_utc_time
@@ -59,11 +59,10 @@ def _days(value: Any) -> list[int]:
 
 
 def _in_window(time: str, after: str | None, before: str | None) -> bool:
-    if after and before:
-        return after <= time < before if after <= before else time >= after or time < before
-    if after:
-        return time >= after
-    return not before or time < before
+    """Même règle que la condition horaire de HA : fin avant le début, ou égale, la plage passe
+    minuit (« avant 00:00 » seul : toute la journée)."""
+    start, end = after or "00:00:00", before or "24:00:00"
+    return start <= time < end if start < end else not end <= time < start
 
 
 def next_at(times: list[str], days: list[int], now: datetime, tz: ZoneInfo) -> datetime | None:
@@ -134,10 +133,18 @@ def _robot_days(repeats: Any) -> list[int]:
     return sorted((i + 6) % 7 for i, c in enumerate(text) if c == "1")
 
 
-def next_robot(attributes: dict[str, Any], floor: int | None, now: datetime, tz: ZoneInfo) -> datetime | None:
-    """Prochain départ des programmations enregistrées dans le robot (attribut « schedule »)."""
+def robot_view(attributes: Any) -> dict[str, Any]:
+    """Ce que le prochain départ lit de l'aspirateur : étage sélectionné, programmations du robot
+    et fuseau. L'attribut « schedule » contient les objets du pilote (`ScheduledTask`), convertis
+    en texte seulement vers le navigateur : ici, en dictionnaires."""
+    tasks = [task.as_dict() if hasattr(task, "as_dict") else task for task in _items(attributes.get("schedule"))]
+    return {"selected_map_id": attributes.get("selected_map_id"), "schedule": tasks, "timezone": attributes.get("timezone")}
+
+
+def next_robot(robot: dict[str, Any], floor: int | None, now: datetime, tz: ZoneInfo) -> datetime | None:
+    """Prochain départ des programmations enregistrées dans le robot (voir `robot_view`)."""
     best: datetime | None = None
-    for task in _items(attributes.get("schedule")):
+    for task in _items(robot.get("schedule")):
         if not isinstance(task, dict) or not task.get("enabled") or task.get("invalid"):
             continue
         time = _hms(task.get("time"))
@@ -162,12 +169,12 @@ def _zone(name: Any, fallback: ZoneInfo) -> ZoneInfo:
         return fallback
 
 
-def next_cleaning(hass: HomeAssistant, entry_id: str, mac: str, now: datetime) -> tuple[datetime | None, str | None]:
+def next_cleaning(
+    hass: HomeAssistant, entry_id: str, mac: str, now: datetime, robot: dict[str, Any]
+) -> tuple[datetime | None, str | None]:
     """Prochain départ (programmations de HA et du robot) et nom de la programmation de HA."""
     tz = _zone(hass.config.time_zone, ZoneInfo("UTC"))
-    vacuum = hass.states.get(vacuum_entity_id(hass, entry_id) or "")
-    attributes = dict(vacuum.attributes) if vacuum else {}
-    selected = attributes.get("selected_map_id")
+    selected = robot.get("selected_map_id")
     floor = int(selected) if str(selected).isdigit() else None
     best: datetime | None = None
     name: str | None = None
@@ -184,9 +191,9 @@ def next_cleaning(hass: HomeAssistant, entry_id: str, mac: str, now: datetime) -
         at = next_from_view(view, now, tz)
         if at and (best is None or at < best):
             best, name = at, item["name"]
-    robot = next_robot(attributes, floor, now, _zone(attributes.get("timezone"), tz))
-    if robot and (best is None or robot < best):
-        best, name = robot, None
+    at = next_robot(robot, floor, now, _zone(robot.get("timezone"), tz))
+    if at and (best is None or at < best):
+        best, name = at, None
     return best, name
 
 
@@ -205,12 +212,14 @@ class NextCleaningSensor(SensorEntity):
         self._attr_unique_id = f"{mac}{UNIQUE_PART}"
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, mac)})
         self._timer: CALLBACK_TYPE | None = None
-        self._vacuum_key: tuple[Any, ...] | None = None
+        # Dernier étage et dernières programmations connus du robot (voir `robot_view`).
+        self._robot: dict[str, Any] = {}
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._on_state, self._watched))
         self.async_on_remove(self.hass.bus.async_listen(EVENT_AUTOMATION_RELOADED, self._on_reload))
         self.async_on_remove(self._cancel_timer)
+        self._read_robot()
         self._refresh(write=False)
 
     @callback
@@ -219,18 +228,28 @@ class NextCleaningSensor(SensorEntity):
         return entity_id.startswith("automation.") or entity_id.startswith("vacuum.")
 
     @callback
+    def _read_robot(self) -> bool:
+        """Relit l'étage, les programmations du robot et son fuseau ; vrai s'ils ont changé.
+        Robot injoignable : ses attributs manquent, les derniers connus restent (sans étage, le
+        départ d'un autre étage serait annoncé)."""
+        vacuum = self.hass.states.get(vacuum_entity_id(self.hass, self._entry_id) or "")
+        if vacuum is None or vacuum.state == STATE_UNAVAILABLE:
+            return False
+        robot = robot_view(vacuum.attributes)
+        changed = robot != self._robot
+        self._robot = robot
+        return changed
+
+    @callback
     def _on_state(self, event: Event) -> None:
         entity_id = event.data.get("entity_id", "")
         if entity_id.startswith("vacuum."):
-            if entity_id != vacuum_entity_id(self.hass, self._entry_id):
+            if entity_id != vacuum_entity_id(self.hass, self._entry_id) or not self._read_robot():
                 return
-            new = event.data.get("new_state")
-            attributes = new.attributes if new else {}
-            # Seuls l'étage, les programmations du robot et son fuseau changent le résultat.
-            key = (attributes.get("selected_map_id"), repr(attributes.get("schedule")), attributes.get("timezone"))
-            if key == self._vacuum_key:
-                return
-            self._vacuum_key = key
+        else:
+            old, new = event.data.get("old_state"), event.data.get("new_state")
+            if old and new and (old.state, old.name) == (new.state, new.name):
+                return  # simple déclenchement (deux changements d'attributs chacun)
         self._refresh()
 
     @callback
@@ -250,7 +269,7 @@ class NextCleaningSensor(SensorEntity):
 
     @callback
     def _refresh(self, write: bool = True) -> None:
-        at, name = next_cleaning(self.hass, self._entry_id, self._mac, dt_util.now())
+        at, name = next_cleaning(self.hass, self._entry_id, self._mac, dt_util.now(), self._robot)
         self._attr_native_value = at
         self._attr_extra_state_attributes = {"schedule": name} if name else {}
         self._cancel_timer()

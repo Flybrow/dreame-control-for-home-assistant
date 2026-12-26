@@ -52,6 +52,7 @@ ADMIN_SERVICES = frozenset(
         "vacuum_set_property",
         "vacuum_set_restricted_zone",
         "vacuum_set_router_position",
+        "vacuum_set_segment_type",
         "vacuum_set_threshold",
         "vacuum_set_virtual_threshold",
         "vacuum_set_walls",

@@ -8,8 +8,9 @@ sont les bienvenus dans les [issues](https://github.com/Flybrow/dreame-control-f
 
 - `scripts/sync_upstream.py [tag]` régénère le backend de l'appareil depuis
   Tasshack/dreame-vacuum (version dans `upstream/VERSION`, commit vérifié dans
-  `upstream/COMMIT`), sans la carte payante ; chaque transformation est vérifiée
-  et échoue clairement si l'amont change.
+  `upstream/COMMIT`), sans la carte payante ; chaque transformation
+  (`scripts/upstream_patches/`, un module par sujet) est vérifiée et échoue
+  clairement si l'amont change.
 - Interface : `frontend/` (TypeScript + Lit) : `npm ci && npm run build`. Le
   bundle est versionné dans `custom_components/dreame_control/control/www/` :
   un point d'entrée chargé sur chaque page de Home Assistant, servi sous
@@ -31,13 +32,15 @@ sont les bienvenus dans les [issues](https://github.com/Flybrow/dreame-control-f
   l'interface par fichier, `pytest --cov` celle du serveur (code propre au
   projet, pas le code amont généré) ; `scripts/check.sh` et le CI échouent sous
   les planchers fixés dans `frontend/vitest.config.mjs` et `.coveragerc`, à
-  relever quand des tests sont ajoutés. Un test de contrat vérifie que
+  relever quand des tests sont ajoutés. Un test Python bloqué échoue au bout de
+  60 s (`pytest.ini`). Un test de contrat vérifie que
   chaque commande et action appelée par l'interface existe côté serveur, et un
   autre que les fichiers de workflow du CI sont valides.
 - **Comparaison visuelle** (CI, job `visual`) : 13 scènes du mode démo
   (`frontend/demo/visual.mjs`) comparées aux images de référence de
   `frontend/visual/baseline/` ; le CI échoue au-delà de 0,1 % de pixels
-  différents et joint les captures et les différences. Les références sont
+  différents, ou de 60 dans un même carré de 40 pixels de côté (un bouton
+  disparu), et joint les captures et les différences. Les références sont
   produites par le CI (Ubuntu 24.04, Chrome de Puppeteer à version fixe) : après
   un changement voulu de l'interface, `scripts/visual_baseline.sh` reprend les
   captures du dernier passage en échec ; les regarder avant de les commiter.
@@ -51,8 +54,8 @@ sont les bienvenus dans les [issues](https://github.com/Flybrow/dreame-control-f
   README (français et anglais) et signale toute erreur JavaScript, une carte
   vide ou un mauvais onglet (`SHOTS_DIR=<dossier>` pour écrire ailleurs).
 - `scripts/smoke_ha.py` : contrôle **en lecture seule** d'un Home Assistant
-  après une mise à jour (carte, étage, conditions et dernières traces des
-  programmations, journal) ; l'abonnement à la carte demande une carte au
+  après une mise à jour (carte, étage, conditions et dernières traces de toutes
+  les programmations du Planning, journal) ; l'abonnement à la carte demande une carte au
   robot ; `HA_INSECURE=1` pour un certificat auto-signé. Jeton d'un compte
   **administrateur** requis : une lecture refusée est signalée comme problème.
   Les messages de Dreame Vacuum (s'il est installé) ne sont pas comptés.

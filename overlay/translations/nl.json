@@ -58,6 +58,12 @@
     },
     "zone_no_vacuum": {
       "message": "Geen Dreame Control-stofzuiger voor deze actie."
+    },
+    "zone_floor_unknown": {
+      "message": "De verdieping van de robot is niet bekend (kaart nog niet ontvangen, of een nieuwe kaart wacht op een beslissing): de reinigingszone ‘{zone}’ is niet gestart."
+    },
+    "zone_offline": {
+      "message": "De robot is niet bereikbaar: er is geen zone gestart."
     }
   }
 }

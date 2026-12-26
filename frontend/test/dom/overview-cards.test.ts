@@ -53,6 +53,14 @@ describe("carte Entretien", () => {
     expect(sections).toEqual(["maintenance"]);
   });
 
+  it("robot hors ligne (capteurs indisponibles) : dit, pas « tout va bien »", async () => {
+    const { el } = await mount("dc-care-card", ["vacuum.robot", "sensor.robot_error", "sensor.robot_main_brush_left"].map((id) => entity(id, "unavailable")), {
+      sensors: { error: "sensor.robot_error", main_brush_left: "sensor.robot_main_brush_left" },
+    });
+    expect(rows(el).map((r) => r.textContent!.trim())).toEqual([fr("error_offline")]);
+    expect(rows(el)[0].querySelector(".ok")).toBeNull();
+  });
+
   it("erreur du robot : en tête, texte de HA, ouvre l'onglet Contrôle", async () => {
     const { el } = await mount("dc-care-card", [entity("sensor.robot_error", "main_brush_jammed")], { sensors: { error: "sensor.robot_error" } });
     const sections = opened(el);
@@ -149,12 +157,17 @@ describe("carte État", () => {
   });
 
   it("nom, état traduit par HA, batterie, surface et durée", async () => {
-    const { el } = await mount("dc-status-card", [vac("docked", { battery_level: 76, cleaned_area: 42, cleaning_time: 55 })]);
+    const { el } = await mount("dc-status-card", [vac("docked", { battery: 76, cleaned_area: 42, cleaning_time: 55 })]);
     expect(el.shadowRoot!.querySelector(".name")!.textContent).toBe("Robot");
     expect(el.shadowRoot!.querySelector(".big")!.textContent).toBe("«docked»");
     expect(nums(el)).toEqual(["76", "42", "55"]);
     expect(ring(el).battery).toBe(76);
     expect(ring(el).activity).toBe("idle");
+  });
+
+  it("cartographie, que Home Assistant dit « à la base » : annoncée comme telle", async () => {
+    const { el } = await mount("dc-status-card", [vac("docked", { battery: 76, started: true, mapping: true })]);
+    expect(el.shadowRoot!.querySelector(".big")!.textContent).toBe("Cartographie");
   });
 
   it.each([
@@ -167,9 +180,19 @@ describe("carte État", () => {
     expect(ring(el).activity).toBe(activity);
   });
 
-  it("attribut « battery » (autres intégrations) ; valeurs absentes : 0", async () => {
-    const { el } = await mount("dc-status-card", [vac("docked", { battery: 33 })]);
+  it("attribut historique « battery_level » : lu aussi ; valeurs nulles : 0", async () => {
+    const { el } = await mount("dc-status-card", [vac("docked", { battery_level: 33, cleaned_area: 0, cleaning_time: 0 })]);
     expect(nums(el)).toEqual(["33", "0", "0"]);
+  });
+
+  it("robot indisponible (HA retire ses attributs) : tirets sans unité, pas une batterie vide", async () => {
+    const { el } = await mount("dc-status-card", [vac("unavailable")]);
+    expect(el.shadowRoot!.querySelector(".big")!.textContent).toBe("«unavailable»");
+    expect(nums(el)).toEqual(["—", "—", "—"]);
+    expect(el.shadowRoot!.querySelectorAll(".unit")).toHaveLength(0);
+    await ring(el).updateComplete;
+    expect(ring(el).shadowRoot!.querySelector("circle.track")).not.toBeNull();
+    expect(ring(el).shadowRoot!.querySelector("circle.level")).toBeNull();
   });
 
   it("progression : pourcentage, surface restante, barre, pièces terminées / en cours / à faire", async () => {

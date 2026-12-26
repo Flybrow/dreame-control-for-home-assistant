@@ -6,6 +6,7 @@ Toute chaîne « vacuum_… » ou « dreame_control/… » du code de l'interfac
 transmise par une fonction intermédiaire (_vacuumCall, _shortcutCall…).
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -175,3 +176,18 @@ def test_room_settings_are_integration_selects():
     _, rooms = select_keys()
     missing = set(_ui_list("views/editor-rooms.ts", "ROOM_SELECTS")) - rooms
     assert not missing, f"réglages de pièce inconnus de l'intégration : {sorted(missing)}"
+
+
+def test_interrupt_reasons_are_translated():
+    """L'Historique traduit le motif d'interruption avec les textes de l'intégration
+    (`translatedReason`) : clé déplacée ou motif sans texte, il l'afficherait en anglais, sans erreur."""
+    key = re.search(r"`component\.\$\{DOMAIN\}\.entity\.(\w+)\.(\w+)\.state\.", _frontend_text())
+    assert key, "clé de traduction introuvable dans l'interface"
+    types = (INTEGRATION / "dreame" / "types.py").read_text(encoding="utf-8")
+    reasons = re.search(r"class TaskInterruptReason\(IntEnum\):\n((?:    \w+ = \d+\n)+)", types)
+    assert reasons, "motifs d'interruption introuvables dans le pilote"
+    expected = {name.lower() for name in re.findall(r"(\w+) = ", reasons.group(1))}
+    for lang in sorted({p.stem for p in (FRONTEND / "i18n").glob("*.ts")} - {"index"}):
+        strings = json.loads((INTEGRATION / "translations" / f"{lang}.json").read_text(encoding="utf-8"))
+        missing = expected - set(strings["entity"][key.group(1)][key.group(2)]["state"])
+        assert not missing, f"motifs sans texte en {lang} : {sorted(missing)}"

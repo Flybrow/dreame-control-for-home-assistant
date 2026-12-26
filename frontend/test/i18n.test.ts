@@ -33,6 +33,13 @@ describe("traductions", () => {
     const empty = Object.entries(langs).flatMap(([name, s]) => Object.entries(s).filter(([, v]) => !v.trim()).map(([k]) => `${name}.${k}`));
     expect(empty).toEqual([]);
   });
+
+  it("italien : l'article va avec le lever comme avec le coucher du soleil (« al tramonto », pas « all'tramonto »)", () => {
+    const events = [itLang.desc_sunrise, itLang.desc_sunset];
+    const phrases = [itLang.desc_trigger_sun, itLang.desc_cond_sun_after, itLang.desc_cond_sun_before].flatMap((text) => events.map((event) => text.replace("{event}", event)));
+    // Élision seulement devant une voyelle ; article plein seulement devant une consonne.
+    expect(phrases.filter((text) => /'[^aeiou]|\b(al|il|del) [aeiou]/.test(text))).toEqual([]);
+  });
 });
 
 describe("langues à la demande", () => {

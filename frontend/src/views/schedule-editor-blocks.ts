@@ -7,7 +7,7 @@ import { icon, mdiClose } from "../icons";
 import { type ForeignParts, type Presence, presencePatch, type SimpleSchedule } from "./automations";
 import { describeCondition, describeTrigger, type DescribeContext } from "./automation-describe";
 import { serverTimeZoneHint, weekdayNames } from "./format";
-import { renderPresenceBasis, type ScheduleEditorCtx } from "./schedule-editor-parts";
+import { renderOff, renderPresenceBasis, type ScheduleEditorCtx } from "./schedule-editor-parts";
 import { renderCondition, renderEntityLists, renderTrigger, type ExtrasContext } from "./schedule-extras";
 import { describeCtxOf } from "./schedule-summary";
 import { conditionValid, triggerValid } from "./schedule-rules";
@@ -36,7 +36,7 @@ export function renderWhenBlock(ctx: ScheduleEditorCtx, d: SimpleSchedule, forei
   const extras = extrasCtx(ctx);
   const zone = serverTimeZoneHint(ctx.hass);
   return html`
-    ${renderEntityLists(extras)}
+    ${renderEntityLists(extras, [...d.triggers, ...d.conditions])}
     <input type="text" placeholder=${t("schedule_name")} aria-label=${t("schedule_name")} .value=${d.name} @input=${(e: Event) => patch({ name: (e.target as HTMLInputElement).value })} />
     <div class="group">${t("triggers_title")}</div>
     ${
@@ -107,6 +107,7 @@ export function renderConditionsBlock(ctx: ScheduleEditorCtx, d: SimpleSchedule,
         if (next) patch(next);
       },
     )}
+    ${d.presence === "any" ? nothing : renderOff(ctx, d, d.presence === "wait" ? "dc:wait_away" : "dc:away")}
     ${d.presence !== "any" || d.triggers.some((tr) => tr.kind === "away") ? renderPresenceBasis(ctx, d) : nothing}
     ${d.presence === "wait"
       ? html`<label class="check">
@@ -117,7 +118,8 @@ export function renderConditionsBlock(ctx: ScheduleEditorCtx, d: SimpleSchedule,
         </label>`
       : nothing}
     ${ctx.device?.entities.sensor?.cleaning_history
-      ? html`<label class="check">${renderSwitch(d.notToday, () => patch({ notToday: !d.notToday }), t("not_today"))} ${t("not_today")}</label>`
+      ? html`<label class="check">${renderSwitch(d.notToday, () => patch({ notToday: !d.notToday }), t("not_today"))} ${t("not_today")}</label>
+          ${d.notToday ? renderOff(ctx, d, "dc:not_today") : nothing}`
       : nothing}
     ${d.conditions.map((c, i) =>
       renderCondition(extras, c, i, conditionValid(c), (next) =>

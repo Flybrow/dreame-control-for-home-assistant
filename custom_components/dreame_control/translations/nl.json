@@ -2246,7 +2246,13 @@
     }
   },
   "entity_component": {
-    "frontend_title": {},
+    "frontend_title": {
+      "state": {
+        "cruising": "Route",
+        "segment_name_placeholder": "Kamer %index%",
+        "segment_unavailable": "Kamer %index% niet beschikbaar"
+      }
+    },
     "notification": {
       "state": {
         "cleanup_completed": "Reiniging voltooid",
@@ -2810,6 +2816,12 @@
     },
     "zone_no_vacuum": {
       "message": "Geen Dreame Control-stofzuiger voor deze actie."
+    },
+    "zone_floor_unknown": {
+      "message": "De verdieping van de robot is niet bekend (kaart nog niet ontvangen, of een nieuwe kaart wacht op een beslissing): de reinigingszone ‘{zone}’ is niet gestart."
+    },
+    "zone_offline": {
+      "message": "De robot is niet bereikbaar: er is geen zone gestart."
     }
   }
 }

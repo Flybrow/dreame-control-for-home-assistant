@@ -3,13 +3,13 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { type DeviceInfo, vacuumOf } from "../api";
+import { batteryOf, type DeviceInfo, vacuumOf } from "../api";
 import { DevicesController } from "../devices-controller";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { languageGate, localize, type StringKey } from "../i18n";
 import { renderLinesSkeleton, skeletonStyles } from "../views/skeleton";
 import { icon, mdiChevronDown, mdiHomeImportOutline, mdiMapMarker, mdiRobotVacuum, mdiStop } from "../icons";
-import { vacuumActions, type ButtonState } from "../views/vacuum-actions";
+import { stateText, vacuumActions, type ButtonState } from "../views/vacuum-actions";
 import { openPopup, type DcPopup } from "./popup";
 import { RobotChoice } from "./robot-choice";
 import "./tile-card-editor";
@@ -134,14 +134,15 @@ export class DreameControlTileCard extends LitElement {
   /** Ligne d'état : état, pièce en cours et surface pendant un nettoyage, batterie (⚡ en charge). */
   private _status(vac: HassEntity, device: DeviceInfo): string {
     const a = vac.attributes;
-    const parts = [this.hass?.formatEntityState?.(vac) ?? vac.state];
+    const parts = [stateText(this.hass, vac)];
     if (vac.state === "cleaning") {
       const roomId = device.entities.sensor?.current_room;
       const room = roomId ? this.hass?.states[roomId]?.state : undefined;
       if (room && !["unknown", "unavailable", "none"].includes(room)) parts.push(room);
       if (a.cleaned_area) parts.push(`${a.cleaned_area} m²`);
     }
-    if (a.battery_level != null) parts.push(`${a.charging || a.status === "charging" ? "⚡ " : ""}${a.battery_level} %`);
+    const battery = batteryOf(vac);
+    if (battery !== undefined) parts.push(`${a.charging || a.status === "charging" ? "⚡ " : ""}${battery} %`);
     return parts.join(" · ");
   }
 

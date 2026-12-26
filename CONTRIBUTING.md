@@ -8,8 +8,9 @@ Build, tests and checks. For the features, see the [README](README.md) and
 
 - `scripts/sync_upstream.py [tag]` regenerates the device backend from
   Tasshack/dreame-vacuum (version in `upstream/VERSION`, commit checked against
-  `upstream/COMMIT`), without the paid card; each transformation is checked and
-  fails loudly if upstream changes.
+  `upstream/COMMIT`), without the paid card; each transformation
+  (`scripts/upstream_patches/`, one module per topic) is checked and fails
+  loudly if upstream changes.
 - Interface: `frontend/` (TypeScript + Lit): `npm ci && npm run build`. The
   bundle is committed in `custom_components/dreame_control/control/www/`: an
   entry loaded on every Home Assistant page, served under
@@ -31,13 +32,15 @@ Build, tests and checks. For the features, see the [README](README.md) and
   file, `pytest --cov` the server's (project code only, not the generated
   upstream code); `scripts/check.sh` and CI fail below the floors set in
   `frontend/vitest.config.mjs` and `.coveragerc`, to be raised when tests are
-  added. A contract test checks that every command and action called by the
+  added. A stuck Python test fails after 60 s (`pytest.ini`). A contract test
+  checks that every command and action called by the
   interface exists on the server, and another that the CI workflow files are
   valid.
 - **Visual comparison** (CI, `visual` job): 13 demo-mode scenes
   (`frontend/demo/visual.mjs`) compared with the reference images in
-  `frontend/visual/baseline/`; CI fails above 0.1 % of differing pixels and
-  attaches the screenshots and diffs. References are produced by CI (Ubuntu
+  `frontend/visual/baseline/`; CI fails above 0.1 % of differing pixels, or above
+  60 within a same 40-pixel square (a missing button), and attaches the
+  screenshots and diffs. References are produced by CI (Ubuntu
   24.04, Puppeteer's pinned Chrome): after an intended interface change,
   `scripts/visual_baseline.sh` takes the screenshots of the last failed run;
   look at them before committing. `npm run visual` also compares locally (fonts
@@ -51,7 +54,8 @@ Build, tests and checks. For the features, see the [README](README.md) and
   screenshots (French and English) and reports any JavaScript error, a blank
   map or a wrong tab (`SHOTS_DIR=<folder>` to write elsewhere).
 - `scripts/smoke_ha.py`: **read-only** check of a Home Assistant after an
-  update (map, floor, schedule conditions and last traces, log); the map
+  update (map, floor, conditions and last traces of every schedule of the
+  Schedules tab, log); the map
   subscription asks the robot for a map; `HA_INSECURE=1` for a self-signed
   certificate. An **administrator** token is required: a refused read is
   reported as a problem. Messages from Dreame Vacuum (if installed) are not

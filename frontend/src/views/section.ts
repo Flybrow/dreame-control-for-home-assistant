@@ -9,7 +9,7 @@ import type { HassEntity } from "../ha-types";
 import type { DcMapView, MapTapDetail } from "../map/map-view";
 import type { MapModel } from "../map/model";
 import type { Shape } from "../map/shapes";
-import { EMPTY_FLOOR, type Background, type LocalFloor } from "../map/local-map";
+import { EMPTY_FLOOR, type Background, type LocalFloor, type LocalFloors } from "../map/local-map";
 import type { Message } from "./widgets";
 import { fire } from "../events";
 import { DcElement } from "./dc-element";
@@ -39,6 +39,8 @@ export abstract class SectionBase extends DcElement {
   @property({ attribute: false }) mapView?: DcMapView;
   /** Ajouts gardés par HA pour l'étage affiché (image de fond, meubles). */
   @property({ attribute: false }) localFloor: LocalFloor = EMPTY_FLOOR;
+  /** Les mêmes, pour toutes les cartes. */
+  @property({ attribute: false }) localFloors?: LocalFloors;
 
   private _lastState?: MapState;
 

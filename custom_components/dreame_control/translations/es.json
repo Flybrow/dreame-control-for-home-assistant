@@ -2246,7 +2246,13 @@
     }
   },
   "entity_component": {
-    "frontend_title": {},
+    "frontend_title": {
+      "state": {
+        "cruising": "Recorrido",
+        "segment_name_placeholder": "Habitación %index%",
+        "segment_unavailable": "Habitación %index% no disponible"
+      }
+    },
     "notification": {
       "state": {
         "cleanup_completed": "Limpieza completada",
@@ -2810,6 +2816,12 @@
     },
     "zone_no_vacuum": {
       "message": "No hay ningún aspirador Dreame Control para esta acción."
+    },
+    "zone_floor_unknown": {
+      "message": "No se conoce la planta del robot (mapa aún no recibido, o un mapa nuevo espera una decisión): la zona de limpieza «{zone}» no se ha iniciado."
+    },
+    "zone_offline": {
+      "message": "No se puede contactar con el robot: no se ha iniciado ninguna zona."
     }
   }
 }

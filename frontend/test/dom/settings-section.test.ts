@@ -6,11 +6,11 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadLanguage } from "../../src/i18n";
 import "../../src/views/settings-section";
-import type { HassEntity } from "../../src/ha-types";
+import type { HassEntity, HomeAssistant } from "../../src/ha-types";
 import { settle } from "./helpers";
 import { FR, buttonText, entity, fakeDevice, fakeHass, fr } from "./fake-hass";
 
-type Section = HTMLElement & { updateComplete: Promise<boolean> };
+type Section = HTMLElement & { hass?: HomeAssistant; updateComplete: Promise<boolean> };
 
 const ENTITIES = {
   vacuum: { vacuum: "vacuum.robot" },
@@ -209,6 +209,22 @@ describe("réglages : actions", () => {
     reject(new Error("refusé"));
     await settle(el);
     expect(select.value).toBe("standard");
+  });
+
+  it("liste longue (menu) : choisi ici, puis changé ailleurs, puis revenu : toujours la valeur réelle", async () => {
+    const { el } = await mount();
+    const id = "select.robot_cleaning_route";
+    const select = root(el).querySelector<HTMLSelectElement>('select[aria-label="Trajet"]')!;
+    const reported = async (state: string) => {
+      const states = el.hass!.states;
+      el.hass = { ...el.hass!, states: { ...states, [id]: { ...states[id], state } } };
+      await settle(el);
+      return select.value;
+    };
+    select.value = "deep";
+    select.dispatchEvent(new Event("change"));
+    // Confirmé par HA, changé dans l'appli Dreame, puis remis par une programmation.
+    expect([await reported("deep"), await reported("quick"), await reported("deep")]).toEqual(["deep", "quick", "deep"]);
   });
 
   it("curseur : valeur numérique envoyée, unité affichée ; refusé → valeur réelle reprise", async () => {

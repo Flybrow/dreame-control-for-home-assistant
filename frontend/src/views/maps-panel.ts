@@ -56,6 +56,15 @@ export class DcMapsPanel extends DcElement {
     this._emitPreview(undefined);
   }
 
+  /** Carte active à la dernière lecture : changée ailleurs (appli, autre écran), la liste est relue. */
+  private _floor?: unknown;
+
+  protected willUpdate(): void {
+    const floor = this._vacuum()?.attributes.selected_map_id;
+    if (floor === undefined || floor === this._floor) return;
+    if (this._floor !== undefined) void this._reload();
+    this._floor = floor;
+  }
 
   private async _reload(): Promise<void> {
     if (!this.hass || !this.device) return;
@@ -89,7 +98,8 @@ export class DcMapsPanel extends DcElement {
   /** Tâche en cours : d'après l'état à jour de l'aspirateur (la liste n'est lue qu'à l'ouverture). */
   private _running(info: MapsInfo): boolean {
     const vac = this._vacuum();
-    return vac && vac.state !== "unavailable" ? RUNNING_STATES.includes(vac.state) : info.running;
+    // `started` : cartographie et recharge au milieu d'un nettoyage, que HA dit « à la base ».
+    return vac && vac.state !== "unavailable" ? RUNNING_STATES.includes(vac.state) || vac.attributes.started === true : info.running;
   }
 
   private _emitPreview(detail: PreviewDetail | undefined): void {
@@ -210,7 +220,7 @@ export class DcMapsPanel extends DcElement {
         const code = errorCode(err);
         if (action.op !== "restore" || code !== "backup_failed") throw err;
         if (!confirm(this.t("restore_without_backup_confirm", { error: errorText(err) }))) return;
-        await mapAction(this.hass!, this.device!.entry_id, { ...action, skip_backup: true });
+        result = await mapAction(this.hass!, this.device!.entry_id, { ...action, skip_backup: true });
       }
       this._message = { text: result?.confirmed === false ? this.t("saved_unconfirmed") : (success ?? this.t("room_sent")) };
       this._renaming = undefined;

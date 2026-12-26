@@ -34,6 +34,7 @@ export const fakeHass = (opts: FakeHassOptions = {}) => {
   });
   const callApi = vi.fn(opts.callApi ?? (async (_method: string, _path: string, _data?: Record<string, unknown>): Promise<unknown> => null));
   const subscribeMessage = vi.fn(async (_callback: (msg: unknown) => void, _msg: Record<string, unknown>) => async () => undefined);
+  const ready = new Set<() => void>();
   const hass = {
     ...FR,
     user: { is_admin: opts.admin ?? true },
@@ -41,9 +42,15 @@ export const fakeHass = (opts: FakeHassOptions = {}) => {
     callService,
     callWS,
     callApi,
-    connection: { subscribeMessage, addEventListener: () => undefined, removeEventListener: () => undefined },
+    connection: {
+      subscribeMessage,
+      addEventListener: (event: string, cb: () => void) => void (event === "ready" && ready.add(cb)),
+      removeEventListener: (event: string, cb: () => void) => void (event === "ready" && ready.delete(cb)),
+    },
   } as unknown as HomeAssistant;
-  return { hass, callService, callWS, callApi, subscribeMessage };
+  /** Connexion à Home Assistant rétablie (redémarrage). */
+  const reconnect = () => [...ready].forEach((cb) => cb());
+  return { hass, callService, callWS, callApi, subscribeMessage, reconnect };
 };
 
 export const fakeDevice = (entities: Record<string, Record<string, string>>, extra: Partial<DeviceInfo> = {}): DeviceInfo =>

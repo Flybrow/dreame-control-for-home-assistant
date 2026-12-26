@@ -20,7 +20,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from ..const import DOMAIN, LOGGER
 from .cleaning_zones import async_clean_zones, iter_zones
-from .devices import selected_floor
+from .devices import on_floor
 from .local_map import SIGNAL_UPDATED, get_local_map
 
 UNIQUE_PART = "_cleaning_zone_"
@@ -65,8 +65,7 @@ class CleaningZoneButton(CoordinatorEntity, ButtonEntity):
         device = self.coordinator.device
         if not getattr(device, "device_connected", False):
             return False
-        selected = selected_floor(device)
-        return selected is None or selected == self._floor
+        return on_floor(device, self._floor)
 
     async def async_press(self) -> None:
         await async_clean_zones(self.hass, self._entry_id, [self._name], context=self._context)

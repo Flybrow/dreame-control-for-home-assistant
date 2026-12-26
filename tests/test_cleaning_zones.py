@@ -9,6 +9,7 @@ import pytest
 import voluptuous as vol
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from homeassistant.core import Context
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 
@@ -220,7 +221,7 @@ def test_own_action_declared_and_translated():
     for lang in ("en", "fr"):
         strings = json.loads((ROOT / f"custom_components/dreame_control/translations/{lang}.json").read_text(encoding="utf-8"))
         assert set(strings["services"]["vacuum_clean_named_zone"]["fields"]) == {"zone", "repeats"}
-        assert {"zone_not_found", "zone_other_floor", "zone_no_vacuum"} <= set(strings["exceptions"])
+        assert {"zone_not_found", "zone_other_floor", "zone_no_vacuum", "zone_floor_unknown", "zone_offline"} <= set(strings["exceptions"])
         assert "{name}" in strings["entity"]["button"]["cleaning_zone"]["name"]
 
 
@@ -247,6 +248,32 @@ async def test_named_zone_action_on_unloaded_robot(hass):
         await hass.services.async_call(DOMAIN, "vacuum_clean_named_zone", {"entity_id": "vacuum.robot", "zone": "Canapé"}, blocking=True)
     assert err.value.translation_key == "zone_no_vacuum"
     assert calls == []
+
+
+async def test_zone_not_cleaned_on_an_unknown_floor(hass, monkeypatch):
+    """Nouvelle carte en attente de décision : l'emplacement d'une zone de l'ancienne carte y est
+    faux. Étage inconnu parce que la carte n'est pas encore reçue : une programmation part."""
+    device = _device(selected=None)
+    monkeypatch.setattr(cleaning_zones, "get_coordinator", lambda _hass, _entry: SimpleNamespace(device=device))
+    entry, calls = await _setup(hass, device)
+    device.status.has_temporary_map = True
+    with pytest.raises(ServiceValidationError) as err:
+        await cleaning_zones.async_clean_zones(hass, entry.entry_id, ["Canapé"])
+    assert err.value.translation_key == "zone_floor_unknown" and calls == []
+    device.status.has_temporary_map = False
+    assert await cleaning_zones.async_clean_zones(hass, entry.entry_id, ["Canapé"]) == ["Canapé"]
+    assert len(calls) == 1
+
+
+async def test_zone_of_an_unreachable_robot_is_an_error(hass, monkeypatch):
+    """HA ignore sans erreur une action sur un aspirateur indisponible : la zone semblait lancée."""
+    device = _device()
+    monkeypatch.setattr(cleaning_zones, "get_coordinator", lambda _hass, _entry: SimpleNamespace(device=device))
+    _entry, calls = await _setup(hass, device)
+    hass.states.async_set("vacuum.robot", "unavailable")
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(DOMAIN, "vacuum_clean_named_zone", {"entity_id": "vacuum.robot", "zone": "Canapé"}, blocking=True)
+    assert err.value.translation_key == "zone_offline" and calls == []
 
 
 async def test_target_entities_with_both_home_assistant_signatures(hass):
@@ -277,10 +304,17 @@ async def test_zone_button_unavailable_while_robot_offline(hass):
     assert button.available
     device.device_connected = False
     assert not button.available
-    # Étage inconnu : disponible (la vérification se fera au lancement).
+    # Étage pas encore connu (démarrage de HA) : disponible (vérifié au lancement).
     device.device_connected = True
     device.status.selected_map = None
     assert button.available
+    # Plusieurs étages, ou nouvelle carte en attente de décision : la zone peut être ailleurs.
+    device.status.map_data_list = {3: object(), 4: object()}
+    assert not button.available
+    device.status.map_data_list = {3: object()}
+    assert button.available
+    device.status.has_temporary_map = True
+    assert not button.available
 
 
 async def test_unreadable_zones_create_no_button(hass, caplog):
@@ -300,3 +334,32 @@ async def test_unreadable_zones_create_no_button(hass, caplog):
         await zone_buttons.async_setup_zone_buttons(hass, entry, FakeCoordinator(_device()), added.extend)
     assert added == []
     assert "boutons des zones de nettoyage non créés" in caplog.text
+
+
+async def test_named_zone_action_limits_and_context(hass, monkeypatch):
+    """Action par nom : 5 zones au plus (limite du robot), entité étrangère refusée même à côté
+    d'une bonne, et nettoyage lancé au nom de la personne (droits et journal de HA)."""
+    device = _device()
+    monkeypatch.setattr(cleaning_zones, "get_coordinator", lambda _hass, _entry: SimpleNamespace(device=device))
+    await _setup(hass, device)
+    contexts = []
+
+    async def clean_zone(call):
+        contexts.append(call.context)
+
+    hass.services.async_register(DOMAIN, "vacuum_clean_zone", clean_zone)
+    context = Context()
+
+    async def clean(entities, zones):
+        await hass.services.async_call(
+            DOMAIN, "vacuum_clean_named_zone", {"entity_id": entities, "zone": zones}, blocking=True, context=context
+        )
+
+    with pytest.raises(vol.Invalid):
+        await clean("vacuum.robot", ["Canapé"] * 6)
+    with pytest.raises(ServiceValidationError) as err:
+        await clean(["vacuum.robot", "vacuum.autre_marque"], "Canapé")
+    assert err.value.translation_key == "zone_no_vacuum"
+    assert contexts == []
+    await clean("vacuum.robot", ["Canapé"] * 5)
+    assert contexts == [context]

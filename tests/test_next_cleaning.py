@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -12,6 +13,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, MockEn
 
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control import next_cleaning as nc
+from custom_components.dreame_control.control.schedules_api import agenda_view
 
 PARIS = ZoneInfo("Europe/Paris")
 MAC = "AA:BB:CC:DD:EE:01"
@@ -142,6 +144,32 @@ async def test_sensor_follows_schedules_floor_and_robot(hass, freezer):
 
 
 @pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_running_an_automation_recomputes_nothing(hass, freezer):
+    # Chaque départ d'une automatisation change deux fois ses attributs : avec 200 automatisations,
+    # 6 ms de boucle à chaque départ de n'importe laquelle.
+    freezer.move_to("2026-03-02 08:00:00+00:00")
+    entry = await _setup(hass)
+    sensor = nc.NextCleaningSensor(entry.entry_id, MAC)
+    await MockEntityPlatform(hass, domain="sensor").async_add_entities([sensor])
+    await hass.async_block_till_done()
+    hass.services.async_register("light", "turn_on", lambda _call: None)
+    with patch.object(nc, "next_cleaning", wraps=nc.next_cleaning) as compute:
+        await hass.services.async_call("automation", "trigger", {"entity_id": "automation.lumiere"}, blocking=True)
+        await hass.async_block_till_done()
+        assert hass.states.get("automation.lumiere").attributes["last_triggered"]
+        compute.assert_not_called()
+        # Renommée ou désactivée : recalculé.
+        matin = hass.states.get("automation.matin")
+        hass.states.async_set("automation.matin", "on", {**matin.attributes, "friendly_name": "Lundi"})
+        await hass.async_block_till_done()
+        assert compute.call_count == 1
+        await hass.services.async_call("automation", "turn_off", {"entity_id": "automation.matin"}, blocking=True)
+        await hass.async_block_till_done()
+        assert compute.call_count >= 2
+    assert hass.states.get(sensor.entity_id).state == "unknown"
+
+
+@pytest.mark.parametrize("expected_lingering_timers", [True])
 async def test_sensor_moves_to_the_next_run_once_passed(hass, freezer):
     from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
@@ -174,6 +202,10 @@ def test_clock_and_window_helpers():
     assert nc._in_window("13:00:00", "12:00:00", None)
     assert not nc._in_window("11:00:00", "12:00:00", None)
     assert nc._in_window("03:00:00", None, None)
+    # Comme HA : fin égale au début (« avant 00:00 » seul compris), la plage dure toute la journée.
+    for time in ("00:00:00", "01:00:00", "10:00:00", "23:59:59"):
+        assert nc._in_window(time, None, "00:00:00"), time
+        assert nc._in_window(time, "10:00:00", "10:00:00"), time
     # Heure non écrite en clair (entité) : ignorée.
     view = {"triggers": [{"trigger": "time", "at": ["input_datetime.x"]}], "conditions": []}
     assert nc.next_from_view(view, utc(2026, 3, 2, 8, 0), PARIS) is None
@@ -213,7 +245,86 @@ async def test_sensor_setup_reload_and_other_robots(hass, freezer):
     assert len(refreshes) == count + 1
     sensor._on_time(utc(2026, 3, 2, 9, 0, 1))
     assert len(refreshes) == count + 2
-    # Aspirateur retiré : plus d'étage connu, recalcul sans erreur.
+    # Aspirateur retiré (intégration rechargée) : dernier étage connu gardé, aucune erreur.
     hass.states.async_remove("vacuum.robot")
+    hass.bus.async_fire("automation_reloaded")
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor.entity_id).state == "2026-03-02T09:00:00+00:00"
+
+
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_sensor_reads_the_schedules_of_the_driver(hass, freezer):
+    """L'aspirateur publie les programmations du robot sous forme d'objets du pilote (convertis
+    en texte vers le navigateur seulement) : le capteur les ignorait toutes."""
+    from custom_components.dreame_control.dreame.device import DreameVacuumDevice
+    from custom_components.dreame_control.dreame.types import DreameVacuumProperty, ScheduledTask
+
+    freezer.move_to("2026-03-02 08:00:00+00:00")
+    entry = await _setup(hass)
+    robot = DreameVacuumDevice("Robot", "127.0.0.1", "0" * 32)
+    robot.info = SimpleNamespace(model="dreame.vacuum.r2205", version=1316)
+    robot._handle_properties([{"did": str(DreameVacuumProperty.SCHEDULE.value), "code": 0, "value": "1-1-09:15-1111111-1-0-1-2-0;2-0-09:05-1111111-1-0-1-2-0"}])
+    tasks = robot.status.schedule
+    assert [type(task) for task in tasks] == [ScheduledTask, ScheduledTask]
+    sensor = nc.NextCleaningSensor(entry.entry_id, MAC)
+    await MockEntityPlatform(hass, domain="sensor").async_add_entities([sensor])
+    hass.states.async_set("vacuum.robot", "docked", {"selected_map_id": 3, "schedule": tasks, "timezone": "Europe/Paris"})
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor.entity_id).state == "2026-03-02T08:15:00+00:00"
+
+
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_sensor_keeps_the_floor_of_an_unreachable_robot(hass, freezer):
+    """Robot injoignable : ses attributs manquent. Sans étage connu, le capteur annonçait le
+    départ d'une programmation d'un autre étage (« Étage », 09:30), qui ne part pas."""
+    freezer.move_to("2026-03-02 08:00:00+00:00")
+    entry = await _setup(hass)
+    sensor = nc.NextCleaningSensor(entry.entry_id, MAC)
+    await MockEntityPlatform(hass, domain="sensor").async_add_entities([sensor])
+    hass.states.async_set("vacuum.robot", "unavailable", {})
+    hass.bus.async_fire("automation_reloaded")
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor.entity_id).state == "2026-03-02T09:00:00+00:00"
+    # De retour sur l'autre étage : recalcul.
+    hass.states.async_set("vacuum.robot", "docked", {"selected_map_id": 4, "schedule": []})
     await hass.async_block_till_done()
     assert hass.states.get(sensor.entity_id).state == "2026-03-02T08:30:00+00:00"
+
+
+CLEAN = [{"action": "dreame_control.vacuum_clean_segment", "target": {"entity_id": "vacuum.robot"}, "data": {"segments": [1]}}]
+
+
+def test_disabled_trigger_is_not_announced():
+    """Déclencheur désactivé dans l'éditeur de HA : son heure n'est pas un départ."""
+    raw = {
+        "triggers": [{"trigger": "time", "at": "06:00:00", "enabled": False}, {"trigger": "time", "at": "10:00:00"}],
+        "actions": CLEAN,
+    }
+    assert agenda_view(raw)["triggers"] == [{"trigger": "time", "at": ["10:00:00"]}]
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        {"if": [], "then": CLEAN},
+        {"if": [], "then": [], "else": CLEAN},
+        {"choose": [], "default": CLEAN},
+        {"sequence": CLEAN},
+        {"parallel": [{"sequence": CLEAN}]},
+    ],
+)
+def test_cleaning_inside_a_block_is_announced(block):
+    """Nettoyage lancé dans un « si », une séquence ou en parallèle : l'automatisation nettoie."""
+    view = agenda_view({"triggers": [{"trigger": "time", "at": "10:00:00"}], "actions": [block]})
+    assert view is not None and view["actions"] == [{"action": "dreame_control.vacuum_clean_segment"}]
+
+
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_robot_schedules_are_read_in_the_time_zone_of_the_robot(hass):
+    """Robot réglé sur un autre fuseau que Home Assistant : ses programmations suivent le sien."""
+    entry = await _setup(hass)
+    task = {"enabled": True, "time": "10:00", "repeats": "1111111", "map_id": 0, "options": []}
+    hass.states.async_set("vacuum.robot", "docked", {"selected_map_id": 9, "schedule": [task], "timezone": "America/New_York"})
+    robot = nc.robot_view(hass.states.get("vacuum.robot").attributes)
+    at, name = nc.next_cleaning(hass, entry.entry_id, MAC, utc(2026, 3, 2, 8, 0), robot)
+    assert (at, name) == (utc(2026, 3, 2, 15, 0), None)

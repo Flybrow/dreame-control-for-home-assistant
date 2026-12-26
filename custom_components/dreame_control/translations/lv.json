@@ -2246,7 +2246,13 @@
     }
   },
   "entity_component": {
-    "frontend_title": {},
+    "frontend_title": {
+      "state": {
+        "cruising": "Pārvietošanās",
+        "segment_name_placeholder": "Istaba %index%",
+        "segment_unavailable": "Istaba %index% nav pieejama"
+      }
+    },
     "notification": {
       "state": {
         "cleanup_completed": "Tīrīšana pabeigta",
@@ -2810,6 +2816,12 @@
     },
     "zone_no_vacuum": {
       "message": "No Dreame Control vacuum for this action."
+    },
+    "zone_floor_unknown": {
+      "message": "The robot's floor is not known (map not received yet, or a new map is waiting for a decision): the cleaning zone “{zone}” was not started."
+    },
+    "zone_offline": {
+      "message": "The robot can't be reached: no zone was started."
     }
   }
 }

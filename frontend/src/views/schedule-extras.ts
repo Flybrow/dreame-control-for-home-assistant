@@ -40,11 +40,16 @@ const LISTS: Record<string, (e: HassEntity) => boolean> = {
   workday: isWorkday,
 };
 
-/** Listes de suggestions d'entités (une fois par éditeur). */
-export const renderEntityLists = (ctx: ExtrasContext) =>
-  Object.entries(LISTS).map(
-    ([key, filter]) => html`<datalist id="${ctx.uid}-${key}">${entityOptions(ctx.hass, filter).map((e) => html`<option value=${e.id}>${e.name}</option>`)}</datalist>`,
-  );
+/**
+ * Listes de suggestions d'entités (une fois par éditeur), seulement celles des champs de `items` :
+ * une grande installation y met des milliers d'options, refaites à chaque changement d'état.
+ */
+export const renderEntityLists = (ctx: ExtrasContext, items: ReadonlyArray<ExtraTrigger | ExtraCondition>) => {
+  const used = new Set<string>(items.map((item) => (item.kind === "state" ? "all" : item.kind)));
+  return Object.entries(LISTS)
+    .filter(([key]) => used.has(key))
+    .map(([key, filter]) => html`<datalist id="${ctx.uid}-${key}">${entityOptions(ctx.hass, filter).map((e) => html`<option value=${e.id}>${e.name}</option>`)}</datalist>`);
+};
 
 /** États proposés pour une entité : options d'une liste, états usuels de son domaine, état actuel. */
 const stateSuggestions = (hass: HomeAssistant, entityId: string): string[] => {

@@ -9,6 +9,11 @@ import type { HomeAssistant } from "../ha-types";
 /** Nouvel essai d'abonnement à la carte : 2 s, puis de plus en plus espacé (1 min max). */
 const RETRY_MIN = 2000;
 const RETRY_MAX = 60000;
+/**
+ * Abonné sans recevoir de carte (robot jamais cartographié, carte supprimée) : le serveur n'envoie
+ * rien, on le dit après ce délai. Au démarrage de HA, la carte arrive en quelques secondes.
+ */
+const EMPTY_AFTER = 20_000;
 /** Délai avant de couper la carte d'un onglet caché (un aller-retour rapide ne la coupe pas). */
 const HIDDEN_PAUSE_MS = 30_000;
 
@@ -29,6 +34,8 @@ export interface MapSubscriptionDeps {
   map(ev: MapEvent): void;
   /** Abonnement en échec (un nouvel essai est programmé). */
   failed(): void;
+  /** Abonné depuis un moment, toujours aucune carte. */
+  empty(): void;
 }
 
 export class MapSubscription implements ReactiveController {
@@ -38,6 +45,7 @@ export class MapSubscription implements ReactiveController {
   private _gen = 0;
   private _retryTimer?: number;
   private _retryDelay = RETRY_MIN;
+  private _emptyTimer?: number;
   private _conn?: HomeAssistant["connection"];
   /**
    * Onglet caché depuis un moment (tablette murale, écran éteint) : flux de carte
@@ -129,13 +137,16 @@ export class MapSubscription implements ReactiveController {
       // L'intégration a été rechargée : le flux d'origine est terminé.
       if ((ev as { reload?: boolean }).reload) return this.reconnected();
       this._retryDelay = RETRY_MIN;
+      window.clearTimeout(this._emptyTimer);
       this._deps.map(ev);
     });
     this._unsub = unsub;
+    this._emptyTimer = window.setTimeout(() => this._deps.empty(), EMPTY_AFTER);
     this._deps.opened(hass, entry);
     unsub.catch(() => {
       if (gen !== this._gen) return;
       this._unsub = undefined;
+      window.clearTimeout(this._emptyTimer);
       this._deps.failed();
       this._retryTimer = window.setTimeout(() => this.subscribe(true), this._retryDelay);
       this._retryDelay = Math.min(this._retryDelay * 2, RETRY_MAX);
@@ -145,6 +156,7 @@ export class MapSubscription implements ReactiveController {
   private _unsubscribe(): void {
     const unsub = this._unsub;
     this._unsub = undefined;
+    window.clearTimeout(this._emptyTimer);
     this._gen++;
     this._deps.closed();
     unsub?.then((fn) => fn()).catch(() => undefined);

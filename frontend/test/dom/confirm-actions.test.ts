@@ -88,6 +88,15 @@ describe("carte temporaire après une cartographie", () => {
     expect(el.shadowRoot!.querySelector(".error")!.textContent).toContain("robot occupé");
     expect(button(el, "Garder la nouvelle carte").disabled).toBe(false);
   });
+
+  it("non-administrateur : décision expliquée, aucun bouton", async () => {
+    const { el } = await banner();
+    const view = el as unknown as { hass: HomeAssistant };
+    view.hass = { ...view.hass, user: { is_admin: false } } as unknown as HomeAssistant;
+    await settle(el);
+    expect(el.shadowRoot!.querySelector(".hint")!.textContent).toContain("administrateur");
+    expect(el.shadowRoot!.querySelector("button")).toBeNull();
+  });
 });
 
 describe("maintenance : remise à zéro d'un consommable", () => {

@@ -2,11 +2,11 @@
 
 import { LitElement, html } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { type DeviceInfo, isAdmin, vacuumOf } from "../api";
+import { type DeviceInfo, isAdmin, isOffline, vacuumOf } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { icon, mdiCalendarClock, mdiChevronRight, mdiHistoryTab } from "../icons";
-import { listRobotAutomations, mapOfConfig, nextFromConfig, nextOccurrence, SCHEDULES_CHANGED, usesMap } from "./automations";
+import { aimsAt, listRobotAutomations, mapOfConfig, nextFromConfig, SCHEDULES_CHANGED } from "./automations";
 import { formatDateTime } from "./format";
 import { historyEntries } from "./history-data";
 import { nextRobotRun, robotTasks } from "./robot-schedules";
@@ -73,22 +73,21 @@ export class DcAgendaCard extends LitElement {
     this._nextFor = id;
     this._nextAt = Date.now();
     const seq = ++this._nextSeq;
-    listRobotAutomations(this.hass, this.device)
+    const { device } = this;
+    listRobotAutomations(this.hass, device)
       .then((items) => {
         // Autre robot, ou relecture plus récente déjà partie : réponse ignorée.
         if (this.device?.entry_id !== id || seq !== this._nextSeq) return;
-        // Pièces ou zones d'un autre étage : la programmation ne partira pas (condition de carte).
         const floor = vacuumOf(this.hass, this.device)?.attributes.selected_map_id;
-        const onFloor = (s: NonNullable<(typeof items)[number]["simple"]>) =>
-          !usesMap(s) || s.mapId == null || floor == null || s.mapId === Number(floor);
         const zone = this.hass?.config?.time_zone;
-        // Simple : son modèle ; personnalisée (modifiée dans HA) : ses déclencheurs à heure fixe.
-        const next = (a: (typeof items)[number]): Date | undefined => {
-          if (a.simple) return onFloor(a.simple) ? nextOccurrence(a.simple, new Date(), zone) : undefined;
-          const config = a.config;
+        const aims = aimsAt(this.hass, device);
+        // Toutes lues dans leur automatisation (heures fixes, jours, plages horaires), comme le
+        // capteur « Prochain nettoyage » du serveur.
+        const next = ({ config }: (typeof items)[number]): Date | undefined => {
           if (!config) return undefined;
+          // Pièces ou zones d'un autre étage : la programmation ne partira pas (condition de carte).
           const map = mapOfConfig(config);
-          return map == null || floor == null || map === Number(floor) ? nextFromConfig(config, new Date(), zone) : undefined;
+          return map == null || floor == null || map === Number(floor) ? nextFromConfig(config, new Date(), zone, aims) : undefined;
         };
         this._next = items
           .filter((a) => a.enabled)
@@ -130,12 +129,14 @@ export class DcAgendaCard extends LitElement {
   render() {
     const t = (k: StringKey) => localize(this.hass, k);
     const last = historyEntries(this.hass, this.device)[0];
+    // Robot injoignable : ses programmations et son historique sont inconnus, pas absents.
+    const none = t(isOffline(this.hass, this.device) ? "error_offline" : "none");
     const next = [this._next, this._robotNext].filter((x) => !!x).sort((a, b) => a!.date.getTime() - b!.date.getTime())[0];
     const nextRow = html`${icon(mdiCalendarClock)}
       <div class="grow">
         <div class="label">${t("next_clean")}</div>
         <div class="value">
-          ${next ? `${formatDateTime(this.hass, next.date, { weekday: "long", hour: "2-digit", minute: "2-digit" })} · ${next.name}` : t("none")}
+          ${next ? `${formatDateTime(this.hass, next.date, { weekday: "long", hour: "2-digit", minute: "2-digit" })} · ${next.name}` : none}
         </div>
       </div>`;
     return html`
@@ -151,7 +152,7 @@ export class DcAgendaCard extends LitElement {
           <div class="value">
             ${last
               ? `${formatDateTime(this.hass, last.timestamp, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · ${last.area} · ${last.duration}`
-              : t("none")}
+              : none}
           </div>
         </div>
         ${icon(mdiChevronRight)}

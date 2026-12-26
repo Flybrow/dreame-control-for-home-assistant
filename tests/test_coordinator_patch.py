@@ -1,8 +1,12 @@
 """Transformations du code amont (scripts/sync_upstream.py) vérifiées sur le code généré."""
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.coordinator import DreameVacuumDataUpdateCoordinator
 
 
@@ -16,23 +20,49 @@ def _coordinator(not_performed: bool):
     )
 
 
-async def test_end_of_task_follows_the_task_and_the_status(hass):
-    # Vrai coordinateur : les annonces de fin et de départ écoutent la tâche et le statut du robot.
-    from unittest.mock import patch
-
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-    from custom_components.dreame_control.const import DOMAIN
-    from custom_components.dreame_control.dreame.types import DreameVacuumProperty
-
-    entry = MockConfigEntry(domain=DOMAIN, data={"name": "Robot", "host": "", "token": ""})
+def _real_coordinator(hass, **data):
+    """Vrai coordinateur, pilote simulé."""
+    entry = MockConfigEntry(domain=DOMAIN, title="Robot", data={"name": "Robot", "host": "", "token": "", **data})
     entry.add_to_hass(hass)
     with (
         patch("custom_components.dreame_control.coordinator.DreameVacuumDevice") as device,
         patch("homeassistant.helpers.frame.report_usage"),  # créé ici hors d'une intégration
     ):
-        coordinator = DreameVacuumDataUpdateCoordinator(hass, entry=entry)
-    listeners = [call.args for call in device.return_value.listen.call_args_list]
+        return DreameVacuumDataUpdateCoordinator(hass, entry=entry), device.return_value
+
+
+@pytest.mark.parametrize("account_only", [False, True], ids=["réseau local", "compte seulement"])
+async def test_refused_account_keeps_a_robot_on_the_local_network_usable(hass, account_only):
+    # Mot de passe changé, vérification redemandée : l'intégration était rechargée et le robot restait
+    # indisponible jusqu'à la reconnexion, alors que seuls la carte et l'historique ont besoin du compte.
+    account = {"username": "u", "password": "p", "country": "de", "account_type": "mi"}
+    coordinator, device = _real_coordinator(hass, **account)
+    coordinator._ready, coordinator._has_temporary_map = True, device.status.has_temporary_map
+    device.auth_failed, device.available = True, True
+    device._protocol.prefer_cloud = account_only
+    updates = []
+    coordinator.async_add_listener(lambda: updates.append(1))
+    with (
+        patch.object(hass.config_entries, "async_schedule_reload") as reload,
+        patch("homeassistant.config_entries.async_process_deps_reqs"),  # interface absente ici
+    ):
+        for _ in range(3):
+            coordinator.async_set_updated_data()
+            await hass.async_block_till_done()
+    asked = [flow["context"]["source"] for flow in hass.config_entries.flow.async_progress()]
+    if account_only:  # le rechargement demande lui-même la reconnexion
+        assert (reload.called, len(updates), asked) == (True, 0, [])
+    else:  # l'état du robot suit toujours, la reconnexion est demandée une fois
+        assert (reload.called, len(updates), asked) == (False, 3, ["reauth"])
+    await coordinator.async_shutdown()
+
+
+async def test_end_of_task_follows_the_task_and_the_status(hass):
+    # Vrai coordinateur : les annonces de fin et de départ écoutent la tâche et le statut du robot.
+    from custom_components.dreame_control.dreame.types import DreameVacuumProperty
+
+    coordinator, device = _real_coordinator(hass)
+    listeners = [call.args for call in device.listen.call_args_list]
     assert (coordinator._task_status_changed, DreameVacuumProperty.TASK_STATUS) in listeners
     assert (coordinator._cleaning_again, DreameVacuumProperty.STATUS) in listeners
 
@@ -80,8 +110,6 @@ def test_restricted_zone_passes_acknowledgement_callback():
 def test_restore_without_robot_answer_raises_a_real_refusal():
     # Sans réponse du robot, l'amont lisait response[0] sur None (TypeError illisible) :
     # la restauration lève maintenant son vrai refus, et l'état de restauration est rétabli.
-    import pytest
-
     from custom_components.dreame_control.dreame.device import DreameVacuumDevice
     from custom_components.dreame_control.dreame.exceptions import InvalidActionException
     from custom_components.dreame_control.dreame.types import DreameVacuumProperty
@@ -115,7 +143,6 @@ def test_cleanup_completed_notification_gives_end_time_and_area():
     # Fin de nettoyage dans la cloche de HA : l'heure de fin, la surface et la durée suivent
     # le titre (sans elles, plusieurs « Nettoyage terminé » identiques ne se distinguaient pas).
     from datetime import datetime
-    from unittest.mock import patch
 
     job = {"cleaned_area": 21, "cleaning_time": 34, "completed": True}
     fake = SimpleNamespace(
@@ -163,10 +190,8 @@ async def test_upstream_cleanup_keeps_named_zone_buttons(hass):
     # Au démarrage, l'amont retire du registre les boutons qu'il ne connaît pas : les boutons
     # des zones nommées (à nous) étaient supprimés puis recréés à chaque démarrage.
     from homeassistant.helpers import entity_registry as er
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
     from custom_components.dreame_control.button import BUTTONS
-    from custom_components.dreame_control.const import DOMAIN
     from custom_components.dreame_control.entity import remove_entities
 
     entry = MockConfigEntry(domain=DOMAIN)
@@ -192,7 +217,6 @@ async def test_map_responses_are_compressed_off_the_event_loop(hass):
     import gzip
     import threading
     from types import SimpleNamespace as NS
-    from unittest.mock import patch
 
     from custom_components.dreame_control import camera as camera_module
 
@@ -249,9 +273,7 @@ def test_mqtt_broker_certificate_must_name_the_server():
     # doit porter le nom du serveur (ou être l'un de ceux, épinglés, des serveurs de Dreame).
     import datetime
     import hashlib
-    from unittest.mock import patch
 
-    import pytest
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec

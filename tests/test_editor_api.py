@@ -309,6 +309,42 @@ async def test_zones_reload_while_saving_the_snapshot_sends_nothing(hass, client
     assert sent == []
 
 
+async def test_lists_missing_from_a_provisional_map_are_not_replaced(hass, client):
+    """Début d'un nettoyage : tant que le robot ne s'est pas situé, la carte affichée n'a ni les
+    zones ni les seuils de la carte enregistrée. Une zone ajoutée là les effaçait tous."""
+    from custom_components.dreame_control.control.history import get_history
+
+    device, sent = _zones_device(True)
+    device.set_virtual_threshold = sent.append
+    zone = SimpleNamespace(x0=0, y0=0, x1=9, y1=0, x2=9, y2=9, x3=0, y3=9)
+    live, saved = device.status.current_map, device.status.map_data_list[3]
+    saved.no_go_areas, saved.virtual_thresholds = [zone], ["seuil"]
+    live.saved_map_status = 1
+
+    async def answer(request_id, **request):
+        await client.send_json({"id": request_id, "entry_id": ENTRY, "map_id": 3, **request})
+        msg = await client.receive_json()
+        return msg["error"]["code"] if "error" in msg else "ok"
+
+    zones = {"type": "dreame_control/restrictions/save", "walls": [], "zones": [[1, 2, 3, 4]], "no_mops": []}
+    thresholds = {"type": "dreame_control/map_objects/save", "virtual_thresholds": [[1, 2, 3, 4]]}
+    with serving(editor_api, device):
+        assert await answer(1, **zones) == "map_unavailable"
+        assert await answer(2, **thresholds) == "map_unavailable"
+        assert not sent and not await get_history(hass, ENTRY).async_list()
+        # Le robot s'est situé : la carte affichée est complète.
+        live.saved_map_status, live.no_go_areas, live.virtual_thresholds = 2, [zone], ["seuil"]
+        assert (await answer(3, **zones), await answer(4, **thresholds)) == ("ok", "ok")
+        # Robot sans télémètre à sa base : le pilote y affiche la carte enregistrée.
+        live.saved_map_status, live.no_go_areas = 1, []
+        device.capability.lidar_navigation, device.status.docked = False, True
+        assert await answer(5, **zones) == "ok"
+        # Nouvelle carte, pas encore gardée : les zones de l'ancienne ne la concernent pas.
+        device.capability.lidar_navigation, live.temporary_map, live.no_go_areas = True, True, []
+        assert await answer(6, **zones) == "ok"
+    assert len(sent) == 4
+
+
 async def test_restrictions_save_confirmed_only_on_robot_acknowledgement(hass, client, monkeypatch):
     from custom_components.dreame_control.control.history import get_history
 
@@ -559,6 +595,25 @@ async def test_rooms_edit_rechecks_after_backup(hass, client, change):
         await client.send_json({"id": 1, "type": "dreame_control/rooms/edit", "entry_id": ENTRY, "op": "merge", "segments": [1, 2]})
         msg = await client.receive_json()
     assert msg["error"]["code"] == ("running" if change == "cleaning_started" else "other_map")
+    assert not calls
+
+
+async def test_map_objects_checks_the_shown_map_again_after_backup(hass, client):
+    # Nettoyage démarré pendant la sauvegarde : carte provisoire, sans les rideaux enregistrés.
+    device, calls = _objects_device(backup_map=True)
+    live = device.status.current_map
+    saved = SimpleNamespace(map_id=live.saved_map_id, curtains=["rideau"])
+    device.status.map_data_list = {live.saved_map_id: saved}
+    live.curtains, live.saved_map_status = ["rideau"], 2
+
+    async def backup(_hass, _device, map_id):
+        live.curtains, live.saved_map_status = [], 1
+        return "version"
+
+    with serving(editor_api, device), patch.object(editor_api, "backup_map", backup):
+        await client.send_json({"id": 1, "type": "dreame_control/map_objects/save", "entry_id": ENTRY, "curtains": [[0, 0, 5, 5]]})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "map_unavailable"
     assert not calls
 
 

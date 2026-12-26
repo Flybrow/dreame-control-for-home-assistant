@@ -26,6 +26,8 @@ const BACKUP = {
   history: [SNAPSHOT],
   automations: [AUTOMATION],
 };
+/** Condition ajoutée à une programmation dans l'éditeur de Home Assistant. */
+const HOLIDAYS = { condition: "state", entity_id: "input_boolean.vacances", state: "off" };
 /** Carte factice : un mur, une zone interdite (quadrilatère), pas de zone sans serpillière. */
 const MODEL = {
   floorId: 3,
@@ -120,13 +122,32 @@ describe("sauvegarde : export", () => {
     expect(message(el)!.textContent).toBe(fr("export_done", { count: 1 }));
   });
 
-  it("carte pas encore reçue : fichier sans zones ni étage", async () => {
+  it("programmation complétée dans Home Assistant : dans le fichier ; automatisation personnalisée : dite « non comprise »", async () => {
+    const configs: Record<string, unknown> = {
+      dreame_control_matin: { ...AUTOMATION, conditions: [HOLIDAYS] },
+      perso: { id: "perso", alias: "Prévenir", triggers: [{ trigger: "state", entity_id: "vacuum.robot" }], conditions: [], actions: [{ action: "notify.notify" }] },
+    };
+    const { el, hass } = await mount({
+      model: MODEL,
+      ws: { "search/related": { automation: ["automation.matin", "automation.perso"] } },
+      callApi: async (_method: string, path: string) => configs[path.split("/").pop()!],
+    });
+    hass.states["automation.perso"] = entity("automation.perso", "on", { id: "perso", friendly_name: "Prévenir" });
+    buttonText(root(el), fr("export"))!.click();
+    await settle(el, 12);
+    const data = JSON.parse(await downloads[0].blob.text());
+    expect(data.automations).toEqual([configs.dreame_control_matin]);
+    expect(message(el)!.textContent).toBe(`${fr("export_done", { count: 1 })} ${fr("export_left_out", { count: 1 })}`);
+  });
+
+  it("carte pas encore reçue : fichier sans zones ni étage, et c'est dit", async () => {
     const { el } = await mount();
     buttonText(root(el), fr("export"))!.click();
     await settle(el, 12);
     const data = JSON.parse(await downloads[0].blob.text());
     expect(data.restrictions).toBeNull();
     expect(data.map_id).toBeNull();
+    expect(message(el)!.textContent).toBe(`${fr("export_done", { count: 1 })} ${fr("export_no_map")}`);
   });
 
   it("zones en biais : confirmation ; refusée → aucun fichier", async () => {
@@ -230,6 +251,58 @@ describe("sauvegarde : import, échecs", () => {
     const posts = callApi.mock.calls.filter(([method]) => method === "POST");
     expect(posts.map(([, path]) => path)).toEqual(["config/automation/config/dreame_control_matin"]);
     expect(message(el)!.textContent).toBe(fr("import_done"));
+  });
+
+  it("programmation complétée dans Home Assistant : ajouts gardés si elle existe encore ; recréée sans eux, et dit", async () => {
+    vi.stubGlobal("confirm", () => true);
+    const completed = { ...AUTOMATION, conditions: [HOLIDAYS] };
+    const restore = async (opts: Parameters<typeof mount>[0]) => {
+      const { el, callApi, hass } = await mount(opts);
+      callApi.mockImplementation(async (method: string, _path: string, data?: Record<string, unknown>) => {
+        if (method === "GET") return completed;
+        hass.states["automation.matin"] = entity("automation.matin", "on", { id: data!.id, friendly_name: "Matin" });
+        return null;
+      });
+      await pick(el, JSON.stringify({ ...BACKUP, automations: [completed] }));
+      startsWith(el, "Restaurer les programmations (1)")!.click();
+      await settle(el, 12);
+      const post = callApi.mock.calls.find(([method]) => method === "POST")! as unknown[];
+      return { conditions: (post[2] as { conditions: unknown[] }).conditions, text: message(el)!.textContent };
+    };
+    expect(await restore({})).toEqual({ conditions: [HOLIDAYS], text: fr("import_done") });
+    document.body.innerHTML = "";
+    // Supprimée de HA : le contenu du fichier n'est jamais recopié tel quel.
+    expect(await restore({ automation: false, ws: { "search/related": {} } })).toEqual({
+      conditions: [],
+      text: `${fr("import_done")} ${fr("import_incomplete", { count: 1 })}`,
+    });
+  });
+
+  it("fichier d'un inconnu avec un modèle caché dans un réglage : compté comme illisible, rien à restaurer", async () => {
+    const targets = { vacuum: "vacuum.robot", selects: { cleaning_mode: "select.x" } };
+    const bomb = buildConfig({ ...newSchedule(), name: "Nettoyage du matin", settings: { cleaning_mode: "{% for a in range(99999) %}{% endfor %}" } }, targets, "dreame_control_a", "Robot");
+    const { el } = await mount();
+    await pick(el, JSON.stringify({ ...BACKUP, robot_id: "autre", automations: [bomb] }));
+    expect(root(el).textContent).toContain(fr("import_skipped", { count: 1 }));
+    expect(startsWith(el, "Restaurer les programmations")).toBeUndefined();
+  });
+
+  it("aspiration indisponible au moment de l'import : la puissance du fichier et celle de HA sont gardées", async () => {
+    vi.stubGlobal("confirm", () => true);
+    const targets = { vacuum: "vacuum.robot", suction: "select.robot_suction_level" };
+    const turbo = buildConfig({ ...newSchedule(), time: "10:00", name: "Matin", suction: "turbo" }, targets, "dreame_control_matin", "Robot");
+    const { el, hass, callApi } = await mount({ callApi: async (method: string) => (method === "GET" ? turbo : null) });
+    // Liste indisponible telle que le robot la publie (réglages par pièce ou CleanGenius actifs).
+    hass.states["select.robot_suction_level"] = entity("select.robot_suction_level", "unavailable", { options: ["unavailable"] });
+    (el as unknown as { device: unknown }).device = fakeDevice(
+      { vacuum: { vacuum: "vacuum.robot" }, select: { suction_level: "select.robot_suction_level" } },
+      { name: "Robot salon", robot_id: "rid", device_ids: ["d1"] },
+    );
+    await pick(el, JSON.stringify({ ...BACKUP, automations: [turbo] }));
+    startsWith(el, "Restaurer les programmations")!.click();
+    await settle(el, 12);
+    const post = callApi.mock.calls.find(([method]) => method === "POST")! as unknown[];
+    expect((post[2] as { actions: unknown[] }).actions).toContainEqual(expect.objectContaining({ alias: "dc:suction", data: { option: "turbo" } }));
   });
 
   it("même identifiant qu'une automatisation hors de ce robot : jamais écrasée, comptée comme ignorée", async () => {

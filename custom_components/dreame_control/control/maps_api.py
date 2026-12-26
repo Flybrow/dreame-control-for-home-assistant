@@ -9,6 +9,7 @@
   restaurée) ; en cas d'échec, l'étage d'avant est resélectionné. La version
   visée est retrouvée par son fichier, pas par son numéro, qui se décale quand
   le robot ajoute la sauvegarde.
+  Le vrai résultat est attendu : le robot peut accepter la demande, puis échouer.
 - Nouvelle carte (temporaire) gardée ou abandonnée : mêmes protections.
 - Suppression, cartographie rapide, nouvelle carte gardée : pas de sauvegarde (les versions de
   récupération sont rattachées à la carte supprimée ou remplacée, elles
@@ -17,6 +18,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
 import voluptuous as vol
@@ -28,12 +30,21 @@ from ..const import CONF_ICON_SET, LOGGER
 from .devices import get_coordinator
 from .local_map import get_local_map
 from .map_stream import build_payload
-from .robot_ops import NAME, RUNNING_TEXT, RobotError, backup_map, check_response, map_change, send_acknowledged
+from .robot_ops import (
+    NAME,
+    RUNNING_TEXT,
+    RobotError,
+    backup_map,
+    check_response,
+    map_change,
+    restore_map,
+    send_acknowledged,
+)
 from .ws_util import ws_guard
 
 # Actions dont le robot renvoie une réponse à vérifier (les autres partent en
-# envoi asynchrone côté amont, ou ne répondent pas toujours).
-CHECKED_ACTIONS = {"restore": "restore map", "delete": "delete map", "select": "select map"}
+# envoi asynchrone côté amont, ou ne répondent pas toujours ; restauration : _restore_on).
+CHECKED_ACTIONS = {"delete": "delete map", "select": "select map"}
 # Paramètres obligatoires par action.
 # Renommer sans nom effacerait le nom personnalisé : `name` est exigé.
 REQUIRED = {"restore": ("index",), "rename": ("map_id", "name"), "delete": ("map_id",), "select": ("map_id",)}
@@ -108,7 +119,8 @@ async def ws_maps_list(hass, connection, msg) -> None:
 @ws_guard
 async def ws_recovery_map(hass, connection, msg) -> None:
     """Aperçu d'une version de récupération (format compact de carte)."""
-    device = _device(hass, msg)
+    coordinator = get_coordinator(hass, msg["entry_id"])
+    device = coordinator.device
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
 
@@ -116,7 +128,7 @@ async def ws_recovery_map(hass, connection, msg) -> None:
 
     def build() -> str | None:
         map_data = device.recovery_map(msg["map_id"], index)
-        return build_payload(device, device.get_map_for_render(map_data), icon_set) if map_data else None
+        return build_payload(coordinator, device.get_map_for_render(map_data), icon_set) if map_data else None
 
     payload = await hass.async_add_executor_job(build)
     if payload is None:
@@ -164,16 +176,15 @@ async def ws_maps_action(hass, connection, msg) -> None:
     async with map_change(hass, msg["entry_id"], device):
         result = None
         if op == "restore":
-            response = await _restore(hass, device, msg)
+            result = {"confirmed": await _restore(hass, device, msg)}
         elif op == "rename":
             # Envoi asynchrone côté amont : confirmé seulement par l'accusé de réception.
-            response = None
             confirmed = await send_acknowledged(hass, device.rename_map, msg["map_id"], msg["name"])
             result = {"confirmed": confirmed}
         else:
             response = await hass.async_add_executor_job(calls[op])
-        if op in CHECKED_ACTIONS:
-            check_response(response, CHECKED_ACTIONS[op])
+            if op in CHECKED_ACTIONS:
+                check_response(response, CHECKED_ACTIONS[op])
     if op == "delete":
         await _async_forget_local_floor(hass, msg["entry_id"], msg["map_id"])
     connection.send_result(msg["id"], result)
@@ -232,8 +243,9 @@ def resolve_version(device, map_id, index: int, name: str | None) -> int:
     raise RobotError("recovery_changed", "This version is no longer available: reopen the list")
 
 
-async def _restore(hass: HomeAssistant, device, msg: dict[str, Any]):
+async def _restore(hass: HomeAssistant, device, msg: dict[str, Any]) -> bool:
     """Restaure une version de récupération, après sauvegarde de la carte visée si possible.
+    False : envoyée, résultat pas encore connu.
 
     La sauvegarde vise l'étage restauré (c'est lui qui sera remplacé). Pour un autre étage,
     l'amont sélectionne cet étage AVANT de sauvegarder ou de restaurer : en cas d'échec
@@ -252,9 +264,14 @@ async def _restore(hass: HomeAssistant, device, msg: dict[str, Any]):
 
 
 async def _reselect(hass: HomeAssistant, device, previous) -> None:
-    """Remet l'étage d'avant s'il a changé (au mieux : l'échec d'origine reste signalé)."""
+    """Remet l'étage d'avant s'il a changé (au mieux : l'échec d'origine reste signalé).
+    Rien n'est envoyé pendant un nettoyage (parti entre-temps : le robot changerait de carte en
+    pleine tâche), ni par un appareil déchargé (intégration rechargée)."""
     current = device.status.selected_map.map_id if device.status.selected_map else None
     if previous is None or current == previous:
+        return
+    if device.status.started or getattr(device, "disconnected", False):
+        LOGGER.warning("Dreame Control : étage %s non resélectionné (nettoyage en cours ou intégration rechargée)", previous)
         return
     try:
         await hass.async_add_executor_job(device.set_selected_map, previous)
@@ -262,7 +279,7 @@ async def _reselect(hass: HomeAssistant, device, previous) -> None:
         LOGGER.warning("Dreame Control : retour à l'étage %s impossible : %s", previous, err)
 
 
-async def _restore_on(hass: HomeAssistant, device, msg: dict[str, Any], map_id):
+async def _restore_on(hass: HomeAssistant, device, msg: dict[str, Any], map_id) -> bool:
     # Restauration : `name` est le fichier de la version (le schéma le partage avec rename).
     index = resolve_version(device, map_id, msg["index"], msg.get("name"))
     if device.capability.backup_map and not msg["skip_backup"]:
@@ -273,7 +290,7 @@ async def _restore_on(hass: HomeAssistant, device, msg: dict[str, Any], map_id):
         # La sauvegarde attend elle-même que la liste soit relue (preuve par l'état).
         await backup_map(hass, device, map_id)
 
-        def restore():
+        def send():
             # Nom → numéro résolu juste avant la restauration, dans la même tâche : une
             # relecture de la liste entre les deux ne peut pas faire viser une autre version.
             names = [info.object_name for info in _recovery_list(device, map_id)]
@@ -281,12 +298,9 @@ async def _restore_on(hass: HomeAssistant, device, msg: dict[str, Any], map_id):
                 raise RobotError("recovery_gone", "The robot replaced this version with the new backup")
             return device.restore_map(names.index(target) + 1, map_id)
 
-        response = await hass.async_add_executor_job(restore)
     else:
-        response = await hass.async_add_executor_job(device.restore_map, index, map_id)
-    # Refus du robot : même traitement qu'une exception (étage d'avant resélectionné).
-    check_response(response, CHECKED_ACTIONS["restore"])
-    return response
+        send = partial(device.restore_map, index, map_id)
+    return await restore_map(hass, device, send)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/map/wifi", vol.Required("entry_id"): str})
@@ -294,14 +308,15 @@ async def _restore_on(hass: HomeAssistant, device, msg: dict[str, Any], map_id):
 @ws_guard
 async def ws_wifi_map(hass, connection, msg) -> None:
     """Couverture Wi-Fi mesurée par le robot sur la carte active (modèles compatibles)."""
-    device = _device(hass, msg)
+    coordinator = get_coordinator(hass, msg["entry_id"])
+    device = coordinator.device
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
 
     def build() -> str | None:
         selected = device.status.selected_map
         wifi = getattr(selected, "wifi_map_data", None) if selected else None
-        return build_payload(device, device.get_map_for_render(wifi), icon_set) if wifi else None
+        return build_payload(coordinator, device.get_map_for_render(wifi), icon_set) if wifi else None
 
     payload = await hass.async_add_executor_job(build)
     if payload is None:

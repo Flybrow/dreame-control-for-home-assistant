@@ -107,6 +107,15 @@ describe("historyEntries: rooms not reached and cleaning mode", () => {
     expect(e.method).toBe("customized_cleaning");
   });
 
+  it("la plus récente d'abord, même ajoutée à la fin par HA sur une page déjà ouverte", () => {
+    const list = historyEntries(hassWith({ "12-06 18:00": { timestamp: NOW - 16 * H }, "12-05 09:00": { timestamp: NOW - 49 * H }, friendly_name: "x", "12-07 09:00": { timestamp: NOW - H } }), device);
+    expect(list.map((e) => [e.index, e.timestamp])).toEqual([
+      [1, NOW - H],
+      [2, NOW - 16 * H],
+      [3, NOW - 49 * H],
+    ]);
+  });
+
   it("leaves both out when the robot does not report them or uses the default mode", () => {
     const [e] = historyEntries(hassWith({ a: { timestamp: 1, cleanup_method: "Default mode", blocked_rooms: {} } }), device);
     expect("blocked" in e).toBe(false);

@@ -15,13 +15,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 
 import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
-from .devices import floor_id, floor_key, get_coordinator, same_floor
+from .devices import floor_changing, floor_id, floor_key, get_coordinator, same_floor, shows_saved
 from .history import FLOOR_KEY, Restrictions, current_restrictions, get_history
 from .robot_ops import NAME, RUNNING_TEXT, RobotError, backup_map, check_response, ensure_current, map_change, send_acknowledged
 from .ws_util import error_text, ws_guard
@@ -65,7 +66,7 @@ async def _apply(
     """
     device = get_coordinator(hass, entry_id).device
     async with map_change(hass, entry_id, device):
-        _check_floor(device, map_id, legacy=legacy)
+        _check_floor(device, map_id, legacy=legacy, replaced=RESTRICTION_LISTS)
         previous = current_restrictions(device)
         if previous is None:
             raise RobotError("map_unavailable", MAP_UNAVAILABLE)
@@ -87,25 +88,32 @@ OTHER_MAP = "The map changed while editing: reload it and try again."
 MAP_UNAVAILABLE = "The robot's map is not loaded yet: try again in a moment."
 
 
-def _check_floor(device, map_id: int | None, *, legacy: bool = False) -> None:
+# Listes de la carte (pilote) remplacées en entier avec les zones.
+RESTRICTION_LISTS = ("no_go_areas", "no_mopping_areas", "virtual_walls")
+
+
+def _check_floor(device, map_id: int | None, *, legacy: bool = False, replaced: Iterable[str] = ()) -> None:
     """Avant d'écrire sur la carte : carte chargée et même étage que celui de l'utilisateur.
 
     Sans carte chargée (démarrage de HA, carte pas encore reçue du cloud), l'étage ne peut
     pas être vérifié, les zones actuelles ne peuvent pas être sauvegardées et l'amont
-    viserait la carte sélectionnée du robot, quelle qu'elle soit : refus.
+    viserait la carte sélectionnée du robot, quelle qu'elle soit : refus. Refus aussi si la carte
+    affichée, provisoire, ne montre pas les listes qui seraient remplacées (`replaced`).
     """
     if device.status.current_map is None:
         raise RobotError("map_unavailable", MAP_UNAVAILABLE)
-    if not same_floor(device.status.current_map, map_id, device, legacy=legacy):
+    if floor_changing(device) or not same_floor(device.status.current_map, map_id, device, legacy=legacy):
         raise RobotError("other_map", OTHER_MAP)
+    if not shows_saved(device, replaced):
+        raise RobotError("map_unavailable", MAP_UNAVAILABLE)
 
 
-def _recheck(device, floor: int | None, *, running: bool = True) -> None:
+def _recheck(device, floor: int | None, *, running: bool = True, replaced: Iterable[str] = ()) -> None:
     """Revérifie l'état après une attente (sauvegarde du robot : jusqu'à ~110 s), sous le
     verrou, juste avant d'écrire : un nettoyage a pu démarrer, l'étage a pu changer."""
     if running and device.status.started:
         raise RobotError("running", RUNNING_TEXT)
-    _check_floor(device, floor)
+    _check_floor(device, floor, replaced=replaced)
 
 
 @websocket_api.websocket_command(
@@ -421,15 +429,17 @@ async def ws_map_objects_save(hass, connection, msg) -> None:
     if "carpets" in msg and device.status.started:
         connection.send_error(msg["id"], "running", RUNNING_TEXT)
         return
-    _check_floor(device, msg.get("map_id"))
+    # Mêmes noms que les listes de la carte (pilote).
+    replaced = [key for key, _, _ in steps]
+    _check_floor(device, msg.get("map_id"), replaced=replaced)
     applied: list[str] = []
     async with map_change(hass, msg["entry_id"], device):
-        _check_floor(device, msg.get("map_id"))
+        _check_floor(device, msg.get("map_id"), replaced=replaced)
         if device.capability.backup_map and not msg["skip_backup"]:
             key = floor_key(device.status.current_map)
             await backup_map(hass, device, floor_id(device.status.current_map, device))
             # Seuls les tapis sont refusés pendant un nettoyage (comme l'amont).
-            _recheck(device, key, running="carpets" in msg)
+            _recheck(device, key, running="carpets" in msg, replaced=replaced)
         for key, method, label in steps:
             if key == "carpets":
                 args = (normalize_carpets(msg["carpets"]), msg.get("deleted_carpets", []))

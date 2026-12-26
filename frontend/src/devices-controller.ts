@@ -2,7 +2,7 @@
 // rechargée après la bascule (entités renommées) ou si elle est périmée.
 
 import type { ReactiveController, ReactiveControllerHost } from "lit";
-import { DEVICES_CHANGED, devicesStale, loadDevices, type DeviceInfo } from "./api";
+import { DEVICES_CHANGED, devicesStale, keepStarting, loadDevices, type DeviceInfo } from "./api";
 import type { HomeAssistant } from "./ha-types";
 import { watchUpdates } from "./update-check";
 
@@ -38,6 +38,8 @@ export class DevicesController implements ReactiveController {
 
   hostConnected(): void {
     this._host.addEventListener(DEVICES_CHANGED, this._reload);
+    // Remis dans la page : la liste et l'écoute de la connexion reprennent sans attendre un changement d'état.
+    this._host.requestUpdate();
   }
 
   hostDisconnected(): void {
@@ -47,6 +49,9 @@ export class DevicesController implements ReactiveController {
   }
 
   hostUpdate(): void {
+    // Retiré de la page pendant un chargement, l'hôte est encore redessiné une fois : reprendre
+    // l'écoute ici la laisserait en place pour toujours.
+    if (!this._host.isConnected) return;
     const hass = this._host.hass;
     if (hass) watchUpdates(hass);
     // Reconnexion (redémarrage de HA) : la liste est relue, l'intégration a pu changer.
@@ -75,8 +80,8 @@ export class DevicesController implements ReactiveController {
     this._loading = false;
     this._loadedAt = Date.now();
     if (list) {
-      this.devices = list;
-      this._staleDelay = nextStaleDelay(this._staleDelay, devicesStale(hass, list, this._wanted?.()));
+      this.devices = keepStarting(hass, list, this.devices ?? []);
+      this._staleDelay = nextStaleDelay(this._staleDelay, devicesStale(hass, this.devices, this._wanted?.()));
       this._host.requestUpdate();
     }
     // Demande reçue pendant ce chargement (bascule, reconnexion) : relire maintenant.

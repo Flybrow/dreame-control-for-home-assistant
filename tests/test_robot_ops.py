@@ -4,12 +4,24 @@ import asyncio
 import time
 from datetime import datetime
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
 from custom_components.dreame_control.control import robot_ops
-from custom_components.dreame_control.control.robot_ops import RobotError, backup_map, check_response, map_change
-from custom_components.dreame_control.dreame.types import DreameVacuumMapBackupStatus, RecoveryMapType
+from custom_components.dreame_control.control.robot_ops import (
+    RobotError,
+    backup_map,
+    check_response,
+    map_change,
+    restore_map,
+)
+from custom_components.dreame_control.dreame.types import (
+    DreameVacuumMapBackupStatus,
+    DreameVacuumProperty as P,
+    RecoveryMapType,
+)
+from tests.helpers import robot_answers
 
 RUNNING = DreameVacuumMapBackupStatus.RUNNING.value
 SUCCESS = DreameVacuumMapBackupStatus.SUCCESS.value
@@ -69,18 +81,19 @@ class _Device:
             map_data_list={1: self.map_data},
         )
         self._steps = list(steps)
+        self._answers = {}
 
     def backup_map(self, map_id):
         self.status.map_backup_status = RUNNING
 
     def _request_properties(self, properties):
-        """Relecture demandée : l'état est ici déjà celui du robot."""
+        """Relecture demandée : ici, chaque pas est déjà une réponse du robot."""
 
     def step(self):
         if not self._steps:
             return
         status, version = self._steps.pop(0)
-        self.status.map_backup_status = status
+        robot_answers(self, P.MAP_BACKUP_STATUS, status)
         if version:
             if self.map_data.recovery_map_list is None:
                 self.map_data.recovery_map_list = []
@@ -113,6 +126,96 @@ class _Hass:
 
 
 _HASS = _Hass()
+
+
+@pytest.mark.parametrize(
+    ("before", "readings", "result"),
+    [
+        (IDLE, [RUNNING, SUCCESS], True),
+        (IDLE, [IDLE, RUNNING, SUCCESS], True),
+        (IDLE, [RUNNING, FAIL], "restore_failed"),
+        (IDLE, [RUNNING, 5], "restore_failed"),  # l'autre échec du robot
+        # Résultat d'une restauration précédente : il ne compte pas tant qu'il n'a pas changé.
+        (SUCCESS, [SUCCESS, RUNNING, FAIL], "restore_failed"),
+        (FAIL, [FAIL, RUNNING, SUCCESS], True),
+        (SUCCESS, [SUCCESS], False),
+        (None, [SUCCESS], False),
+        (IDLE, [RUNNING, IDLE], False),
+        # Même résultat que la précédente, robot déjà au travail à la première lecture.
+        (SUCCESS, [RUNNING, SUCCESS], True),
+        (FAIL, [RUNNING, FAIL], "restore_failed"),
+        (None, [RUNNING, SUCCESS], True),
+    ],
+)
+async def test_result_of_a_restore(fast_sleep, before, readings, result):
+    device = _restoring(before)
+    device.step = lambda: readings and robot_answers(device, P.MAP_RECOVERY_STATUS, readings.pop(0))
+    fast_sleep.append(device)
+    if result == "restore_failed":
+        with pytest.raises(RobotError) as err:
+            await restore_map(_HASS, device, device.send)
+        assert err.value.code == result
+    else:
+        assert await restore_map(_HASS, device, device.send) is result
+    # Pas (ou pas encore) restaurée : le pilote montrait déjà la version demandée.
+    assert device._map_manager.request_next_map.called is (result is not True)
+
+
+def _restoring(before):
+    """Robot qui accepte une restauration ; comme l'amont, le pilote note « en cours » à l'envoi."""
+    device = SimpleNamespace(
+        status=SimpleNamespace(map_recovery_status=before),
+        _answers={},
+        _map_manager=MagicMock(),
+        _request_properties=lambda properties: None,
+        disconnected=False,
+    )
+
+    def send():
+        device.status.map_recovery_status = RUNNING
+        return [{"code": 0}]
+
+    device.send = send
+    return device
+
+
+async def test_result_of_a_restore_after_a_reload_is_unknown(fast_sleep):
+    # Intégration rechargée pendant l'attente : la restauration est partie, son résultat inconnu.
+    device = _restoring(IDLE)
+    device.step = lambda: setattr(device, "disconnected", True)
+    fast_sleep.append(device)
+    assert await restore_map(_HASS, device, device.send) is False
+    device._map_manager.request_next_map.assert_not_called()
+
+
+async def test_result_of_a_restore_is_read_on_the_robot(fast_sleep):
+    # Aucun message du robot, et un pilote qui ne relit qu'une fois par minute au repos.
+    device, robot, asked = _restoring(IDLE), [RUNNING, RUNNING, SUCCESS], []
+
+    def read(properties):
+        asked.append([prop.name for prop in properties])
+        robot_answers(device, P.MAP_RECOVERY_STATUS, robot.pop(0) if robot else SUCCESS)
+
+    device._request_properties, device.step = read, lambda: None
+    fast_sleep.append(device)
+    assert await restore_map(_HASS, device, device.send) is True
+    assert asked == [["MAP_RECOVERY_STATUS"]] * 3
+
+
+async def test_unanswered_readings_do_not_make_the_wait_for_a_restore_longer(fast_sleep, monkeypatch):
+    # Robot perdu pendant la restauration : chaque relecture attend sa réponse 20 s.
+    clock = [1000.0]
+    monkeypatch.setattr(robot_ops, "time", SimpleNamespace(time=time.time, monotonic=lambda: clock[0]))
+    device = _restoring(IDLE)
+
+    def read(_):
+        clock[0] += 20
+        raise OSError("pas de réponse")
+
+    device._request_properties, device.step = read, lambda: None
+    fast_sleep.append(device)
+    assert await restore_map(_HASS, device, device.send) is False
+    assert clock[0] - 1000 <= robot_ops.RESTORE_TIMEOUT + 20
 
 
 async def test_new_backup_version_is_proof(fast_sleep):
@@ -159,20 +262,33 @@ async def test_cycle_is_seen_when_the_driver_no_longer_reads(fast_sleep):
     # Compte Dreame sans message du robot : au repos, le pilote ne relit l'état qu'une fois par
     # minute. Une sauvegarde réussie peu après une autre était donnée pour « non confirmée ».
     device = _Device([(SUCCESS, None)] * 3 + [(RUNNING, None)] * 5 + [(SUCCESS, None)] * 5, initial=SUCCESS)
-    device.status = SimpleNamespace(**vars(device.status), robot=SUCCESS)
-    asked = []
+    robot, asked = [SUCCESS], []
 
     def step():
         if device._steps:
-            device.status.robot = device._steps.pop(0)[0]
+            robot[0] = device._steps.pop(0)[0]
 
     def read(properties):
         asked.append([prop.name for prop in properties])
-        device.status.map_backup_status = device.status.robot
+        robot_answers(device, P.MAP_BACKUP_STATUS, robot[0])
 
     device.step, device._request_properties = step, read
     assert await _run(device, fast_sleep) == "status"
     assert asked and set(map(tuple, asked)) == {("MAP_BACKUP_STATUS",)}
+
+
+async def test_cycle_as_short_as_a_second_is_seen(fast_sleep):
+    # L'état est relu tout de suite : « en cours » est fini avant la relecture suivante.
+    device = _Device([(SUCCESS, None)] * 8, initial=SUCCESS)
+    robot = [RUNNING]
+
+    def step():
+        if device._steps:
+            robot[0] = device._steps.pop(0)[0]
+
+    device.step = step
+    device._request_properties = lambda _: robot_answers(device, P.MAP_BACKUP_STATUS, robot[0])
+    assert await _run(device, fast_sleep) == "status"
 
 
 async def test_unanswered_readings_do_not_make_the_wait_longer(fast_sleep, monkeypatch):

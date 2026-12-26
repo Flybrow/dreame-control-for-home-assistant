@@ -17,14 +17,14 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.const import ENTITY_MATCH_ALL
+from homeassistant.const import ENTITY_MATCH_ALL, STATE_UNAVAILABLE
 from homeassistant.core import Context, HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.service import async_extract_entity_ids
 
 from ..const import DOMAIN
-from .devices import DeviceNotFound, get_coordinator, selected_floor, vacuum_entity_id
+from .devices import DeviceNotFound, get_coordinator, on_floor, selected_floor, vacuum_entity_id
 from .legacy_names import LEGACY_NAMES, LEGACY_OTHER
 from .names import norm
 
@@ -183,26 +183,30 @@ async def async_clean_zones(
     """Nettoie les zones nommées de l'appareil ; renvoie leurs noms tels qu'enregistrés.
 
     Seules les zones de l'étage sélectionné sur le robot sont nettoyables (sinon le robot
-    nettoierait l'emplacement sur une autre carte).
+    nettoierait l'emplacement sur une autre carte). Robot injoignable : refus, car HA ignore
+    sans erreur une action sur une entité indisponible.
     """
     from .local_map import get_local_map
 
     coordinator = get_coordinator(hass, entry_id)
     floors = await get_local_map(hass, entry_id).async_floors()
-    selected = selected_floor(coordinator.device)
     rects, found = [], []
     for name in names:
         match = find_zone(floors, name)
         if match is None:
             raise _error("zone_not_found", zone=name)
         floor, zone = match
-        if selected is not None and floor != selected:
-            raise _error("zone_other_floor", zone=zone["name"])
+        if not on_floor(coordinator.device, floor):
+            key = "zone_floor_unknown" if selected_floor(coordinator.device) is None else "zone_other_floor"
+            raise _error(key, zone=zone["name"])
         rects.append(zone_rect(zone))
         found.append(zone["name"])
     vacuum = vacuum_entity_id(hass, entry_id)
     if vacuum is None:
         raise _error("zone_no_vacuum")
+    state = hass.states.get(vacuum)
+    if state is not None and state.state == STATE_UNAVAILABLE:
+        raise _error("zone_offline")
     await hass.services.async_call(
         DOMAIN, "vacuum_clean_zone", {"entity_id": vacuum, "zone": rects, "repeats": repeats}, blocking=True, context=context
     )

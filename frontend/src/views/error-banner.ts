@@ -6,7 +6,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { callVacuum, errorDetails, vacuumEntityOf, type DeviceInfo } from "../api";
 import type { HassEntity } from "../ha-types";
 import { icon, mdiAlertCircle, mdiChevronDown, mdiChevronUp } from "../icons";
-import { canResume } from "./vacuum-actions";
+import { canResume, isDocked } from "./vacuum-actions";
 import { DcElement } from "./dc-element";
 
 interface ErrorInfo {
@@ -84,7 +84,7 @@ export class DcErrorBanner extends DcElement {
               ${this._info?.image ? html`<img src="data:image/png;base64,${this._info.image}" alt="" />` : nothing}
               <div class="actions">
                 ${resumable ? html`<button class="btn primary" @click=${() => call("start")}>${this.t("resume")}</button>` : nothing}
-                ${vacuum && hass.states[vacuum]?.state !== "docked"
+                ${vacuum && !isDocked(hass.states[vacuum])
                   ? html`<button class="btn" @click=${() => call("return_to_base")}>${this.t("dock")}</button>`
                   : nothing}
                 ${clear && clear.state !== "unavailable"

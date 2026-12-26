@@ -11,6 +11,7 @@ voient que le prochain départ (capteur, control/next_cleaning.py). Aucune écri
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 import voluptuous as vol
@@ -20,6 +21,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
 from .devices import DeviceNotFound, get_coordinator, robot_device_ids
+from .targets import action_aims_at
 from .ws_util import send_unknown_device
 
 try:  # HassKey de l'entité composant (HA 2024.x et plus récents)
@@ -94,6 +96,7 @@ def register(hass: HomeAssistant) -> None:
 CLEAN_SERVICES = frozenset(
     {
         "vacuum.start",
+        "vacuum.clean_area",
         *(f"{domain}.vacuum_{name}" for domain in ("dreame_control", "dreame_vacuum") for name in ("clean_segment", "clean_zone", "clean_spot", "start_shortcut")),
         # Zones de nettoyage nommées (propres à Dreame Control).
         "dreame_control.vacuum_clean_named_zone",
@@ -107,7 +110,8 @@ def _items(value: Any) -> list[Any]:
 
 
 def _actions(node: Any) -> list[dict[str, Any]]:
-    """Actions actives, celles des blocs (séquence, choix, si/sinon, en parallèle) comprises."""
+    """Actions actives, celles des blocs (séquence, choix, si/sinon, en parallèle, répétition)
+    comprises."""
     found = []
     for action in _items(node):
         if not isinstance(action, dict) or action.get("enabled") is False:
@@ -115,9 +119,18 @@ def _actions(node: Any) -> list[dict[str, Any]]:
         found.append(action)
         for key in ("sequence", "then", "else", "default", "parallel"):
             found.extend(_actions(action.get(key)))
-        for choice in _items(action.get("choose")):
-            found.extend(_actions(choice.get("sequence") if isinstance(choice, dict) else None))
+        for block in (*_items(action.get("choose")), action.get("repeat")):
+            found.extend(_actions(block.get("sequence") if isinstance(block, dict) else None))
     return found
+
+
+def _cleaning_service(action: dict[str, Any]) -> str | None:
+    """Service de nettoyage lancé par une action, sinon None. Action « d'appareil » de HA
+    (« Laisser … nettoyer ») : elle appelle `vacuum.start`."""
+    if action.get("domain") == "vacuum" and action.get("type") == "clean":
+        return "vacuum.start"
+    service = action.get("action", action.get("service"))
+    return service if service in CLEAN_SERVICES else None
 
 
 def _required(node: Any) -> list[dict[str, Any]]:
@@ -143,13 +156,14 @@ def _days(value: Any) -> list[str]:
     return [d for d in _items(value) if d in WEEKDAYS]
 
 
-def agenda_view(raw: dict[str, Any]) -> dict[str, Any] | None:
+def agenda_view(raw: dict[str, Any], aims: Callable[[dict[str, Any]], bool] = lambda _action: True) -> dict[str, Any] | None:
     """Ce qu'il faut à l'Agenda pour une automatisation personnalisée qui lance un nettoyage :
     heures fixes, jours et plages horaires écrites en clair, condition d'étage, services de
     nettoyage. Rien d'autre (entités, cibles de notification, modèles) : un non-administrateur
-    n'a pas accès à la configuration complète. None si elle ne nettoie pas."""
-    cleaning = [a.get("action", a.get("service")) for a in _actions(raw.get("actions", raw.get("action")))]
-    cleaning = [s for s in cleaning if s in CLEAN_SERVICES]
+    n'a pas accès à la configuration complète. None si elle ne nettoie pas, ou seulement avec
+    un autre robot (`aims` : l'action vise-t-elle celui-ci ?)."""
+    actions = _actions(raw.get("actions", raw.get("action")))
+    cleaning = [service for a in actions if (service := _cleaning_service(a)) and aims(a)]
     if not cleaning:
         return None
     triggers = []
@@ -180,10 +194,19 @@ def robot_automations(hass: HomeAssistant, entry_id: str, mac: str) -> list[dict
 
     registry = er.async_get(hass)
     found: set[str] = set()
+    vacuums: set[str] = set()
     for device_id in robot_device_ids(hass, entry_id, mac):
         found.update(automations_with_device(hass, device_id))
         for entity in er.async_entries_for_device(registry, device_id, include_disabled_entities=True):
             found.update(automations_with_entity(hass, entity.entity_id))
+            if entity.domain == "vacuum":
+                vacuums.add(entity.entity_id)
+
+    def aims(action: dict[str, Any]) -> bool:
+        # Deux robots dans une automatisation (« si celui du bas est rentré, lancer celui du
+        # haut ») : elle est liée aux deux, mais n'en fait partir qu'un.
+        return action_aims_at(hass, action, vacuums)
+
     component = hass.data.get(_AUTOMATIONS)
     result = []
     for entity_id in sorted(found):
@@ -200,7 +223,7 @@ def robot_automations(hass: HomeAssistant, entry_id: str, mac: str) -> list[dict
         config = {k: raw[k] for k in SCHEDULE_KEYS if k in raw} if is_schedule(raw) else None
         item = {"entity_id": entity_id, "id": entity.unique_id, "name": str(name), "config": config}
         # Automatisation personnalisée : seulement de quoi prévoir son prochain départ.
-        if config is None and isinstance(raw, dict) and (agenda := agenda_view(raw)) is not None:
+        if config is None and isinstance(raw, dict) and (agenda := agenda_view(raw, aims)) is not None:
             item["agenda"] = agenda
         result.append(item)
     return result

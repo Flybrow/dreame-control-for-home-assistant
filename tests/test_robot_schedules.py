@@ -1,6 +1,7 @@
 """Programmations enregistrées dans le robot (propriété SCHEDULE)."""
 
 import re
+import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -218,14 +219,16 @@ async def test_ws_toggle_already_in_that_state_or_unknown(hass, hass_ws_client):
 
 
 class _StaleRobot:
-    """Mémoire amont (`value`) qu'une relecture en retard remet à l'ancienne liste (`stale`) ;
-    liste réellement dans le robot (`robot`), modifiable depuis l'appli Dreame (`app`)."""
+    """Mémoire amont (`value`) remise à l'ancienne liste par un robot en retard (`stale`) : juste après
+    une écriture, il redonne encore l'ancienne (constaté ~3 s sur un D10 Plus). Liste réellement dans
+    le robot (`robot`), modifiable depuis l'appli Dreame (`app`)."""
 
     device_connected = True
 
     def __init__(self, raw):
         self.value = raw
         self.robot = raw
+        self.late = None
         self.rereads = 0
         self.writes = []
         self.deleted = []
@@ -248,7 +251,7 @@ class _StaleRobot:
         return True
 
     def stale(self, raw):
-        self.value = raw
+        self.value = self.late = raw
         self._parse()
 
     def app(self, raw):
@@ -258,7 +261,7 @@ class _StaleRobot:
     def _request_properties(self, props):
         assert props == [DreameVacuumProperty.SCHEDULE]
         self.rereads += 1
-        self.value = self.robot
+        self.value = self.robot if self.late is None else self.late
         self._parse()
         return True
 
@@ -375,3 +378,42 @@ async def test_upstream_memory_that_does_not_follow_is_refused(hass, hass_ws_cli
     assert msg["error"]["code"] == "refused", msg
     # Seule la base a été rendue à l'amont ; la réactivation n'a jamais été prétendue faite.
     device.set_property.assert_called_once_with(DreameVacuumProperty.SCHEDULE, base)
+
+
+async def test_two_robots_never_share_their_lists(hass, hass_ws_client):
+    """Deux robots modifiés coup sur coup : la liste tout juste écrite sur l'un ne sert pas de base
+    à l'autre (ses programmations seraient remplacées par celles du premier)."""
+    first, second = _StaleRobot(REAL), _StaleRobot("1-1-07:00-1000000-1-0-1-2-0")
+    robot_schedules.register(hass)
+    client = await hass_ws_client(hass)
+    for msg_id, (entry_id, robot) in enumerate((("e1", first), ("e2", second)), 1):
+        with serving(robot_schedules, robot):
+            await client.send_json(
+                {"id": msg_id, "type": "dreame_control/robot_schedule/toggle", "entry_id": entry_id, "schedule_id": 1, "enabled": False}
+            )
+            msg = await client.receive_json()
+        assert msg["success"], msg
+    assert second.writes == ["1-0-07:00-1000000-1-0-1-2-0"]
+
+
+async def test_two_changes_at_once_both_reach_the_robot(hass, hass_ws_client):
+    """Deux modifications en même temps (deux onglets) : la seconde part de la liste écrite par la
+    première, aucune des deux n'est perdue. Écriture lente, comme par le cloud Dreame."""
+    robot = _StaleRobot(REAL)
+    write = robot.set_property
+
+    def slow_write(prop, value):
+        time.sleep(0.2)
+        return write(prop, value)
+
+    robot.set_property = slow_write
+    robot_schedules.register(hass)
+    client = await hass_ws_client(hass)
+    with serving(robot_schedules, robot):
+        for msg_id, schedule_id in ((1, 2), (2, 1)):
+            await client.send_json(
+                {"id": msg_id, "type": "dreame_control/robot_schedule/toggle", "entry_id": "e1", "schedule_id": schedule_id, "enabled": False}
+            )
+        answers = [await client.receive_json() for _ in range(2)]
+    assert all(answer["success"] for answer in answers), answers
+    assert [task[:4] for task in robot.robot.split(";")] == ["2-0-", "1-0-", "3-0-"]

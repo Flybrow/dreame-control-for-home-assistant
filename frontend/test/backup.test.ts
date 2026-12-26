@@ -1,12 +1,13 @@
 // Règles de l'import d'une sauvegarde : ce qui est écrit dans HA et sur le robot.
 
 import { describe, expect, it } from "vitest";
-import { buildConfig, newAutomationId, newSchedule, type SimpleSchedule } from "../src/views/automations";
+import { buildConfig, mergeConfig, newAutomationId, newSchedule, parseEditable, type SimpleSchedule } from "../src/views/automations";
 import {
   foreignAutomationIds,
   importablesOf,
   isOtherRobot,
-  keepSuction,
+  keepOption,
+  losesTouches,
   planImport,
   signature,
   zonesBlocked,
@@ -22,6 +23,8 @@ const targets = { vacuum: "vacuum.robot" };
 
 const schedule = (over: Partial<SimpleSchedule> = {}): SimpleSchedule => ({ ...newSchedule(), time: "10:00", ...over });
 const config = (s: SimpleSchedule, id: string) => buildConfig(s, targets, id, "R");
+/** Robot sans réglage applicable par une programmation. */
+const NO_SETTINGS = { selects: {}, switches: [] };
 
 describe("isOtherRobot", () => {
   it("identifiant d'origine : comparaison exacte", () => {
@@ -72,15 +75,15 @@ describe("zonesFloor / zonesBlocked", () => {
   });
 });
 
-describe("keepSuction", () => {
+describe("keepOption", () => {
   it("garde une puissance connue du robot, écarte une inconnue", () => {
-    expect(keepSuction("turbo", ["quiet", "turbo"])).toBe("turbo");
-    expect(keepSuction("max_plus", ["quiet", "turbo"])).toBeNull();
+    expect(keepOption("turbo", ["quiet", "turbo"])).toBe("turbo");
+    expect(keepOption("max_plus", ["quiet", "turbo"])).toBeNull();
   });
 
   it("options inconnues (robot hors ligne) : rien n'est effacé", () => {
-    expect(keepSuction("turbo", [])).toBe("turbo");
-    expect(keepSuction(null, [])).toBeNull();
+    expect(keepOption("turbo", [])).toBe("turbo");
+    expect(keepOption(null, [])).toBeNull();
   });
 });
 
@@ -92,11 +95,95 @@ describe("importablesOf", () => {
   });
 });
 
+describe("textes venus du fichier", () => {
+  const robotTargets = { vacuum: "vacuum.robot", suction: "select.s", selects: { cleaning_mode: "select.m", water_volume: "select.w" }, switches: { carpet_boost: "switch.c" } };
+
+  it("un modèle de Home Assistant, où qu'il soit : programmation refusée (il serait exécuté à chaque départ)", () => {
+    const hide = (text: string): SimpleSchedule[] => [
+      schedule({ name: text }),
+      schedule({ suction: text }),
+      schedule({ settings: { cleaning_mode: text } }),
+      schedule({ mode: "named", namedZones: ["Cuisine", text], mapId: 3 }),
+      schedule({ triggers: [{ kind: "state", entity: "sensor.a", to: text, minutes: 0 }] }),
+      schedule({ conditions: [{ kind: "state", entity: "sensor.a", state: text, not: true }] }),
+    ];
+    const importable = (s: SimpleSchedule) => importablesOf([buildConfig(s, robotTargets, "dreame_control_a", "R")]).length;
+    for (const text of ["{{ states('sensor.a') }}", "{% for a in range(9) %}{% endfor %}", "a {# b #}"]) {
+      expect(hide(text).map(importable), text).toEqual([0, 0, 0, 0, 0, 0]);
+    }
+    // Accolades ordinaires, et modèles écrits par l'interface (étage, présence, « pas deux fois ») : acceptés.
+    expect(hide("Étage {1}").map(importable)).toEqual([1, 1, 1, 1, 1, 1]);
+    const all = schedule({ presence: "skip", presenceEntities: ["person.a"], notToday: true, mode: "rooms", rooms: [1], mapId: 3 });
+    expect(importablesOf([buildConfig(all, { ...robotTargets, history: "sensor.h" }, "dreame_control_a", "R")])).toHaveLength(1);
+  });
+
+  it("réglage du robot : gardé s'il fait partie de ses choix, ou s'ils ne sont pas connus ; sinon retiré, et signalé", () => {
+    const base = { otherRobot: false, existing: [], suctions: [], live, knownFloors: floors, newId: () => "dreame_control_new" };
+    const plan = (settings: SimpleSchedule["settings"], robotSettings: { selects: Record<string, string[]>; switches: string[] }) => {
+      const [step] = planImport([{ id: "dreame_control_a", schedule: schedule({ settings }) }], { ...base, settings: robotSettings });
+      return step.action === "save" ? [step.schedule.settings, step.dropped] : step;
+    };
+    const robotSettings = { selects: { cleaning_mode: ["sweeping", "mopping"], water_volume: [] }, switches: ["carpet_boost"] };
+    const known = { cleaning_mode: "mopping", water_volume: "high", carpet_boost: true };
+    expect(plan(known, robotSettings)).toEqual([known, false]);
+    expect(plan({ cleaning_mode: "autre", mop_wash_frequency: "x", otter: false }, robotSettings)).toEqual([{}, true]);
+  });
+});
+
+describe("programmation complétée dans l'éditeur de Home Assistant", () => {
+  const holidays = { condition: "state", entity_id: "input_boolean.vacances", state: "off" };
+  const original = config(schedule({ presence: "skip", mode: "rooms", rooms: [2], mapId: 3 }), "dreame_control_a") as any;
+  const completed = { ...original, conditions: [...original.conditions, holidays] };
+
+  it("relue sans ses ajouts ; encore dans HA : fusionnée avec elle, jamais prise pour « personnalisée »", () => {
+    const [item] = importablesOf([completed]);
+    expect(item.schedule).toMatchObject({ mode: "rooms", rooms: [2], presence: "skip" });
+    const current: ExistingAutomation = { id: "dreame_control_a", editable: parseEditable(completed), config: completed };
+    const opts = { otherRobot: false, suctions: [], settings: NO_SETTINGS, live, knownFloors: floors, newId: () => "dreame_control_new" };
+    expect(planImport([item], { ...opts, existing: [current] })).toEqual([{ action: "save", id: "dreame_control_a", schedule: item.schedule, current, dropped: false }]);
+    // Recréée sous un autre identifiant, avec un ajout : la recopier la ferait partir malgré cet ajout.
+    expect(planImport([item], { ...opts, existing: [{ ...current, id: "autre" }] })).toEqual([{ action: "skip", reason: "duplicate" }]);
+  });
+
+  it("retouche du fichier absente de l'automatisation enregistrée : repérée", () => {
+    const edit = (list: "conditions" | "actions", alias: string, change: Record<string, unknown>) => ({
+      ...original,
+      [list]: original[list].map((x: any) => (x.alias === alias ? { ...x, ...change } : x)),
+    });
+    const clean = original.actions.find((a: any) => a.alias === "dc:clean");
+    const waiting = config(schedule({ presence: "wait" }), "dreame_control_a") as any;
+    /** Programmation qui attend, sa vérification d'après l'attente retouchée dans HA. */
+    const rechecked = (change: (again: any[]) => any[]) => {
+      const edited = structuredClone(config(schedule({ presence: "wait", mode: "rooms", rooms: [2], mapId: 3 }), "dreame_control_a")) as any;
+      const again = edited.actions.find((a: any) => a.alias === "dc:recheck").conditions[1];
+      again.conditions = change(again.conditions);
+      return edited;
+    };
+    const versions = [
+      completed,
+      { ...original, triggers: [...original.triggers, { trigger: "state", entity_id: "input_button.menage" }] },
+      edit("conditions", "dc:away", { below: 2 }),
+      edit("conditions", "dc:away", { enabled: false }),
+      edit("actions", "dc:clean", { data: { ...clean.data, suction_level: 3 } }),
+      { ...waiting, actions: waiting.actions.map((a: any) => (a.alias === "dc:wait_away" ? { ...a, wait_template: "{{ is_state('person.a', 'not_home') }}" } : a)) },
+      rechecked((conditions) => conditions.map((c) => ({ ...c, enabled: false }))),
+      rechecked((conditions) => [...conditions, holidays]),
+    ];
+    for (const [i, version] of versions.entries()) {
+      const rebuilt = config(importablesOf([version])[0].schedule, "dreame_control_a");
+      expect(losesTouches(version, rebuilt), `version ${i}`).toBe(true);
+      // Toujours dans HA telle quelle : tout est gardé par la fusion.
+      expect(losesTouches(version, mergeConfig(version, rebuilt, true)), `version ${i}`).toBe(false);
+    }
+    expect(losesTouches(original, original)).toBe(false);
+  });
+});
+
 describe("planImport", () => {
   const rooms = schedule({ mode: "rooms", rooms: [1, 2], mapId: 3 });
   const full = schedule({ time: "08:00" });
   let n = 0;
-  const base = { suctions: [] as string[], live, knownFloors: floors, newId: () => `dreame_control_new${n++}` };
+  const base = { suctions: [] as string[], settings: NO_SETTINGS, live, knownFloors: floors, newId: () => `dreame_control_new${n++}` };
 
   it("autre robot : seuls les nettoyages complets, avec un nouvel identifiant", () => {
     const steps = planImport(
@@ -154,7 +241,7 @@ describe("planImport", () => {
   it("même robot : étage de la v1.0.0 corrigé, puissance inconnue écartée", () => {
     const old = schedule({ mode: "rooms", rooms: [1], mapId: 17, suction: "max_plus" });
     const [step] = planImport([{ id: "a", schedule: old }], { ...base, suctions: ["quiet"], otherRobot: false, existing: [] });
-    expect(step).toMatchObject({ action: "save", schedule: { mapId: 3, suction: null } });
+    expect(step).toMatchObject({ action: "save", schedule: { mapId: 3, suction: null }, dropped: true });
   });
 
   it("deux programmations identiques dans le fichier : la seconde est un doublon", () => {
@@ -197,6 +284,19 @@ describe("signature", () => {
       signature(schedule({ presence: "skip", presenceEntities: ["person.b", "person.a"] })),
     );
   });
+
+  // Prise pour un doublon, une programmation n'est jamais restaurée.
+  it.each<[string, Partial<SimpleSchedule>]>([
+    ["jours", { days: [5, 6] }],
+    ["autres heures", { extraTimes: ["18:00"] }],
+    ["heure désactivée", { timeEnabled: false }],
+    ["étage", { mapId: 4 }],
+    ["réglages du robot", { settings: { cleaning_mode: "mopping" } }],
+    ["autres déclencheurs", { triggers: [{ kind: "state", entity: "binary_sensor.porte", to: "off", minutes: 5 }] }],
+    ["conditions", { conditions: [{ kind: "workday", entity: "binary_sensor.jour_ouvre" }] }],
+  ])("programmations qui ne diffèrent que par : %s — pas un doublon", (_what, over) => {
+    expect(signature(schedule(over))).not.toBe(signature(schedule()));
+  });
 });
 
 describe("newAutomationId", () => {
@@ -221,7 +321,7 @@ describe("même robot reconnu après réinstallation (identifiant stable)", () =
 
 describe("import : automatisation de HA hors de la liste du robot", () => {
   let n = 0;
-  const base = { otherRobot: false, existing: [] as ExistingAutomation[], suctions: [] as string[], live, knownFloors: floors, newId: () => `dreame_control_x${n++}` };
+  const base = { otherRobot: false, existing: [] as ExistingAutomation[], suctions: [] as string[], settings: NO_SETTINGS, live, knownFloors: floors, newId: () => `dreame_control_x${n++}` };
 
   it("identifiant présent dans HA mais pas pour ce robot : jamais écrasé", () => {
     const foreign = foreignAutomationIds(

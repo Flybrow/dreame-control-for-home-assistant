@@ -323,7 +323,7 @@ describe("outil Pièces : réglages par pièce", () => {
     expect(el.shadowRoot!.querySelector(".message.error")).not.toBeNull();
   });
 
-  it("masquer la pièce : liste des pièces masquées envoyée ; autre étage sur le robot : rien", async () => {
+  it("masquer la pièce : liste des pièces masquées envoyée", async () => {
     const { el, sent } = await setup({ caps: { segment_visibility: true } });
     el.openRoom(1);
     await el.updateComplete;
@@ -332,15 +332,18 @@ describe("outil Pièces : réglages par pièce", () => {
     expect(sent.find((m) => m.type === "dreame_control/rooms/settings")).toMatchObject({ setting: "hidden_segments", segments: [1] });
   });
 
-  it("type de sol sur un autre étage que celui du robot : message, rien n'est envoyé", async () => {
-    const { el, sent } = await setup({ caps: { floor_material: true } });
+  it("type de sol et masquage sur un autre étage que celui du robot : message, rien à toucher ni envoyé", async () => {
+    const { el, sent } = await setup({ caps: { floor_material: true, segment_visibility: true } });
     el.openRoom(1);
     await el.updateComplete;
+    const settings = () => [button(el, fr("floor_wood")), el.shadowRoot!.querySelector(`button.switch[aria-label="${fr("hide_room")}"]`)];
+    expect(settings().every(Boolean)).toBe(true);
     // Le robot passe sur un autre étage (pièce toujours affichée).
     const vacuum = el.hass!.states["vacuum.robot"];
     el.hass = { ...el.hass!, states: { ...el.hass!.states, "vacuum.robot": { ...vacuum, attributes: { selected_map_id: 4 } } } } as HomeAssistant;
     await el.updateComplete;
     expect(hints(el)).toContain(fr("floor_not_selected"));
+    expect(settings().some(Boolean)).toBe(false);
     expect(sent.some((m) => m.type === "dreame_control/rooms/settings")).toBe(false);
   });
 });

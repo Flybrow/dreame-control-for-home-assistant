@@ -2,158 +2,17 @@
 // Planning (<dc-schedules-section>) : liste (bascule, lancement, autre étage, automatisation
 // avancée, non-administrateur, liste illisible), éditeur (pièces, zones, aspiration, plusieurs
 // passages, zones nommées, programmation d'un autre étage) et enregistrement (configuration écrite,
-// rangement refusé).
+// rangement refusé). Modifiée ailleurs, essai perdu, carte changée : schedule-save.test.ts.
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { DeviceInfo } from "../../src/api";
 import type { HomeAssistant } from "../../src/ha-types";
 import { loadLanguage } from "../../src/i18n";
 import type { MapTapDetail } from "../../src/map/map-view";
 import type { Shape } from "../../src/map/shapes";
-import { buildConfig, newSchedule, notifySchedulesChanged, type SimpleSchedule } from "../../src/views/automations";
-import "../../src/views/schedules-section";
-import type { MapState } from "../../src/views/section";
+import { buildConfig, newSchedule, notifySchedulesChanged } from "../../src/views/automations";
 import { fr } from "./fake-hass";
 import { settle } from "./helpers";
-
-interface Section extends HTMLElement {
-  hass: HomeAssistant;
-  device: DeviceInfo;
-  model: unknown;
-  mapView: unknown;
-  localFloor: unknown;
-  shadowRoot: ShadowRoot;
-  updateComplete: Promise<boolean>;
-  mapState(): MapState;
-  isDirty(): boolean;
-  onMapTap(detail: MapTapDetail): void;
-  onShapeChange(shape: Shape): void;
-  onShapeDelete(shape: Shape): void;
-  _draft?: { schedule: SimpleSchedule };
-}
-
-interface Auto {
-  entity: string;
-  id: string;
-  name: string;
-  on?: boolean;
-  config: Record<string, unknown>;
-}
-
-/** Programmation simple enregistrée par l'éditeur (fichier de l'éditeur de HA). */
-const simple = (entity: string, id: string, name: string, patch: Partial<SimpleSchedule> = {}, on = true): Auto => ({
-  entity,
-  id,
-  name,
-  on,
-  config: buildConfig({ ...newSchedule(), name, ...patch }, { vacuum: "vacuum.robot" }, id, "Robot"),
-});
-
-/** Automatisation que l'éditeur simple ne sait pas lire (modifiable dans HA seulement). */
-const advanced = (): Auto => ({
-  entity: "automation.avancee",
-  id: "avancee",
-  name: "Avancée",
-  config: { id: "avancee", alias: "Avancée", triggers: [{ trigger: "sun", event: "sunset" }], conditions: [], actions: [{ action: "script.turn_on" }] },
-});
-
-const MODEL = {
-  floorId: 3,
-  mapId: 3,
-  rooms: [
-    { id: 1, name: "Cuisine", order: 0, x: 100, y: 200, hidden: false },
-    { id: 2, name: "Salon", order: 1, x: 300, y: 400, hidden: false },
-  ],
-};
-
-interface Options {
-  autos?: Auto[];
-  admin?: boolean;
-  selectedMap?: number | null;
-  suctions?: string[];
-  related?: () => Promise<unknown>;
-  /** Rangement (étiquette) refusé par HA après l'enregistrement. */
-  organiseFails?: boolean;
-  noVacuum?: boolean;
-}
-
-const setup = async (opts: Options = {}) => {
-  const autos = opts.autos ?? [];
-  const configs = new Map(autos.map((a) => [a.id, a.config]));
-  const states: Record<string, unknown> = {
-    "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes: { selected_map_id: opts.selectedMap === undefined ? 3 : opts.selectedMap, maps: [{ id: 3 }, { id: 4 }] } },
-    "select.robot_suction_level": { entity_id: "select.robot_suction_level", state: "standard", attributes: { options: opts.suctions ?? [] } },
-  };
-  for (const a of autos) states[a.entity] = { entity_id: a.entity, state: a.on === false ? "off" : "on", attributes: { id: a.id, friendly_name: a.name } };
-  const posted: Array<Record<string, any>> = [];
-  const callApi = vi.fn(async (method: string, path: string, data?: Record<string, unknown>) => {
-    const id = decodeURIComponent(path.split("/").pop()!);
-    if (method === "GET") return structuredClone(configs.get(id) ?? null);
-    if (method === "POST") {
-      posted.push(data!);
-      configs.set(id, data!);
-      states[`automation.${id}`] = { entity_id: `automation.${id}`, state: "on", attributes: { id } };
-    }
-    return {};
-  });
-  const callWS = vi.fn(async (msg: Record<string, unknown>) => {
-    switch (msg.type) {
-      case "search/related":
-        return opts.related ? opts.related() : { automation: autos.map((a) => a.entity) };
-      case "dreame_control/schedules/list":
-        return { automations: autos.map((a) => ({ entity_id: a.entity, id: a.id, name: a.name, config: a.config })) };
-      case "config/label_registry/list":
-        if (opts.organiseFails) throw new Error("étiquettes indisponibles");
-        return [{ label_id: "l", name: "Dreame Control" }];
-      case "config/category_registry/list":
-        return [{ category_id: "c", name: "Dreame Control" }];
-      case "config/entity_registry/get":
-        return { entity_id: msg.entity_id, platform: "automation", unique_id: "x", labels: ["l"], categories: { automation: "c" } };
-      default:
-        return null;
-    }
-  });
-  const callService = vi.fn(async (..._args: unknown[]) => undefined);
-  const hass = {
-    user: { is_admin: opts.admin ?? true },
-    language: "fr",
-    locale: { language: "fr" },
-    states,
-    callApi,
-    callWS,
-    callService,
-    formatEntityState: (_obj: unknown, s: string) => s,
-  } as unknown as HomeAssistant;
-  const device = {
-    entry_id: "e1",
-    name: "Robot",
-    device_ids: ["d1"],
-    entities: { ...(opts.noVacuum ? {} : { vacuum: { vacuum: "vacuum.robot" } }), select: { suction_level: "select.robot_suction_level" } },
-  } as unknown as DeviceInfo;
-  const el = document.createElement("dc-schedules-section") as Section;
-  Object.assign(el, { hass, device, model: MODEL });
-  document.body.append(el);
-  await settle(el);
-  return { el, callApi, callWS, callService, posted };
-};
-
-const buttons = (el: Section) => [...el.shadowRoot.querySelectorAll<HTMLButtonElement>("button")];
-const byText = (el: Section, text: string) => buttons(el).find((b) => b.textContent!.trim() === text);
-const byLabel = (el: Section, label: string) => el.shadowRoot.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
-const itemLabel = (key: "run_now" | "edit" | "open_in_ha", name: string) => fr("label_value", { label: fr(key), value: name });
-const click = async (el: Section, b: HTMLButtonElement | null | undefined) => {
-  expect(b).toBeTruthy();
-  b!.click();
-  await settle(el);
-};
-const openList = (el: Section) => click(el, el.shadowRoot.querySelector<HTMLButtonElement>("button.fold"));
-const message = (el: Section) => el.shadowRoot.querySelector("[role=status]")?.textContent?.trim();
-const newDraft = async (el: Section) => {
-  await openList(el);
-  await click(el, byText(el, fr("new_schedule")));
-};
-const save = (el: Section) => click(el, byText(el, fr("save")));
-const clean = (config: Record<string, any>) => (config.actions as Array<Record<string, any>>).find((a) => String(a.alias).startsWith("dc:clean"))!;
+import { advanced, buttons, byLabel, byText, clean, click, itemLabel, message, MODEL, newDraft, openList, save, type Section, setup, simple } from "./schedules-helpers";
 
 beforeAll(() => loadLanguage({ language: "fr", locale: { language: "fr" } } as unknown as HomeAssistant));
 afterEach(() => {
@@ -236,6 +95,26 @@ describe("Planning : liste des programmations", () => {
     expect(el.shadowRoot.textContent).toContain(fr("admin_only_schedules"));
   });
 
+  it("condition changée dans HA après l'enregistrement (attente « maison vide ») : à réenregistrer, dit dans la liste", async () => {
+    const auto = simple("automation.matin", "matin", "Matin", { presence: "wait", notToday: true, mode: "rooms", rooms: [1], mapId: 3 }, true);
+    const { el, posted } = await setup({ autos: [auto] });
+    await openList(el);
+    const said = () => el.shadowRoot.querySelector(".item .sub")!.textContent!.includes(fr("schedule_recheck_outdated"));
+    expect(said()).toBe(false);
+    const conditions = auto.config.conditions as Array<Record<string, unknown>>;
+    conditions.find((c) => c.alias === "dc:map")!.value_template = "{{ state_attr('vacuum.robot', 'selected_map_id') | int(-1) == 4 }}";
+    notifySchedulesChanged();
+    await settle(el);
+    expect(said()).toBe(true);
+    // Enregistrée de nouveau : la vérification suit.
+    el.model = { ...MODEL, floorId: 4, mapId: 4 };
+    await settle(el);
+    await click(el, byLabel(el, itemLabel("edit", "Matin")));
+    await save(el);
+    expect(JSON.stringify(posted[0].actions)).toContain("int(-1) == 4");
+    expect(said()).toBe(false);
+  });
+
   it("liste illisible : erreur affichée, pas de nombre dans le titre", async () => {
     const { el } = await setup({ related: async () => Promise.reject({ message: "refusé" }) });
     expect(message(el)).toBe(fr("error_prefix", { error: "refusé" }));
@@ -256,6 +135,33 @@ describe("Planning : liste des programmations", () => {
     await settle(el);
     expect(message(el)).toBeUndefined();
     expect(el.shadowRoot.querySelector("button.fold")!.textContent!.trim()).toBe(`${fr("ha_schedules")} (1)`);
+  });
+
+  it("ancienne relecture arrivée après une plus récente : la liste récente reste affichée", async () => {
+    let first: (answer: unknown) => void = () => undefined;
+    let call = 0;
+    const { el } = await setup({
+      autos: [simple("automation.matin", "matin", "Matin")],
+      related: () => (++call === 1 ? new Promise((resolve) => (first = resolve)) : Promise.resolve({ automation: ["automation.matin"] })),
+    });
+    notifySchedulesChanged();
+    await settle(el);
+    first({ automation: [] });
+    await settle(el);
+    expect(el.shadowRoot.querySelector("button.fold")!.textContent!.trim()).toBe(`${fr("ha_schedules")} (1)`);
+  });
+
+  it("autre robot choisi : les programmations de l'ancien ne sont plus proposées pendant la lecture", async () => {
+    let call = 0;
+    const { el } = await setup({
+      autos: [simple("automation.matin", "matin", "Matin")],
+      related: () => (++call === 1 ? Promise.resolve({ automation: ["automation.matin"] }) : new Promise(() => undefined)),
+    });
+    await openList(el);
+    expect(byLabel(el, itemLabel("run_now", "Matin"))).not.toBeNull();
+    el.device = { ...el.device, entry_id: "e2", device_ids: ["d2"] };
+    await settle(el);
+    expect(byLabel(el, itemLabel("run_now", "Matin"))).toBeNull();
   });
 });
 
@@ -289,7 +195,11 @@ describe("Planning : éditeur", () => {
     await click(el, byText(el, fr("mode_rooms")));
     await click(el, byText(el, "Cuisine"));
     expect(el.mapState().selected.size).toBe(1);
-    el.model = { ...MODEL, floorId: 4, mapId: 4 };
+    // Carte en direct renumérotée (nouveau nettoyage), même étage : rien n'est perdu.
+    el.model = { ...MODEL, mapId: 18 };
+    await settle(el);
+    expect(el.mapState().selected.size).toBe(1);
+    el.model = { ...MODEL, floorId: 4, mapId: 19 };
     await settle(el);
     expect(el.mapState().selected.size).toBe(0);
   });
@@ -334,6 +244,23 @@ describe("Planning : éditeur", () => {
     await click(el, [...row.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent!.trim() === "strong"));
     await save(el);
     expect(posted[0].actions).toContainEqual(expect.objectContaining({ alias: "dc:suction", data: { option: "strong" } }));
+  });
+
+  it("aspiration indisponible (« unavailable » à la place des choix) : pas proposée ; puissance enregistrée visible et gardée", async () => {
+    const labels = (el: Section) => [...el.shadowRoot.querySelectorAll(".row-label")].map((l) => l.textContent!.trim());
+    const fresh = await setup({ suctions: ["unavailable"] });
+    await newDraft(fresh.el);
+    expect(labels(fresh.el)).not.toContain(fr("suction"));
+    expect(byText(fresh.el, "unavailable")).toBeUndefined();
+    document.body.innerHTML = "";
+    const targets = { vacuum: "vacuum.robot", suction: "select.robot_suction_level" };
+    const auto = { ...simple("automation.matin", "matin", "Matin"), config: buildConfig({ ...newSchedule(), name: "Matin", suction: "turbo" }, targets, "matin", "Robot") };
+    const { el, posted } = await setup({ suctions: ["unavailable"], autos: [auto] });
+    await openList(el);
+    await click(el, byLabel(el, itemLabel("edit", "Matin")));
+    expect(byText(el, "turbo")!.getAttribute("aria-pressed")).toBe("true");
+    await save(el);
+    expect(posted[0].actions).toContainEqual(expect.objectContaining({ alias: "dc:suction", data: { option: "turbo" } }));
   });
 
   it("nettoyage complet en plusieurs passages : toutes les pièces de l'étage, dans leur ordre", async () => {
@@ -401,6 +328,59 @@ describe("Planning : programmation existante", () => {
     expect(posted[0].conditions).toContainEqual(expect.objectContaining({ alias: "dc:map", value_template: expect.stringContaining("== 4") }));
   });
 
+  it("d'un autre étage, puis cet étage affiché : ses pièces et ses zones sont là, modifiables", async () => {
+    const upstairs = { ...MODEL, floorId: 4, mapId: 4, rooms: [5, 6].map((id) => ({ ...MODEL.rooms[0], id, name: `Chambre ${id}` })) };
+    const { el, posted } = await setup({
+      autos: [
+        simple("automation.pieces", "pieces", "Pièces", { mode: "rooms", rooms: [5], mapId: 4 }),
+        simple("automation.zones", "zones", "Zones", { mode: "zone", zones: [[0, 0, 1000, 1000]], mapId: 4 }),
+      ],
+    });
+    await openList(el);
+    await click(el, byLabel(el, itemLabel("edit", "Pièces")));
+    el.model = upstairs;
+    await settle(el);
+    expect(el.shadowRoot.textContent).not.toContain(fr("schedule_locked_other_map"));
+    expect([...el.mapState().selected]).toEqual([5]);
+    expect(el.isDirty()).toBe(false);
+    await click(el, byText(el, "Chambre 6"));
+    // Aller et retour : verrouillée sur l'autre étage, le choix en cours n'est pas perdu.
+    el.model = MODEL;
+    await settle(el);
+    expect(el.mapState().selected.size).toBe(0);
+    el.model = upstairs;
+    await settle(el);
+    await save(el);
+    expect(clean(posted[0]).data.segments).toEqual([5, 6]);
+    el.model = MODEL;
+    await click(el, byLabel(el, itemLabel("edit", "Zones")));
+    el.model = upstairs;
+    await settle(el);
+    expect(el.mapState().shapes.map((s) => s.points)).toEqual([[0, 0, 1000, 1000]]);
+  });
+
+  it("étapes désactivées dans HA : pas annoncées comme actives ; l'éditeur dit que le choix reste sans effet", async () => {
+    const targets = { vacuum: "vacuum.robot", suction: "select.robot_suction_level" };
+    const config = buildConfig({ ...newSchedule(), name: "Matin", presence: "wait", suction: "strong" }, targets, "matin", "Robot") as Record<string, any>;
+    config.actions = config.actions.map((a: Record<string, any>) => (a.alias === "dc:clean" ? a : { ...a, enabled: false }));
+    const { el, posted } = await setup({ suctions: ["strong", "turbo"], autos: [{ entity: "automation.matin", id: "matin", name: "Matin", config }] });
+    await openList(el);
+    expect(el.shadowRoot.querySelector(".item .sub")!.textContent!.trim()).toBe("lun., mar., mer., jeu., ven. · Nettoyage complet");
+    // Attente désactivée : la programmation part tout de suite.
+    await click(el, byLabel(el, itemLabel("run_now", "Matin")));
+    expect(message(el)).toBe(fr("schedule_started"));
+    await click(el, byLabel(el, itemLabel("edit", "Matin")));
+    const said = () => [...el.shadowRoot.querySelectorAll(".hint")].filter((h) => h.textContent === fr("extra_off")).length;
+    expect(said()).toBe(2);
+    await click(el, byText(el, fr("unchanged")));
+    expect(said()).toBe(1);
+    // Autre puissance : l'étape reste désactivée dans HA, et c'est dit avant d'enregistrer.
+    await click(el, byText(el, "turbo"));
+    expect(said()).toBe(2);
+    await save(el);
+    expect(posted[0].actions).toContainEqual(expect.objectContaining({ alias: "dc:suction", data: { option: "turbo" }, enabled: false }));
+  });
+
   it("zones enregistrées : remises sur la carte à l'ouverture", async () => {
     const { el } = await setup({ autos: [simple("automation.zones", "zones", "Zones", { mode: "zone", zones: [[0, 0, 1000, 1000]], mapId: 3 })] });
     await openList(el);
@@ -465,4 +445,38 @@ describe("Planning : programmation existante", () => {
     await click(el, open());
     expect(pushState.mock.calls[0][2]).toBe("/config/automation/edit/matin");
   });
+});
+
+describe("Planning : « Annuler » pendant l'envoi, puis une autre programmation ouverte", () => {
+  for (const [name, label] of [
+    ["enregistrement", "save"],
+    ["« Plus de réglages »", "more_settings"],
+    ["suppression", "delete"],
+  ] as const) {
+    it(`${name} : à la réponse, l'autre reste ouverte avec ses modifications`, async () => {
+      vi.stubGlobal("confirm", () => true);
+      const pushState = vi.spyOn(history, "pushState").mockImplementation(() => undefined);
+      const { el, callApi } = await setup({ autos: [simple("automation.matin", "matin", "Matin"), simple("automation.soir", "soir", "Soir")] });
+      const answer = callApi.getMockImplementation()!;
+      let release!: () => void;
+      callApi.mockImplementation(async (method, path, data) => {
+        if (method !== "GET") await new Promise<void>((resolve) => (release = resolve));
+        return answer(method, path, data);
+      });
+      await openList(el);
+      await click(el, byLabel(el, itemLabel("edit", "Matin")));
+      await click(el, byText(el, fr(label)));
+      await click(el, byText(el, fr("cancel")));
+      await click(el, byLabel(el, itemLabel("edit", "Soir")));
+      const input = el.shadowRoot.querySelector<HTMLInputElement>('input[type="time"]')!;
+      input.value = "20:30";
+      input.dispatchEvent(new Event("change"));
+      release();
+      await settle(el);
+      expect(callApi.mock.calls.filter(([method]) => method !== "GET")).toHaveLength(1);
+      expect(el._draft?.schedule).toMatchObject({ name: "Soir", time: "20:30" });
+      expect(el.isDirty()).toBe(true);
+      expect(pushState).not.toHaveBeenCalled();
+    });
+  }
 });

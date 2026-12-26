@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Changement de robot pendant deux nettoyages : la progression de A ne reste pas affichée pour B.
 import { html } from "lit";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { HomeAssistant } from "../../src/ha-types";
 import { ViewBase } from "../../src/views/view-base";
 
@@ -18,6 +18,9 @@ const RAW = {
   segments: [[1, 0, 0, 0, null, 0, 1, [], 0, null, true]],
 };
 describe("progression et changement de robot", () => {
+  // Carte retirée : son animation dessinerait encore après la fin du fichier (erreur sur une machine chargée).
+  afterEach(() => document.body.replaceChildren());
+
   it("la progression d'un robot ne passe pas à l'autre (deux nettoyages en cours)", async () => {
     const subs: Array<{ entry: string; cb: (e: unknown) => void }> = [];
     const hass = {

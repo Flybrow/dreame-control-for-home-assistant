@@ -1,10 +1,11 @@
 // Programmations : relecture d'une automatisation (éditeur simple, ou complétée dans HA).
 
-import { SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
+import { isOption, SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
 import { entitiesOfCondition, entitiesOfTemplate } from "./presence-rules";
 import { isExtraConditionAlias, isExtraTriggerId, parseCondition, parseTrigger } from "./schedule-rules";
 import { ALL_DAYS, WEEKDAYS } from "./days";
-import { type EditableSchedule, type ForeignParts, newSchedule, objectList, SETTING_ALIAS, type SimpleSchedule } from "./automation-model";
+import { readRecheck } from "./automation-recheck";
+import { type EditableSchedule, type ForeignParts, newSchedule, objectList, RECHECK_ALIAS, SETTING_ALIAS, type SimpleSchedule } from "./automation-model";
 
 // --- Relecture ------------------------------------------------------------------
 
@@ -73,6 +74,9 @@ const parseWith = (config: Record<string, any>, foreign?: ForeignParts): SimpleS
 
   const s = newSchedule();
   s.name = config.alias ?? "";
+  // Désactivées dans HA : elles le restent, mais ne doivent pas passer pour actives.
+  const off = [...conditions, ...actions].filter((x) => x.enabled === false && aliases.includes(x.alias)).map((x) => x.alias as string);
+  if (off.length) s.off = off;
   const weekdays = (w: unknown): number[] | undefined => {
     if (w == null) return [...ALL_DAYS];
     const days = (Array.isArray(w) ? w : [w]).map((d) => WEEKDAYS.indexOf(d as string));
@@ -132,8 +136,10 @@ const parseWith = (config: Record<string, any>, foreign?: ForeignParts): SimpleS
     else if (c.alias === "dc:not_today") s.notToday = true;
     else if (c.alias === "dc:days") {
       // Désactivée dans HA : les jours affichés ne s'appliqueraient pas ; pas représentable.
+      // Réactivée, HA y laisse « enabled: true ».
       daysCondition = true;
-      const days = c.condition === "time" && Object.keys(c).every((k) => ["alias", "condition", "weekday"].includes(k)) ? weekdays(c.weekday) : undefined;
+      const ours = c.condition === "time" && c.enabled !== false && Object.keys(c).every((k) => ["alias", "condition", "weekday", "enabled"].includes(k));
+      const days = ours ? weekdays(c.weekday) : undefined;
       // Jours de l'heure et de la condition différents (modifiés dans HA) : pas représentable.
       if (!days || (timeTrigger && JSON.stringify([...days].sort()) !== JSON.stringify([...s.days].sort()))) return undefined;
       s.days = days;
@@ -158,15 +164,23 @@ const parseWith = (config: Record<string, any>, foreign?: ForeignParts): SimpleS
       // sinon un nouvel enregistrement l'écraserait.
       if (hours === undefined) return undefined;
       s.waitHours = hours;
+    } else if (a.alias === RECHECK_ALIAS) {
+      // Copie des conditions, revérifiées après l'attente : régénérée à chaque enregistrement.
+      // Ce qui y a été ajouté dans HA est gardé, comme pour les conditions.
+      const added = readRecheck(a)?.added;
+      if (!added || (added.length && !foreign)) return undefined;
+      foreign?.conditions.push(...added);
     } else if (a.alias === "dc:suction") {
       const option = a.data?.option ?? null;
       if (option !== null && typeof option !== "string") return undefined;
-      s.suction = option;
+      // « unavailable » enregistré par une ancienne version : pas un réglage, oublié.
+      s.suction = isOption(option) ? option : null;
     } else if (typeof a.alias === "string" && a.alias.startsWith(SETTING_ALIAS)) {
       const key = a.alias.slice(SETTING_ALIAS.length);
       const service = a.action ?? a.service;
-      if (SCHEDULE_SELECTS.includes(key) && service === "select.select_option" && typeof a.data?.option === "string") s.settings[key] = a.data.option;
-      else if (SCHEDULE_SWITCHES.includes(key) && (service === "switch.turn_on" || service === "switch.turn_off")) s.settings[key] = service === "switch.turn_on";
+      if (SCHEDULE_SELECTS.includes(key) && service === "select.select_option" && typeof a.data?.option === "string") {
+        if (isOption(a.data.option)) s.settings[key] = a.data.option;
+      } else if (SCHEDULE_SWITCHES.includes(key) && (service === "switch.turn_on" || service === "switch.turn_off")) s.settings[key] = service === "switch.turn_on";
       else return undefined;
     } else if ((a.alias === "dc:clean_all" || a.alias === "dc:clean") && a.enabled === false) {
       // Nettoyage désactivé dans HA : pas représentable (rien ne partirait).

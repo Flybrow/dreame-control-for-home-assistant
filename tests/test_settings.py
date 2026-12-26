@@ -1,6 +1,11 @@
 """Réglages Dreame Control : lecture et écriture réservées aux administrateurs."""
 
+from homeassistant.helpers import device_registry as dr
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control import settings as settings_api
+from custom_components.dreame_control.control.devices import robot_device_ids
 
 
 async def test_settings_admin_only(hass, hass_ws_client, hass_read_only_access_token):
@@ -94,3 +99,33 @@ async def test_settings_get_unknown_device(hass, hass_ws_client):
     await client.send_json({"id": 1, "type": "dreame_control/settings/get", "entry_id": "absent"})
     msg = await client.receive_json()
     assert msg["error"] == {"code": "not_found", "message": "Unknown device"}
+
+
+async def test_settings_and_alerts_survive_a_restart(hass, hass_storage):
+    """Réglages et consommables déjà signalés : relus au redémarrage de HA (sinon notifications
+    perdues, ou les mêmes alertes renvoyées à chaque démarrage)."""
+    settings = await settings_api.async_load_settings(hass, "entry")
+    settings.data["notify_targets"] = ["mobile_app_phone"]
+    settings.notified.add("filter_left")
+    await settings.async_save()
+    again = await settings_api.async_load_settings(hass, "entry")
+    assert again is not settings
+    assert again.data == {**settings_api.DEFAULTS, "notify_targets": ["mobile_app_phone"]}
+    assert again.notified == {"filter_left"}
+
+
+async def test_robot_devices_leave_out_the_other_robots_of_dreame_vacuum(hass):
+    """Deux robots encore dans Dreame Vacuum : les automatisations de l'autre n'apparaissent pas
+    dans le Planning de celui-ci."""
+    mac = "AA:BB:CC:DD:EE:01"
+    devices = dr.async_get(hass)
+    ids = {}
+    for name, domain, unique_id in (
+        ("ours", DOMAIN, mac.lower()),
+        ("same", "dreame_vacuum", mac.lower()),
+        ("other", "dreame_vacuum", "aa:bb:cc:dd:ee:02"),
+    ):
+        entry = MockConfigEntry(domain=domain, unique_id=unique_id)
+        entry.add_to_hass(hass)
+        ids[name] = (entry.entry_id, devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={(domain, unique_id)}).id)
+    assert robot_device_ids(hass, ids["ours"][0], mac) == [ids["ours"][1], ids["same"][1]]

@@ -26,6 +26,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 from homeassistant.config_entries import (
+    SOURCE_USER,
     ConfigEntry,
     ConfigFlow,
     OptionsFlow,
@@ -224,7 +225,7 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Handle a flow initialized by the user."""
-        for flow in self._async_in_progress(include_uninitialized=True):
+        for flow in self._async_in_progress(include_uninitialized=True, match_context={"source": SOURCE_USER}):
             try:
                 self.hass.config_entries.flow.async_abort(flow["flow_id"])
             except UnknownFlow:
@@ -300,9 +301,8 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
                 error = "cannot_connect"
             else:
                 if self.reauth:
-                    return self.async_update_reload_and_abort(
-                        self._get_reauth_entry(),
-                        data_updates={
+                    entry = self._get_reauth_entry()
+                    updates = {
                             CONF_USERNAME: self.username,
                             CONF_PASSWORD: self.password,
                             CONF_HOST: self.host,
@@ -310,18 +310,25 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
                             CONF_AUTH_KEY: (
                                 self.protocol.cloud.auth_key if self.protocol and self.protocol.cloud else None
                             ),
-                        },
-                    )
+                    }
+                    changed = {**entry.data, **updates} != dict(entry.data)
+                    result = self.async_update_and_abort(entry, data_updates=updates)
+                    ## A running entry is reloaded by its update listener
+                    if not (changed and entry.update_listeners):
+                        self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                    return result
 
                 if self.mac:
-                    await self.async_set_unique_id(format_mac(self.mac))
+                    configured = await self.async_set_unique_id(format_mac(self.mac))
                     self._abort_if_unique_id_configured(
                         updates={
                             CONF_HOST: self.host,
                             CONF_TOKEN: self.token,
                             CONF_MAC: self.mac,
                             CONF_DID: self.device_id,
-                        }
+                        },
+                        ## A running entry is reloaded by its update listener
+                        reload_on_update=not (configured and configured.update_listeners),
                     )
 
                 self.load_devices()

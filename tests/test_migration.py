@@ -362,3 +362,57 @@ async def test_device_labels_taken_over(hass, hass_ws_client):
     updated = devices.async_get(new_device.id)
     assert updated.labels == {"etage"}
     assert updated.name_by_user == "Aspi"
+
+
+async def test_switch_after_dreame_vacuum_was_disabled(hass, hass_ws_client):
+    """Dreame Vacuum désactivée d'abord (pour éviter les doublons), puis remplacée : ses entités
+    sont désactivées avec elle. Celles que l'utilisateur utilisait restaient désactivées après."""
+    from homeassistant.config_entries import ConfigEntryDisabler
+
+    old_entry, new_entry = await _setup(hass)
+    reg = er.async_get(hass)
+    reg.async_update_entity("sensor.robot_battery_2", disabled_by=er.RegistryEntryDisabler.INTEGRATION)
+    await hass.config_entries.async_set_disabled_by(old_entry.entry_id, ConfigEntryDisabler.USER)
+    await hass.async_block_till_done()
+    assert reg.async_get("sensor.robot_battery").disabled_by is er.RegistryEntryDisabler.CONFIG_ENTRY
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()):
+        await client.send_json({"id": 1, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    battery = reg.async_get("sensor.robot_battery")
+    assert battery.platform == DOMAIN
+    assert battery.disabled_by is None
+
+
+async def test_switch_touches_only_the_same_robot(hass, hass_ws_client):
+    """Deux robots dans Dreame Vacuum : la bascule de l'un ne supprime pas l'autre (configuration et
+    entités perdues) ; sans le même robot, rien n'est proposé."""
+    other = MockConfigEntry(domain="dreame_vacuum", unique_id="aa:bb:cc:dd:ee:02", title="Autre robot")
+    other.add_to_hass(hass)  # premier de la liste
+    old_entry, new_entry = await _setup(hass)
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()):
+        await client.send_json({"id": 1, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        msg = await client.receive_json()
+        assert msg["success"], msg
+        assert hass.config_entries.async_get_entry(old_entry.entry_id) is None
+        assert hass.config_entries.async_get_entry(other.entry_id) is not None
+        # Il ne reste que l'autre robot : rien à basculer pour celui-ci.
+        await client.send_json({"id": 2, "type": "dreame_control/migration/plan", "entry_id": new_entry.entry_id})
+        assert (await client.receive_json())["result"] == {"available": False}
+
+
+async def test_entity_hidden_by_dreame_vacuum_is_visible_again(hass, hass_ws_client):
+    """Masquée par l'intégration (pas par l'utilisateur) : visible après la bascule."""
+    _old_entry, new_entry = await _setup(hass)
+    reg = er.async_get(hass)
+    reg.async_update_entity("sensor.robot_battery", hidden_by=er.RegistryEntryHider.INTEGRATION)
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()):
+        await client.send_json({"id": 1, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        assert (await client.receive_json())["success"]
+    assert reg.async_get("sensor.robot_battery").hidden_by is None

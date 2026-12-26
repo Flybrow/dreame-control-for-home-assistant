@@ -19,6 +19,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from ..const import LOGGER
 from ..dreame.map import DreameVacuumMapRenderer
 from .const import DATA_MAP_STREAMS, MAP_KEEPALIVE
+from .room_names import room_names
 from .task_passes import get_task
 
 Send = Callable[[str], None]
@@ -241,7 +242,7 @@ class MapStream:
         # Sans les icônes de la carte (resources) : l'interface ne s'en sert pas, et elles
         # pèsent lourd à chaque nouvel abonné.
         return build_payload(
-            device,
+            self.coordinator,
             device.get_map_for_render(map_data),
             self._icon_set,
             False,
@@ -250,10 +251,9 @@ class MapStream:
         )
 
 
-def build_payload(device, map_data, icon_set: int, include_resources=False, robot_status=0, station_status=0) -> str:
+def build_payload(coordinator, map_data, icon_set: int, include_resources=False, robot_status=0, station_status=0) -> str:
     """Carte au format compact + noms des pièces, déjà sérialisés (exécuteur)."""
     data = DreameVacuumMapRenderer.get_data(
-        map_data, device.capability, icon_set, include_resources, robot_status, station_status
+        map_data, coordinator.device.capability, icon_set, include_resources, robot_status, station_status
     )
-    names = {str(k): v.name for k, v in (map_data.segments or {}).items()} if map_data else {}
-    return '{"map":%s,"names":%s}' % (data, json.dumps(names, ensure_ascii=False))
+    return '{"map":%s,"names":%s}' % (data, json.dumps(room_names(coordinator, map_data), ensure_ascii=False))

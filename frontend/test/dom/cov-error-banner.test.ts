@@ -138,6 +138,13 @@ describe("bandeau d'erreur : actions", () => {
     expect(buttonText(root(el), fr("dock"))).toBeUndefined();
   });
 
+  it("avertissement pendant une cartographie (que Home Assistant dit « à la base ») : « Base » proposé", async () => {
+    const { el } = await mount([error("bin_full"), entity("vacuum.robot", "docked", { started: true, mapping: true })]);
+    await open(el);
+    expect(buttonText(root(el), fr("resume"))).toBeUndefined();
+    expect(buttonText(root(el), fr("dock"))).toBeDefined();
+  });
+
   it("robot en erreur sans tâche lancée (started = false) : pas de « Reprendre », « Base » proposé", async () => {
     const { el } = await mount([error("brush_stuck"), entity("vacuum.robot", "error", { started: false })]);
     await open(el);

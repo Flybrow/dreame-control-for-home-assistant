@@ -1,6 +1,6 @@
 // Lecture de l'historique des nettoyages (capteur « cleaning_history » de l'intégration).
 
-import type { DeviceInfo } from "../api";
+import { DOMAIN, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 
 export interface HistoryEntry {
@@ -39,6 +39,10 @@ const methodOf = (value: unknown): string | undefined => {
   return key && !PLAIN_METHODS.has(key) ? key : undefined;
 };
 
+/** Motif d'interruption ; « Task completed » (motif 0) : tâche menée à son terme, rien à signaler. */
+const reasonOf = (value: unknown): string | undefined =>
+  typeof value === "string" && value && keyOf(value) !== "task_completed" ? value : undefined;
+
 const optional = <K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> =>
   value === undefined ? {} : ({ [key]: value } as Record<K, V>);
 
@@ -47,6 +51,8 @@ export const historyEntries = (hass: HomeAssistant | undefined, device: DeviceIn
   const attrs = (id && hass?.states[id]?.attributes) || {};
   return Object.values(attrs)
     .filter((v): v is Record<string, unknown> => !!v && typeof v === "object" && "timestamp" in (v as object))
+    // Page déjà ouverte : HA n'envoie que la nouvelle entrée, qui se place à la fin.
+    .sort((a, b) => Number(b.timestamp) - Number(a.timestamp))
     .map((v, i) => ({
       index: i + 1,
       timestamp: Number(v.timestamp),
@@ -54,7 +60,7 @@ export const historyEntries = (hass: HomeAssistant | undefined, device: DeviceIn
       area: String(v.cleaned_area ?? ""),
       status: String(v.status ?? ""),
       completed: typeof v.completed === "boolean" ? v.completed : undefined,
-      ...(typeof v.interrupt_reason === "string" && v.interrupt_reason ? { reason: v.interrupt_reason } : {}),
+      ...optional("reason", reasonOf(v.interrupt_reason)),
       ...optional("blocked", blockedOf(v.blocked_rooms)),
       ...optional("method", methodOf(v.cleanup_method)),
     }));
@@ -119,3 +125,10 @@ export const translatedStatus = (hass: HomeAssistant | undefined, device: Device
   const text = obj ? hass?.formatEntityState?.(obj, value) : undefined;
   return text && text !== value ? text : undefined;
 };
+
+/**
+ * Motif d'interruption traduit : l'intégration en a les textes (sous un capteur qu'elle ne crée
+ * pas, d'où la lecture directe), sinon la valeur donnée par le robot.
+ */
+export const translatedReason = (hass: HomeAssistant | undefined, raw: string): string =>
+  hass?.localize?.(`component.${DOMAIN}.entity.sensor.task_interrupt_reason.state.${keyOf(raw)}`) || raw;

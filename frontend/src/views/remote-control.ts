@@ -53,6 +53,8 @@ export class DcRemote extends LitElement {
   /** Un mouvement attend déjà son tour : inutile d'en empiler un autre. */
   private _pending = false;
   private _origin = { x: 0, y: 0 };
+  /** Doigt (ou souris) qui pilote ; aucun au clavier. */
+  private _pointer?: number;
 
   /** Écran éteint ou onglet changé pendant l'appui : on arrête le robot. */
   private _onHidden = () => {
@@ -121,6 +123,7 @@ export class DcRemote extends LitElement {
     if (this._active || !ev.isPrimary) return;
     const pad = ev.currentTarget as HTMLElement;
     pad.setPointerCapture(ev.pointerId);
+    this._pointer = ev.pointerId;
     const rect = pad.getBoundingClientRect();
     this._origin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     // Position du doigt dès le contact : le premier ordre (et les suivants, doigt immobile)
@@ -130,7 +133,13 @@ export class DcRemote extends LitElement {
   }
 
   private _move(ev: PointerEvent): void {
-    if (this._active) this._place(ev);
+    // Autre doigt posé, ou souris qui passe pendant un pilotage au clavier : la direction ne change pas.
+    if (this._active && ev.pointerId === this._pointer) this._place(ev);
+  }
+
+  /** Geste fini : seulement celui qui pilote (un autre doigt levé ne l'arrête pas). */
+  private _up(ev: PointerEvent): void {
+    if (ev.pointerId === this._pointer) this._stop();
   }
 
   /** Bouton central sous le doigt, dans la limite du cercle. */
@@ -150,6 +159,7 @@ export class DcRemote extends LitElement {
     this._timer = undefined;
     if (this._active) this._send(0, 0, true);
     this._active = false;
+    this._pointer = undefined;
     this._knob = { x: 0, y: 0 };
   }
 
@@ -159,9 +169,9 @@ export class DcRemote extends LitElement {
         class="pad ${this._active ? "active" : ""}"
         @pointerdown=${this._down}
         @pointermove=${this._move}
-        @pointerup=${this._stop}
-        @lostpointercapture=${this._stop}
-        @pointercancel=${this._stop}
+        @pointerup=${this._up}
+        @lostpointercapture=${this._up}
+        @pointercancel=${this._up}
         @keydown=${this._keyDown}
         @keyup=${this._keyUp}
         @blur=${this._stop}

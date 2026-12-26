@@ -71,6 +71,12 @@ describe("agenda et programmations du robot (DOM)", () => {
     expect(nextText(el)).toContain("20:09");
   });
 
+  it("robot réglé sur un autre fuseau : départ converti à l'heure de Home Assistant", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-11T11:00:00Z"), toFake: ["Date"] });
+    const el = await mount([task(1, "10:30")], "America/New_York");
+    expect(nextText(el)).toContain("16:30");
+  });
+
   const custom = (overrides: Record<string, unknown> = {}) => ({
     id: "dreame_control_x",
     alias: "Nettoyage quotidien",

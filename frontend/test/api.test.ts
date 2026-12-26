@@ -1,7 +1,7 @@
 // Fonctions d'accès partagées : noms de pièces selon l'étage, messages d'erreur.
 
 import { beforeAll, describe, expect, it } from "vitest";
-import { errorText, forgetWearThreshold, isDisplayedFloorSelected, roomNamesFor, wearThreshold } from "../src/api";
+import { type DeviceInfo, devicesStale, errorText, forgetWearThreshold, isDisplayedFloorSelected, keepStarting, roomNamesFor, wearThreshold } from "../src/api";
 import type { HassEntity, HomeAssistant } from "../src/ha-types";
 import { fr } from "../src/i18n/fr";
 import { loadLanguage } from "../src/i18n";
@@ -108,6 +108,43 @@ describe("wearThreshold", () => {
     forgetWearThreshold("e2");
     expect(await wearThreshold(hass, "e2")).toBe(30);
     expect(calls).toBe(2);
+  });
+});
+
+describe("liste des robots, l'un démarre après l'autre", () => {
+  const robot = (id: string, entry_id = id) => ({ entry_id, name: id, entities: { vacuum: { vacuum: `vacuum.${id}` } } }) as unknown as DeviceInfo;
+  const r1 = robot("r1");
+  const r2 = robot("r2");
+  const running = { state: "docked", attributes: {} };
+  /** Entité recréée par HA au démarrage, avant que son intégration ne soit prête. */
+  const waiting = { state: "unavailable", attributes: { restored: true } };
+  const entry = (entity_id: string, platform = "dreame_control") => [entity_id, { entity_id, platform }];
+  /** HA avec r1 en marche, r2 dans l'état donné ; `known` : entités inscrites au registre. */
+  const ha = (state?: object, known = [entry("vacuum.r1"), entry("vacuum.r2")]) =>
+    ({
+      states: { "vacuum.r1": running, "vacuum.autre": running, "sensor.r2_battery": running, ...(state && { "vacuum.r2": state }) },
+      entities: Object.fromEntries([...known, entry("vacuum.autre", "dreame_vacuum"), entry("sensor.r2_battery")]),
+    }) as unknown as HomeAssistant;
+
+  it("absent de la liste : relue quand son aspirateur fonctionne, pas avant", () => {
+    expect(devicesStale(ha(), [r1])).toBe(false);
+    expect(devicesStale(ha(waiting), [r1])).toBe(false);
+    expect(devicesStale(ha(running), [r1])).toBe(true);
+    expect(devicesStale(ha(running), [r1, r2])).toBe(false);
+  });
+
+  it("déjà connu de la page : gardé à sa place, puis remplacé une fois démarré", () => {
+    const list = keepStarting(ha(waiting), [r1], [r2, r1]);
+    expect(list).toEqual([{ ...r2, starting: true }, r1]);
+    expect(devicesStale(ha(waiting), list)).toBe(false);
+    expect(devicesStale(ha(running), list)).toBe(true);
+    expect(keepStarting(ha(running), [r2, r1], list)).toEqual([r2, r1]);
+  });
+
+  it("supprimé, désactivé ou réinstallé : pas gardé", () => {
+    expect(keepStarting(ha(undefined, [entry("vacuum.r1")]), [r1], [r1, r2])).toEqual([r1]);
+    const again = robot("r2", "autre entrée");
+    expect(keepStarting(ha(running), [r1, again], [r1, r2])).toEqual([r1, again]);
   });
 });
 

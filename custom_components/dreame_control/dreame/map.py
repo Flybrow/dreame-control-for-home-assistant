@@ -2761,7 +2761,7 @@ class DreameMapVacuumMapEditor:
 
             if recovery_map_info.raw_map is None and recovery_map_info.map_object_name is not None:
                 try:
-                    response = self._get_interim_file_data(recovery_map_info.map_object_name)
+                    response = self.map_manager._get_interim_file_data(recovery_map_info.map_object_name)
                     if response:
                         recovery_map_info.raw_map = response.decode()
                 except Exception as ex:
@@ -4275,10 +4275,10 @@ class DreameVacuumMapDecoder:
         except Exception as ex:
             if key is not None and not iv:
                 _LOGGER.error(
-                    f"Map data decryption failed: {ex}. Private key might be missing, please report this issue with your device model https://github.com/Tasshack/dreame-vacuum/issues/new?assignees=Tasshack&labels=bug&template=bug_report.md&title=Map%20data%20decryption%20failed"
+                    f"Map data decryption failed: {ex}. Private key might be missing, please report this issue with your device model https://github.com/Flybrow/dreame-control-for-home-assistant/issues"
                 )
             else:
-                _LOGGER.error("Map data decompression failed: %s\n%s", ex, raw_data)
+                _LOGGER.error("Map data decompression failed: %s (%d characters)", ex, len(raw_data))
             return None
 
         partial_map = MapDataPartial()
@@ -7455,7 +7455,7 @@ class DreameVacuumMapDataJsonRenderer:
 
     @property
     def disconnected_map_image(self) -> bytes:
-        return self._default_map_image
+        return self.default_map_image
 
 
 class DreameVacuumMapRenderer:

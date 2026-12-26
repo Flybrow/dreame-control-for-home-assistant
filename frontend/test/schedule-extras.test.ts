@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { describeAutomation, describeCondition, describeTrigger, type DescribeContext } from "../src/views/automation-describe";
-import { buildConfig, mergeConfig, newSchedule, nextOccurrence, parseConfig, type SimpleSchedule } from "../src/views/automations";
+import { buildConfig, mergeConfig, newSchedule, nextFromConfig, parseConfig, type SimpleSchedule } from "../src/views/automations";
 import { buildConditions, buildTriggers, conditionValid, parseCondition, parseTrigger, triggerValid, type ExtraCondition, type ExtraTrigger } from "../src/views/schedule-rules";
 import { ZONE_AWAY_TEMPLATE } from "../src/views/presence-rules";
 
@@ -85,6 +85,17 @@ describe("aller-retour buildConfig → parseConfig", () => {
   it("« tout le monde part » sans présence : ses entités sont reprises comme base", () => {
     const parsed = parseConfig(buildConfig(full({ presenceEntities: ["person.alex"] }), targets, "a", "R"));
     expect(parsed!.presenceEntities).toEqual(["person.alex"]);
+  });
+});
+
+describe("élément désactivé puis réactivé dans HA (« enabled: true » laissé)", () => {
+  it("jours, déclencheurs et conditions ajoutés : relus comme avant", () => {
+    const config = buildConfig(full(), targets, "dreame_control_a", "Robot") as Record<string, any>;
+    const enabled = (list: Record<string, any>[]) => list.map((x) => ({ ...x, enabled: true }));
+    const back: Record<string, any> = { ...config, triggers: enabled(config.triggers), conditions: enabled(config.conditions) };
+    expect(back.conditions.map((c: any) => c.alias)).toContain("dc:days");
+    expect(parseConfig(back)).toEqual(parseConfig(config));
+    expect(parseConfig(back)?.days).toEqual([0, 1, 2, 3, 4]);
   });
 });
 
@@ -191,9 +202,9 @@ describe("validité et prochaine exécution", () => {
 
   it("la plus proche des heures ; aucune sans heure fixe", () => {
     const from = new Date("2026-12-07T12:00:00Z"); // lundi
-    const next = nextOccurrence(full({ days: [0, 1, 2, 3, 4, 5, 6] }), from, "UTC");
-    expect(next?.toISOString()).toBe("2026-12-07T15:00:00.000Z");
-    expect(nextOccurrence(full({ timeEnabled: false }), from, "UTC")).toBeUndefined();
+    const next = (s: SimpleSchedule) => nextFromConfig(buildConfig(s, targets, "a", "R"), from, "UTC")?.toISOString();
+    expect(next(full({ days: [0, 1, 2, 3, 4, 5, 6] }))).toBe("2026-12-07T15:00:00.000Z");
+    expect(next(full({ timeEnabled: false }))).toBeUndefined();
   });
 });
 

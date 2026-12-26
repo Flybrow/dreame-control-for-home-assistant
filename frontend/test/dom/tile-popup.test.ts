@@ -77,15 +77,21 @@ describe("tuile : affichage", () => {
   });
 
   it("à la base en charge : état, batterie avec ⚡ ; bouton Base masqué", async () => {
-    const { tile } = await mountTile({}, [entity("vacuum.r1", "docked", { battery_level: 80, charging: true })]);
+    const { tile } = await mountTile({}, [entity("vacuum.r1", "docked", { battery: 80, charging: true })]);
     expect(stateLine(tile)).toBe("«docked» · ⚡ 80 %");
     expect(actionButtons(tile).map((b) => b.title)).toEqual([fr("start"), fr("stop"), fr("locate_sound")]);
     expect(root(tile).querySelector("ha-card")!.className).toBe("");
   });
 
+  it("cartographie (que Home Assistant dit « à la base ») : annoncée, avec le bouton Base", async () => {
+    const { tile } = await mountTile({}, [entity("vacuum.r1", "docked", { battery: 80, started: true, mapping: true })]);
+    expect(stateLine(tile)).toBe("Cartographie · 80 %");
+    expect(actionButtons(tile).map((b) => b.title)).toEqual([fr("start"), fr("stop"), fr("dock"), fr("locate_sound")]);
+  });
+
   it("nettoyage : pièce en cours et surface ; tuile marquée active", async () => {
     const { tile } = await mountTile({}, [
-      entity("vacuum.r1", "cleaning", { battery_level: 50, status: "cleaning", cleaned_area: 12 }),
+      entity("vacuum.r1", "cleaning", { battery: 50, status: "cleaning", cleaned_area: 12 }),
       entity("sensor.r1_current_room", "Cuisine"),
     ]);
     expect(stateLine(tile)).toBe("«cleaning» · Cuisine · 12 m² · 50 %");
@@ -96,9 +102,14 @@ describe("tuile : affichage", () => {
   it("pièce inconnue ignorée ; batterie absente : non affichée ; erreur : tuile marquée", async () => {
     const { tile } = await mountTile({}, [entity("vacuum.r1", "cleaning"), entity("sensor.r1_current_room", "unknown")]);
     expect(stateLine(tile)).toBe("«cleaning»");
-    const { tile: err } = await mountTile({}, [entity("vacuum.r1", "error", { battery_level: 5 })]);
+    const { tile: err } = await mountTile({}, [entity("vacuum.r1", "error", { battery: 5 })]);
     expect(stateLine(err)).toBe("«error» · 5 %");
     expect(root(err).querySelector("ha-card")!.classList.contains("error")).toBe(true);
+  });
+
+  it("attribut historique « battery_level » : lu aussi, avec l'éclair en charge", async () => {
+    const { tile } = await mountTile({}, [entity("vacuum.r1", "docked", { battery_level: 80, charging: true })]);
+    expect(stateLine(tile)).toBe("«docked» · ⚡ 80 %");
   });
 
   it("boutons choisis : seulement ceux-là ; aucun : pas de rangée", async () => {
@@ -144,7 +155,7 @@ describe("tuile : commandes", () => {
 
 describe("tuile : choix du robot", () => {
   const two = [robot("r1", "Salon"), robot("r2", "Étage")];
-  const states = [entity("vacuum.r1", "docked", { battery_level: 10 }), entity("vacuum.r2", "docked", { battery_level: 90 })];
+  const states = [entity("vacuum.r1", "docked", { battery: 10 }), entity("vacuum.r2", "docked", { battery: 90 })];
 
   it("un seul robot : nom de la configuration ; plusieurs : menu sur le nom, choix mémorisé", async () => {
     const { tile: one } = await mountTile({ name: "Mon robot" }, states);

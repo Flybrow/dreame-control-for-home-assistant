@@ -149,7 +149,8 @@ def _open_stream(
 @ws_guard
 async def ws_history_map(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Carte d'un nettoyage passé (1 = le plus récent), avec son trajet."""
-    device = get_coordinator(hass, msg["entry_id"]).device
+    coordinator = get_coordinator(hass, msg["entry_id"])
+    device = coordinator.device
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
 
@@ -169,7 +170,7 @@ async def ws_history_map(hass: HomeAssistant, connection: websocket_api.ActiveCo
         updated = getattr(map_data, "last_updated", None)
         if ts is not None and updated is not None and abs(updated - ts) >= 1:
             return gone
-        return build_payload(device, device.get_map_for_render(map_data), icon_set)
+        return build_payload(coordinator, device.get_map_for_render(map_data), icon_set)
 
     payload = await hass.async_add_executor_job(build)
     if payload is gone:

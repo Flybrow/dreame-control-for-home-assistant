@@ -1021,6 +1021,17 @@ def async_remove_segment_selects(
     current["init"] = []
 
 
+def _choices(entity) -> list[str]:
+    """Real choices of a setting, even while it is not available."""
+    try:
+        options = entity.entity_description.options(entity)
+    except Exception:
+        if entity.available:
+            raise
+        options = None
+    return options if options or entity.available else [STATE_UNAVAILABLE]
+
+
 class DreameVacuumSelectEntity(DreameVacuumEntity, SelectEntity):
     """Defines a Dreame Vacuum select."""
 
@@ -1056,18 +1067,18 @@ class DreameVacuumSelectEntity(DreameVacuumEntity, SelectEntity):
 
         super().__init__(coordinator, description)
         self._generate_entity_id(ENTITY_ID_FORMAT)
-        if not self.available:
+        if description.options is not None:
+            self._attr_options = _choices(self)
+        elif not self.available:
             self._attr_options = [STATE_UNAVAILABLE]
-        elif description.options is not None:
-            self._attr_options = description.options(self)
         self._attr_current_option = self.native_value
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        if not self.available:
+        if self.entity_description.options is not None:
+            self._attr_options = _choices(self)
+        elif not self.available:
             self._attr_options = [STATE_UNAVAILABLE]
-        elif self.entity_description.options is not None:
-            self._attr_options = self.entity_description.options(self)
         self._attr_current_option = self.native_value
         super()._handle_coordinator_update()
 
@@ -1213,14 +1224,15 @@ class DreameVacuumSegmentSelectEntity(DreameVacuumEntity, SelectEntity):
         self._attr_options = []
         self._attr_current_option = "unavailable"
         self._options_available = self.available
-        if not self._options_available:
-            self._attr_options = [STATE_UNAVAILABLE]
-        elif self.segment:
+        if self.segment:
             if description.name == "":
                 self._attr_options = list(self._segment_name_list)
             elif description.options is not None:
-                self._attr_options = description.options(self)
-            self._attr_current_option = self.native_value
+                self._attr_options = _choices(self)
+            if self._options_available:
+                self._attr_current_option = self.native_value
+        elif not self._options_available:
+            self._attr_options = [STATE_UNAVAILABLE]
 
     def _set_id(self) -> None:
         """Set name, unique id and icon of the entity"""
@@ -1284,15 +1296,15 @@ class DreameVacuumSegmentSelectEntity(DreameVacuumEntity, SelectEntity):
             changed = True
 
         if changed:
-            if not self.segment or not available:
+            if not self.segment:
                 self._attr_options = [STATE_UNAVAILABLE]
-                self._attr_current_option = STATE_UNAVAILABLE
-            else:
-                if self.entity_description.name == "":
-                    self._attr_options = list(self._segment_name_list)
-                elif self.entity_description.options is not None:
-                    self._attr_options = self.entity_description.options(self)
-                self._attr_current_option = self.native_value
+            elif self.entity_description.name == "":
+                self._attr_options = list(self._segment_name_list)
+            elif self.entity_description.options is not None:
+                self._attr_options = _choices(self)
+            self._attr_current_option = (
+                self.native_value if self.segment and available else STATE_UNAVAILABLE
+            )
 
         self.async_write_ha_state()
 

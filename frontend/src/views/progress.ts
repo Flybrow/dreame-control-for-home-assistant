@@ -1,8 +1,7 @@
 // Progression du nettoyage en cours : pièces terminées, pièce en cours, surface restante.
 //
-// Les pièces terminées viennent du robot quand il les signale (completed_segments).
-// Sinon, une pièce est considérée terminée quand le robot la quitte après y être
-// resté assez longtemps (simple passage pour aller ailleurs : pas compté).
+// Les pièces terminées sont suivies par l'intégration (control/task_rooms.py) et arrivent avec la
+// carte : une page ouverte en cours de route, ou restée cachée, les a toutes.
 //
 // Plusieurs passages : le robot annonce la surface DISTINCTE nettoyée et fait ses passages pièce
 // par pièce ; pendant les passages supplémentaires d'une pièce, la surface ne bouge plus. Ce temps
@@ -14,8 +13,6 @@ import type { TaskInfo } from "../api";
 import type { HassEntity } from "../ha-types";
 import type { MapModel } from "../map/model";
 
-/** Temps minimal passé dans une pièce pour la compter terminée en la quittant (ms). */
-const MIN_STAY_MS = 60_000;
 /** Écart normal entre deux hausses de surface au premier passage (min) : au-delà, temps figé. */
 const GRACE_MIN = 2;
 /** Passages inconnus : surface figée depuis ce temps (min), passage supplémentaire en cours. */
@@ -51,22 +48,29 @@ export interface CleaningProgress {
   extraPass?: boolean;
 }
 
-/** Une tâche est en cours (y compris en pause ou en erreur au milieu). */
-const inTask = (vac?: HassEntity) => !!vac && ["cleaning", "paused", "error"].includes(vac.state);
+/**
+ * Un nettoyage est en cours, en pause, en erreur ou en recharge avant de reprendre : c'est la tâche
+ * (`started`) qui compte, pas l'état (une erreur à la base après la fin n'est pas un nettoyage).
+ * Sans l'attribut : d'après l'état. La cartographie est une tâche, pas un nettoyage.
+ */
+const inTask = (vac: HassEntity): boolean =>
+  vac.attributes.mapping !== true && (vac.attributes.started ?? ["cleaning", "paused", "error"].includes(vac.state));
+
+/** À la base ou en route vers elle (recharge, lavage) : le robot n'est dans aucune pièce à nettoyer. */
+const atBase = (vac: HassEntity): boolean => ["returning", "docked"].includes(vac.state) || vac.attributes.docked === true;
+
+/** Suivi (et carte) d'un nettoyage précédent, pas encore renvoyés après un nouveau départ. */
+const isStale = (minutes: number, task?: TaskInfo | null): boolean =>
+  !!task && ((task.area_at !== null && minutes < task.area_at) || (task.stall ?? 0) > minutes);
 
 export class ProgressTracker {
-  private _done = new Set<number>();
-  private _current?: number;
-  private _since = 0;
   /** Plus haut pourcentage du nettoyage en cours (estimation au temps : jamais de recul). */
   private _best = 0;
   private _minutes = -1;
 
   /** À appeler à chaque nouvelle carte ou changement d'état ; `undefined` hors nettoyage. */
   update(model: MapModel | undefined, vac: HassEntity | undefined, task?: TaskInfo | null): CleaningProgress | undefined {
-    if (!inTask(vac) || !model || model.empty) {
-      this._done.clear();
-      this._current = undefined;
+    if (!vac || !inTask(vac) || !model || model.empty) {
       this._best = 0;
       this._minutes = -1;
       return undefined;
@@ -78,27 +82,21 @@ export class ProgressTracker {
 
     // Pièce où se trouve le robot.
     let current: number | undefined;
-    if (model.robot) {
+    if (model.robot && !atBase(vac)) {
       const [sx, sy] = model.toScreen(model.robot.x, model.robot.y);
       current = model.roomAt(sx, sy) || undefined;
     }
-    const now = Date.now();
-    if (current !== this._current) {
-      if (this._current !== undefined && now - this._since >= MIN_STAY_MS) this._done.add(this._current);
-      this._current = current;
-      this._since = now;
-    }
-    for (const id of model.completedSegments) this._done.add(id);
+    const minutes = Number(vac.attributes.cleaning_time);
+    const done = new Set(isStale(minutes, task) ? [] : [...(task?.done ?? []), ...model.completedSegments]);
 
     const rooms = planned.map((r): RoomProgress => ({
       id: r.id,
       name: r.name,
       area: r.area,
-      state: r.id === current ? "current" : this._done.has(r.id) ? "done" : "todo",
+      state: r.id === current ? "current" : done.has(r.id) ? "done" : "todo",
     }));
     const total = zoneTask ? 0 : Math.round(planned.reduce((s, r) => s + r.area, 0));
-    const cleaned = Number(vac!.attributes.cleaned_area ?? 0);
-    const minutes = Number(vac!.attributes.cleaning_time);
+    const cleaned = Number(vac.attributes.cleaned_area ?? 0);
     // Nouveau nettoyage sans retour à la base (temps reparti de zéro) : pourcentage repris de zéro.
     if (Number.isFinite(minutes)) {
       if (minutes < this._minutes) this._best = 0;
@@ -118,9 +116,7 @@ export class ProgressTracker {
  * bouge plus depuis un moment alors que le robot continue.
  */
 export function withPasses(p: CleaningProgress, minutes: number, task?: TaskInfo | null): CleaningProgress {
-  if (!task || !Number.isFinite(minutes) || p.total <= 0) return p;
-  // Suivi d'un nettoyage précédent (carte pas encore renvoyée après un nouveau départ) : ignoré.
-  if ((task.area_at !== null && minutes < task.area_at) || (task.stall ?? 0) > minutes) return p;
+  if (!task || !Number.isFinite(minutes) || p.total <= 0 || isStale(minutes, task)) return p;
   const sinceArea = task.area_at === null ? 0 : minutes - task.area_at;
   const open = sinceArea > GRACE_MIN ? sinceArea - 1 : 0;
   const stall = (task.stall ?? 0) + open;

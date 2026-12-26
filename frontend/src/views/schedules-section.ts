@@ -7,7 +7,7 @@
 
 import { html, nothing } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { errorText, isAdmin, vacuumEntityOf } from "../api";
+import { type DeviceInfo, errorText, isAdmin, vacuumEntityOf } from "../api";
 import { icon, mdiDelete, mdiFan, mdiOpenInNew, mdiPencil, mdiPlayCircleOutline, mdiPlus, mdiRepeat } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
 import { zonesOf } from "../map/local-map";
@@ -20,6 +20,7 @@ import {
   defaultScheduleName,
   deleteAutomation,
   editableName,
+  isOff,
   scheduleRobotName,
   listRobotAutomations,
   mergeConfig,
@@ -30,6 +31,10 @@ import {
   SCHEDULES_CHANGED,
   openInHa,
   ORGANISE_ENTITY_NOT_FOUND,
+  parseConfig,
+  parseEditable,
+  readAutomationFile,
+  recheckOutdated,
   saveAutomation,
   knownFloorsOf,
   scheduleFloor,
@@ -39,15 +44,17 @@ import {
   type SimpleSchedule,
 } from "./automations";
 import { DEFAULT_ZONE_SIZE, MAX_ZONES } from "./clean-section";
+import { choicesOf } from "./clean-settings";
 
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { renderChoice, renderFoldBody, renderFoldHeader, renderMessage, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
 import type { StringKey } from "../i18n";
 import "./robot-schedules-block";
-import { renderNamedZonePicker, renderScheduleSettings, type ScheduleEditorCtx } from "./schedule-editor-parts";
+import { renderNamedZonePicker, renderOff, renderScheduleSettings, type ScheduleEditorCtx } from "./schedule-editor-parts";
 import { awayOnCustomPresence, renderConditionsBlock, renderWhenBlock } from "./schedule-editor-blocks";
 import { advancedSummary, foreignSummary, scheduleSummary, type SummaryCtx } from "./schedule-summary";
 import { schedulesStyles } from "./schedules-section.styles";
+import { mergeSchedules, same } from "./schedule-merge";
 import { conditionValid, triggerValid } from "./schedule-rules";
 import type { DcRobotSchedules } from "./robot-schedules-block";
 
@@ -68,6 +75,10 @@ interface Draft {
   source?: RobotAutomation;
   /** Déclencheurs et conditions ajoutés dans HA : affichés, gardés tels quels à l'enregistrement. */
   foreign?: ForeignParts;
+  /** Repère de cette ouverture : la même programmation, annulée puis rouverte, en a un autre. */
+  opening: object;
+  /** Dernière version envoyée d'ici : Home Assistant l'a peut-être, même si sa réponse s'est perdue. */
+  sent?: Record<string, any>;
 }
 
 @customElement("dc-schedules-section")
@@ -119,8 +130,9 @@ export class DcSchedulesSection extends SectionBase {
     // Étage = carte enregistrée (floorId), pas la carte en direct dont l'identifiant change.
     const mapId = this.model?.floorId;
     if (!changed.has("model") || mapId === undefined) return;
-    // Autre étage pendant l'édition : les pièces et zones choisies n'y existent pas.
-    if (this._mapId !== undefined && mapId !== this._mapId) {
+    // Autre étage pendant l'édition : les pièces et zones choisies n'y existent pas. Celles d'une
+    // programmation qui a déjà son étage sont gardées : verrouillée ailleurs, elle les y retrouve.
+    if (this._mapId !== undefined && mapId !== this._mapId && this._draft?.schedule.mapId == null) {
       this._rooms = EMPTY_SELECTION;
       this._zones = EMPTY_SHAPES;
     }
@@ -241,7 +253,7 @@ export class DcSchedulesSection extends SectionBase {
           conditions: base.conditions.map((c) => ({ ...c })),
         }
       : newSchedule();
-    this._draft = { schedule, source: item, id: item?.id ?? newAutomationId(), foreign: item?.editable?.foreign };
+    this._draft = { schedule, source: item, id: item?.id ?? newAutomationId(), foreign: item?.editable?.foreign, opening: {} };
     this._settingsOpen = Object.keys(schedule.settings).length > 0;
     this._changed = false;
     this._rooms = new Set(schedule.rooms);
@@ -262,16 +274,27 @@ export class DcSchedulesSection extends SectionBase {
     return robots.some((r) => s.name === defaultScheduleName(r, this._defaultWhen(s))) ? "" : s.name;
   }
 
-  /** Pièces de l'étage affiché, dans leur ordre de nettoyage (masquées exclues). */
-  private _allRooms(): number[] {
-    return allRoomsOf(this.model);
+  /**
+   * Pièces d'un nettoyage complet en plusieurs passages : celles de l'étage affiché, dans leur
+   * ordre de nettoyage (masquées exclues). Pas de carte : celles déjà enregistrées.
+   */
+  private _passRooms(d: SimpleSchedule): number[] {
+    const shown = allRoomsOf(this.model);
+    return shown.length ? shown : d.rooms;
   }
 
-  private _close(): void {
+  /**
+   * Ferme l'éditeur. `opening` : celle dont la réponse vient d'arriver ; annulée pendant
+   * l'envoi, elle a pu laisser la place à une autre, qui reste ouverte avec ses modifications.
+   * @returns faux si c'est une autre ouverture (ou aucune) qui est à l'écran.
+   */
+  private _close(opening = this._draft?.opening): boolean {
+    if (!this._draft || this._draft.opening !== opening) return false;
     this._draft = undefined;
     this._changed = false;
     this._zones = EMPTY_SHAPES;
     this._rooms = EMPTY_SELECTION;
+    return true;
   }
 
   /** Contexte des rendus de l'éditeur (schedule-editor-parts.ts). */
@@ -300,42 +323,96 @@ export class DcSchedulesSection extends SectionBase {
     this._changed = true;
   }
 
-  /** @param openInEditor puis ouvrir l'automatisation dans l'éditeur de HA (« Plus de … »). */
-  private async _save(openInEditor = false): Promise<void> {
-    const draft = this._draft;
-    const vacuum = this.device && vacuumEntityOf(this.device);
-    if (!draft || !this.hass || !this.device || !vacuum) return;
+  /**
+   * Programmation telle qu'elle est à l'écran, pièces et zones choisies sur la carte comprises
+   * (choisies sur son étage, elles sont gardées même si un autre est affiché depuis).
+   */
+  private _edited(d: SimpleSchedule): SimpleSchedule {
+    return { ...d, rooms: d.mode === "rooms" ? [...this._rooms] : d.rooms, zones: d.mode === "zone" ? this._zones.map(normalized) : d.zones };
+  }
+
+  /** Automatisation à écrire. `source` : celle de HA, dont les ajouts et modifications sont gardés. */
+  private _configOf(d: SimpleSchedule, device: DeviceInfo, vacuum: string, id: string, source?: Record<string, any>): Record<string, any> {
     // Autre étage : pièces, zones et carte d'origine conservées telles quelles.
-    const schedule: SimpleSchedule = this._locked(draft.schedule)
-      ? { ...draft.schedule, mapId: scheduleFloor(draft.schedule.mapId, this.model, this._floors) }
+    const schedule: SimpleSchedule = this._locked(d)
+      ? { ...d, mapId: scheduleFloor(d.mapId, this.model, this._floors) }
       : {
-          ...draft.schedule,
+          ...d,
           // Nettoyage complet en plusieurs passages : toutes les pièces (non masquées) de l'étage.
-          rooms: draft.schedule.mode === "rooms" ? [...this._rooms] : allRoomsPasses(draft.schedule) ? this._allRooms() : [],
-          zones: draft.schedule.mode === "zone" ? this._zones.map(normalized) : [],
-          namedZones: draft.schedule.mode === "named" ? draft.schedule.namedZones : [],
-          mapId: usesMap(draft.schedule) ? (this.model?.floorId ?? draft.schedule.mapId) : null,
+          rooms: d.mode === "rooms" ? d.rooms : allRoomsPasses(d) ? this._passRooms(d) : [],
+          zones: d.mode === "zone" ? d.zones : [],
+          namedZones: d.mode === "named" ? d.namedZones : [],
+          mapId: usesMap(d) ? (this.model?.floorId ?? d.mapId) : null,
         };
-    const id = draft.id;
     // Heures triées : la plus tôt est l'heure affichée (titre, tri de la liste).
     const times = [schedule.time, ...schedule.extraTimes].sort();
     schedule.time = times[0];
     schedule.extraTimes = times.slice(1);
     // Sans heure fixe : nom par défaut d'après le premier déclencheur (« Robot · Quand tout le monde part »).
-    const built = buildConfig(schedule, targetsOf(this.device, vacuum), id, defaultScheduleName(scheduleRobotName(this.device, this.t("robot_name")), this._defaultWhen(schedule)));
+    const built = buildConfig(schedule, targetsOf(device, vacuum), id, defaultScheduleName(scheduleRobotName(device, this.t("robot_name")), this._defaultWhen(schedule)));
     // Une programmation existante garde ce qui a été ajouté ou modifié dans l'éditeur de HA.
-    const config = mergeConfig(draft.source?.config, built, schedule.presenceEntities === null);
+    return mergeConfig(source, built, schedule.presenceEntities === null);
+  }
+
+  /**
+   * Modifiée ici, et peut-être ailleurs pendant l'édition : les deux modifications réunies.
+   * @param current automatisation telle qu'elle est maintenant dans Home Assistant
+   * @returns undefined si elles se contredisent, ou si l'éditeur ne sait plus lire cette version.
+   */
+  private _merged(draft: Draft, edited: SimpleSchedule, current: Record<string, any>): SimpleSchedule | undefined {
+    const named = (s: SimpleSchedule | undefined) => s && { ...s, name: this._editableName(s) };
+    const read = (config: Record<string, any>) => named(parseConfig(config) ?? parseEditable(config)?.schedule);
+    const theirs = read(current);
+    // Réponse de l'essai précédent perdue : la version de HA est celle envoyée d'ici, pas celle d'un autre.
+    const mine = !!draft.sent && same(read(draft.sent), theirs);
+    const opened = mine ? theirs : named(draft.source?.simple ?? draft.source?.editable?.schedule);
+    return opened && theirs && mergeSchedules(opened, edited, theirs);
+  }
+
+  /** @param openInEditor puis ouvrir l'automatisation dans l'éditeur de HA (« Plus de … »). */
+  private async _save(openInEditor = false): Promise<void> {
+    const device = this.device;
+    const vacuum = device && vacuumEntityOf(device);
+    if (!this._draft || !this.hass || !device || !vacuum) return;
+    const { id, source, opening } = this._draft;
+    const floor = this.model?.floorId;
+    let current: Record<string, any> | undefined;
+    // Programmation existante, relue juste avant de l'écrire : la liste affichée peut dater (écran
+    // resté ouvert), et l'automatisation avoir été modifiée ou supprimée ailleurs pendant l'édition.
+    if (source && !(await this._act(async () => (current = await readAutomationFile(this.hass!, id))))) return;
+    await this.updateComplete;
+    // Annulée pendant la relecture, même rouverte depuis : rien n'est écrit.
+    const draft = this._draft;
+    if (draft?.opening !== opening) return;
+    // Ce qui est à l'écran maintenant : la carte a pu arriver, ou changer d'étage, entre-temps
+    // (les pièces choisies sur l'ancien sont alors oubliées).
+    const locked = this._locked(draft.schedule);
+    if (!this._canSave(draft.schedule, locked)) {
+      if (this.model?.floorId !== floor) this._message = { text: this.t("error_other_map"), error: true };
+      return;
+    }
+    let schedule: SimpleSchedule | undefined = this._edited(draft.schedule);
+    if (source && !current && !confirm(this.t("schedule_gone_confirm"))) return;
+    if (current) schedule = this._merged(draft, schedule, current);
+    if (!schedule) {
+      // Liste relue : « Annuler » puis « Modifier » repart de la version actuelle.
+      await this._reload();
+      this._message = { text: this.t("schedule_changed_elsewhere"), error: true };
+      return;
+    }
+    const config = this._configOf(schedule, device, vacuum, id, current ?? source?.config);
+    draft.sent = config;
     let warning: string | undefined;
     const ok = await this._act(async () => {
       warning = await saveAutomation(this.hass!, config, () => this.hass);
     }, this.t("saved_automation"));
     if (ok) {
       notifySchedulesChanged();
-      this._close();
+      const closed = this._close(opening);
       // Rangement impossible (étiquette, catégorie) : message gardé à l'écran, pas de départ.
       // Entité pas encore apparue : départ quand même, le rangement se refera au prochain
       // enregistrement.
-      if (openInEditor && typeof config.id === "string" && (!warning || warning === ORGANISE_ENTITY_NOT_FOUND)) {
+      if (closed && openInEditor && typeof config.id === "string" && (!warning || warning === ORGANISE_ENTITY_NOT_FOUND)) {
         openInHa(config.id);
         return;
       }
@@ -377,7 +454,7 @@ export class DcSchedulesSection extends SectionBase {
       () => this.hass!.callService("automation", "trigger", { entity_id: item.entityId, skip_condition: true }),
       // L'attente « maison vide » est une action, pas une condition : même lancée à la main,
       // la programmation attend que personne ne soit là (jusqu'au délai) avant de nettoyer.
-      base?.presence === "wait"
+      base?.presence === "wait" && !isOff(base, "dc:wait_away")
         ? this.t("schedule_started_wait", { hours: base.waitHours })
         : this.t("schedule_started"),
     );
@@ -394,11 +471,12 @@ export class DcSchedulesSection extends SectionBase {
     const s = item.simple ?? item.editable?.schedule;
     const admin = isAdmin(this.hass);
     const ctx = this._summaryCtx();
+    const outdated = recheckOutdated(item.config) ? this.t("schedule_recheck_outdated") : "";
     return html`<div class="item">
       ${renderSwitch(this._enabled(item), () => this._toggle(item), item.name)}
       <div class="grow">
         <div class="title">${s?.timeEnabled ? `${s.time} · ` : ""}${item.name}</div>
-        <div class="sub">${s ? [scheduleSummary(ctx, s), foreignSummary(ctx, item.editable?.foreign)].filter(Boolean).join(" · ") : advancedSummary(ctx, item)}</div>
+        <div class="sub">${s ? [scheduleSummary(ctx, s), foreignSummary(ctx, item.editable?.foreign), outdated].filter(Boolean).join(" · ") : advancedSummary(ctx, item)}</div>
       </div>
       <button class="icon-button" title=${this.t("run_now")} aria-label=${this.t("label_value", { label: this.t("run_now"), value: item.name })} @click=${() => this._run(item)}>${icon(mdiPlayCircleOutline)}</button>
       ${!admin
@@ -441,10 +519,11 @@ export class DcSchedulesSection extends SectionBase {
       d.conditions.every(conditionValid) &&
       !awayOnCustomPresence(d) &&
       d.days.length > 0 &&
-      (locked || d.mode !== "rooms" || this._rooms.size > 0) &&
-      (locked || d.mode !== "zone" || this._zones.length > 0) &&
-      (locked || d.mode !== "named" || d.namedZones.length > 0) &&
-      (locked || !allRoomsPasses(d) || this._allRooms().length > 0)
+      (d.mode !== "rooms" || this._rooms.size > 0) &&
+      (d.mode !== "zone" || this._zones.length > 0) &&
+      (d.mode !== "named" || d.namedZones.length > 0) &&
+      // Autre étage affiché : ses pièces ne sont pas celles de la programmation.
+      (!allRoomsPasses(d) || (locked ? d.rooms : this._passRooms(d)).length > 0)
     );
   }
 
@@ -458,13 +537,13 @@ export class DcSchedulesSection extends SectionBase {
   private _renderEditor(draft: Draft) {
     const d = draft.schedule;
     const sel = this.entity("select", "suction_level");
-    const suctions: string[] = sel?.attributes.options ?? [];
+    const suctions = choicesOf(sel, d.suction);
     const locked = this._locked(d);
     const ctx = this._editorCtx();
     return html`
       ${renderWhenBlock(ctx, d, draft.foreign)}
       ${locked
-        ? html`<div class="hint">${scheduleSummary(this._summaryCtx(), d)}</div>
+        ? html`<div class="hint">${scheduleSummary(this._summaryCtx(), this._edited(d))}</div>
             <div class="message">${this.t("schedule_locked_other_map")}</div>`
         : renderChoice(
             nothing,
@@ -477,7 +556,8 @@ export class DcSchedulesSection extends SectionBase {
               ...(zonesOf(this.localFloor).length || d.mode === "named" ? [{ value: "named" as const, label: this.t("mode_named_zones") }] : []),
             ],
             d.mode,
-            (mode) => this._patch({ mode }),
+            // Les pièces enregistrées sont celles de l'ancien choix ; celles touchées sur la carte restent.
+            (mode) => mode !== d.mode && this._patch({ mode, rooms: [] }),
           )}
       ${d.mode === "rooms" && !locked
         ? html`<div class="hint">${this._rooms.size ? this.t("rooms_selected", { count: this._rooms.size }) : this.t("select_rooms")}</div>
@@ -489,15 +569,16 @@ export class DcSchedulesSection extends SectionBase {
       ${d.mode === "named" && !locked ? renderNamedZonePicker(ctx, d, this.localFloor) : nothing}
       ${renderRepeats(icon(mdiRepeat, 18), this.t("passes"), d.repeats, (repeats) => this._patch({ repeats }))}
       ${allRoomsPasses(d) && !locked ? html`<div class="hint">${this.t("passes_all_rooms")}</div>` : nothing}
-      ${sel && suctions.length
+      ${suctions.length
         ? renderChoice(
             icon(mdiFan, 18),
             this.t("suction"),
-            [{ value: null as string | null, label: this.t("unchanged") }, ...suctions.map((o) => ({ value: o as string | null, label: this.format(sel, o) }))],
+            [{ value: null as string | null, label: this.t("unchanged") }, ...suctions.map((o) => ({ value: o as string | null, label: sel ? this.format(sel, o) : o }))],
             d.suction,
             (suction) => this._patch({ suction }),
           )
         : nothing}
+      ${d.suction ? renderOff(ctx, d, "dc:suction") : nothing}
       ${renderScheduleSettings(ctx, d, this._settingsOpen)}
       ${renderConditionsBlock(ctx, d, draft.foreign, draft.source?.simple ?? draft.source?.editable?.schedule)}
       ${this._renderMoreInHa(this.t("more_settings"), d, locked)}
@@ -511,7 +592,7 @@ export class DcSchedulesSection extends SectionBase {
       ${draft.source?.id
         ? html`<div class="actions">
             <button class="btn" @click=${() => this._openDraftInHa(draft.source!.id)}>${icon(mdiOpenInNew, 18)} ${this.t("open_in_ha")}</button>
-            <button class="btn danger" @click=${() => this._delete(draft.source!).then((done) => done && this._close())}>${icon(mdiDelete, 18)} ${this.t("delete")}</button>
+            <button class="btn danger" @click=${() => this._delete(draft.source!).then((done) => done && this._close(draft.opening))}>${icon(mdiDelete, 18)} ${this.t("delete")}</button>
           </div>`
         : nothing}
     `;

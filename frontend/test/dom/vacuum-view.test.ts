@@ -13,8 +13,8 @@ import { FR, entity, fakeDevice, fakeHass, fr } from "./fake-hass";
 
 const DEVICE = fakeDevice({ vacuum: { vacuum: "vacuum.robot" } });
 
-const mount = async (opts: { state?: string; variant?: Variant; tabs?: Section[]; autoHeight?: boolean; callService?: () => Promise<unknown>; vacuum?: boolean } = {}) => {
-  const states = opts.vacuum === false ? [] : [entity("vacuum.robot", opts.state ?? "docked", { started: false })];
+const mount = async (opts: { state?: string; attributes?: Record<string, unknown>; variant?: Variant; tabs?: Section[]; autoHeight?: boolean; callService?: () => Promise<unknown>; vacuum?: boolean } = {}) => {
+  const states = opts.vacuum === false ? [] : [entity("vacuum.robot", opts.state ?? "docked", { started: false, ...opts.attributes })];
   const fake = fakeHass({ states, callService: opts.callService });
   const el = document.createElement("dc-vacuum-view") as DcVacuumView;
   Object.assign(el, { hass: fake.hass, device: DEVICE, variant: opts.variant ?? "full", tabs: opts.tabs, autoHeight: !!opts.autoHeight });
@@ -44,6 +44,11 @@ describe("vue classique : variantes", () => {
     await settle(el);
     expect(root(el).querySelector('[role="status"]')!.getAttribute("aria-label")).toBe(fr("loading"));
     expect(root(el).querySelector(".layout")).toBeNull();
+  });
+
+  it("cartographie, que Home Assistant dit « à la base » : la puce d'état la nomme", async () => {
+    const { el } = await mount({ attributes: { mapping: true } });
+    expect(root(el).querySelector(".chip.state")!.textContent).toBe(fr("hist_fast_mapping"));
   });
 
   it("carte seule : ni boutons ni onglets", async () => {

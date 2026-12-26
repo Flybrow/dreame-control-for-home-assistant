@@ -12,18 +12,21 @@ import asyncio
 import time
 from typing import Any
 
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
 from homeassistant.helpers.entity_registry import EVENT_ENTITY_REGISTRY_UPDATED
 
 from ..const import DOMAIN, LOGGER
 from .devices import entities_of
 from .settings import Settings
+from .task_passes import in_task
 from .task_summary import area_time, is_false_start
 
 ACTION_PREFIX = "DREAME_CONTROL"
 EVENT_ACTION = "mobile_app_notification_action"
 # Envoyé par le backend quand une tâche se termine vraiment (pas un retour recharge).
 EVENT_TASK = f"{DOMAIN}_task_status"
+# Tâche finie, mais retour à la base, vidage ou lavage en pause : « Démarrer » le continue.
+PAUSED_AFTER_TASK = ("returning_paused", "returning_to_empty_paused", "returning_to_wash_paused", "washing_paused")
 # Même fin de tâche reçue plusieurs fois (le robot la renvoie dans la même seconde) : une
 # seule notification. Un nouveau départ entre-temps réarme toujours la notification.
 FINISHED_REPEAT_WINDOW = 60
@@ -35,6 +38,8 @@ TEXTS = {
         "consumable": "{name}: {value} % left",
         "consumable_body": "Time to replace it.",
         "todo": "Replace: {name}",
+        "dirty_body": "It needs cleaning.",
+        "dirty_todo": "Clean: {name}",
         "resume": "Resume",
         "dock": "Dock",
     },
@@ -44,10 +49,24 @@ TEXTS = {
         "consumable": "{name} : {value} % restants",
         "consumable_body": "Il est temps de le remplacer.",
         "todo": "Remplacer : {name}",
+        "dirty_body": "Un nettoyage est nécessaire.",
+        "dirty_todo": "Nettoyer : {name}",
         "resume": "Reprendre",
         "dock": "Base",
     },
 }
+
+
+def _to_clean(key: str) -> bool:
+    """Pièce à nettoyer, pas à remplacer (capteurs, roue, réservoir d'eau sale, planche à
+    laver…) : la clé du capteur d'usure le dit."""
+    return "dirty" in key or "cleaning" in key
+
+
+def _resumable(state: State) -> bool:
+    """« Démarrer » reprend quelque chose ; sinon il lancerait un nettoyage complet."""
+    attributes = state.attributes
+    return in_task(state.state, attributes) or any(attributes.get(paused) for paused in PAUSED_AFTER_TASK)
 
 
 # Délai avant un nouvel essai d'alerte qu'aucune cible n'a reçue (secondes).
@@ -219,11 +238,12 @@ class Notifier:
                 continue
             name = state.attributes.get("friendly_name", key)
             t = self._texts()
+            body, todo = (t["dirty_body"], t["dirty_todo"]) if _to_clean(key) else (t["consumable_body"], t["todo"])
             calls: list[tuple[str, str, dict[str, Any]]] = []
             if data["notify_consumable"]:
-                calls += self._notify_calls(t["consumable"].format(name=name, value=int(value)), t["consumable_body"], {}, f"consumable_{key}")
+                calls += self._notify_calls(t["consumable"].format(name=name, value=int(value)), body, {}, f"consumable_{key}")
             if data["todo_entity"]:
-                calls.append(("todo", "add_item", {"entity_id": data["todo_entity"], "item": t["todo"].format(name=name)}))
+                calls.append(("todo", "add_item", {"entity_id": data["todo_entity"], "item": todo.format(name=name)}))
             if not calls:
                 # Rien à envoyer (alertes coupées) : noté, pour ne pas réessayer à chaque mise à jour.
                 self._settings.notified.add(key)
@@ -281,5 +301,11 @@ class Notifier:
         if not vacuum:
             return
         service = "start" if "_RESUME_" in action else "return_to_base" if "_DOCK_" in action else None
+        state = self._hass.states.get(vacuum)
+        if service == "start" and not (state and _resumable(state)):
+            # Notification d'une erreur réglée depuis, nettoyage fini : « Démarrer » n'aurait rien
+            # à reprendre et lancerait un nettoyage complet.
+            LOGGER.info("Dreame Control : « Reprendre » ignoré, aucun nettoyage n'est en cours")
+            return
         if service:
             self._hass.async_create_task(self._safe_call("vacuum", service, {"entity_id": vacuum}))

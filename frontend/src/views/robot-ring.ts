@@ -1,7 +1,7 @@
 // <dc-robot-ring> : robot vu de dessus (dessin original) entouré d'un anneau de
 // batterie ; l'anneau tourne pendant le nettoyage et pulse pendant la charge.
 
-import { LitElement, css, html, svg } from "lit";
+import { LitElement, css, html, nothing, svg } from "lit";
 import { customElement, property } from "lit/decorators.js";
 
 const R = 46;
@@ -9,24 +9,29 @@ const CIRC = 2 * Math.PI * R;
 
 @customElement("dc-robot-ring")
 export class DcRobotRing extends LitElement {
-  @property({ type: Number }) battery = 0;
+  /** Niveau (%) ; inconnu (robot indisponible) : anneau vide, pas la couleur d'une batterie à plat. */
+  @property({ type: Number }) battery?: number;
   /** cleaning | charging | error | idle */
   @property({ reflect: true }) activity = "idle";
 
-  render() {
-    const level = Math.max(0, Math.min(100, this.battery));
+  private _renderLevel(battery: number) {
+    const level = Math.max(0, Math.min(100, battery));
     const color = level > 50 ? "var(--success-color, #43a047)" : level > 20 ? "var(--warning-color, #ffa600)" : "var(--error-color, #db4437)";
+    return svg`<circle
+      class="level"
+      cx="50"
+      cy="50"
+      r=${R}
+      stroke=${color}
+      stroke-dasharray="${(CIRC * level) / 100} ${CIRC}"
+      transform="rotate(-90 50 50)"
+    />`;
+  }
+
+  render() {
     return html`<svg viewBox="0 0 100 100" aria-hidden="true">
       <circle class="track" cx="50" cy="50" r=${R} />
-      <circle
-        class="level"
-        cx="50"
-        cy="50"
-        r=${R}
-        stroke=${color}
-        stroke-dasharray="${(CIRC * level) / 100} ${CIRC}"
-        transform="rotate(-90 50 50)"
-      />
+      ${this.battery === undefined ? nothing : this._renderLevel(this.battery)}
       <circle class="spin" cx="50" cy="50" r=${R - 6} />
       ${svg`
         <g class="robot">

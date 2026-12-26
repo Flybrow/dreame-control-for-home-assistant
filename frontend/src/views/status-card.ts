@@ -2,12 +2,13 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property } from "lit/decorators.js";
-import { type DeviceInfo, vacuumOf } from "../api";
+import { batteryOf, type DeviceInfo, vacuumOf } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import type { CleaningProgress } from "./progress";
 import "./robot-ring";
 import { cardStyles } from "./overview-shared";
+import { stateText } from "./vacuum-actions";
 
 // --- État ----------------------------------------------------------------------
 
@@ -53,25 +54,31 @@ export class DcStatusCard extends LitElement {
     </div>`;
   }
 
+  /** Chiffre et son unité ; tiret s'il est inconnu (robot indisponible : HA retire ses attributs). */
+  private _renderStat(value: number | undefined, unit: string, label: StringKey) {
+    return html`<div>
+      <span class="num">${value ?? "—"}</span>${value === undefined ? nothing : html`<span class="unit">${unit}</span>`}
+      <div class="label">${localize(this.hass, label)}</div>
+    </div>`;
+  }
+
   render() {
     const vac = vacuumOf(this.hass, this.device);
     if (!vac) return nothing;
     const a = vac.attributes;
-    const battery = Number(a.battery_level ?? a.battery ?? 0);
+    const battery = batteryOf(vac);
     const activity = vac.state === "cleaning" ? "cleaning" : vac.state === "error" ? "error" : a.charging || a.status === "charging" ? "charging" : "idle";
-    const t = (k: StringKey) => localize(this.hass, k);
     return html`
       <div class="hero">
         <dc-robot-ring .battery=${battery} .activity=${activity}></dc-robot-ring>
         <div class="grow">
           <div class="name">${this.device?.name}</div>
-          <div class="big">${this.hass?.formatEntityState?.(vac) ?? vac.state}</div>
+          <div class="big">${stateText(this.hass, vac)}</div>
         </div>
       </div>
       <div class="stats">
-        <div><span class="num">${battery}</span><span class="unit">%</span><div class="label">${t("battery")}</div></div>
-        <div><span class="num">${a.cleaned_area ?? 0}</span><span class="unit">m²</span><div class="label">${t("area")}</div></div>
-        <div><span class="num">${a.cleaning_time ?? 0}</span><span class="unit">min</span><div class="label">${t("duration")}</div></div>
+        ${this._renderStat(battery, "%", "battery")} ${this._renderStat(a.cleaned_area ?? undefined, "m²", "area")}
+        ${this._renderStat(a.cleaning_time ?? undefined, "min", "duration")}
       </div>
       ${this.progress ? this._renderProgress(this.progress) : nothing}
     `;

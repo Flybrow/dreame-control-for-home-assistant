@@ -73,6 +73,8 @@ describe("éditeur : déclencheurs et conditions", () => {
   it("création : les bases seulement ; « Plus de réglages » enregistre puis ouvre l'éditeur de HA", async () => {
     const el = await editWith();
     expect($$(el, ".extra")).toHaveLength(0);
+    // Aucun champ d'entité : pas de liste de toutes les entités de HA.
+    expect($$(el, "datalist")).toHaveLength(0);
     expect(el.shadowRoot.querySelector("details.add-menu")).toBeNull();
     const pushState = vi.spyOn(history, "pushState").mockImplementation(() => undefined);
     const hass = el.hass as { callApi?: unknown; callWS: unknown; states: Record<string, unknown> };
@@ -127,6 +129,7 @@ describe("éditeur : déclencheurs et conditions", () => {
     expect(saveButton(el).disabled).toBe(true);
     expect(el.shadowRoot.querySelector(".extra .warn")!.textContent).toBe("À compléter.");
     const [entity, to] = $$(el, ".extra input") as HTMLInputElement[];
+    expect($$(el, `#${entity.getAttribute("list")} option`).map((o) => o.getAttribute("value"))).toContain("alarm_control_panel.maison");
     await type(el, entity, "alarm_control_panel.maison");
     await type(el, to, "armed_away");
     expect(saveButton(el).disabled).toBe(false);
@@ -233,11 +236,13 @@ describe("éditeur : déclencheurs et conditions", () => {
     await el.updateComplete;
     expect($$(el, ".hint.foreign").map((h) => h.textContent)).toEqual([expect.stringMatching(/^Ajouté dans HA : /)]);
     const hass = el.hass as { callApi?: unknown };
-    const callApi = vi.fn(async () => ({}));
+    // Relue dans le fichier de l'éditeur de HA juste avant d'être écrite.
+    const callApi = vi.fn(async (method: string, _path: string, _config?: unknown) => (method === "GET" ? structuredClone(config) : {}));
     hass.callApi = callApi;
     saveButton(el).click();
-    await vi.waitFor(() => expect(callApi).toHaveBeenCalled());
-    const saved = (callApi.mock.calls[0] as unknown as [string, string, { conditions: unknown[]; triggers: unknown[] }])[2];
+    const post = () => callApi.mock.calls.find(([method]) => method === "POST");
+    await vi.waitFor(() => expect(post()).toBeDefined());
+    const saved = post()![2] as { conditions: unknown[]; triggers: unknown[] };
     // L'ajout HA une seule fois, l'heure une seule fois.
     expect(saved.conditions.filter((c) => JSON.stringify(c) === JSON.stringify(shutter))).toHaveLength(1);
     expect(saved.triggers).toHaveLength(1);

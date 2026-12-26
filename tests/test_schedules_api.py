@@ -198,3 +198,72 @@ async def test_automation_without_entity_is_skipped(hass):
     dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, MAC)})
     with patch("homeassistant.components.automation.automations_with_device", return_value=["automation.fantome"]):
         assert schedules_api.robot_automations(hass, entry.entry_id, MAC) == []
+
+
+def test_agenda_view_sees_every_way_of_starting_a_cleaning():
+    """Action « nettoyer une zone » de HA, action d'appareil, et blocs « répéter » : ignorés."""
+    at10 = [{"trigger": "time", "at": "10:00:00"}]
+    area = {"action": "vacuum.clean_area", "target": {"entity_id": "vacuum.robot"}, "data": {"cleaning_area_id": ["cuisine"]}}
+    device = {"domain": "vacuum", "type": "clean", "device_id": "d1", "entity_id": "e1"}
+    start = {"action": "vacuum.start", "target": {"entity_id": "vacuum.robot"}}
+    for actions, service in (
+        ([area], "vacuum.clean_area"),
+        ([device], "vacuum.start"),
+        ([{"repeat": {"count": 2, "sequence": [start]}}], "vacuum.start"),
+        ([{"parallel": [{"sequence": [{"repeat": {"while": [], "sequence": [start]}}]}]}], "vacuum.start"),
+    ):
+        view = schedules_api.agenda_view({"triggers": at10, "actions": actions})
+        assert view and view["actions"] == [{"action": service}], actions
+    # Retour à la base (action d'appareil) et bloc illisible : pas un nettoyage.
+    for actions in ([{**device, "type": "dock"}], [{"repeat": "x"}], [{"repeat": {"count": 2}}]):
+        assert schedules_api.agenda_view({"triggers": at10, "actions": actions}) is None, actions
+
+
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_automation_of_two_robots_starts_only_the_one_it_aims_at(hass):
+    """« Si le robot du bas est rentré, lancer celui du haut » : liée aux deux robots, son départ
+    était annoncé pour les deux."""
+    from homeassistant.helpers import area_registry as ar
+
+    robots = {}
+    for mac, name in (("AA:01", "haut"), ("AA:02", "bas")):
+        entry = MockConfigEntry(domain=DOMAIN, unique_id=mac.lower(), title=name)
+        entry.add_to_hass(hass)
+        device = dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, mac)})
+        item = er.async_get(hass).async_get_or_create(
+            "vacuum", DOMAIN, f"{mac}_{DOMAIN}", config_entry=entry, device_id=device.id, suggested_object_id=name
+        )
+        hass.states.async_set(item.entity_id, "docked", {})
+        robots[name] = (entry.entry_id, mac, device.id, item.id)
+    office = ar.async_get(hass).async_create("Bureau")
+    dr.async_get(hass).async_update_device(robots["haut"][2], area_id=office.id)
+
+    def automation(name, action):
+        return {
+            "id": name,
+            "alias": name,
+            "triggers": [{"trigger": "time", "at": "10:00:00"}],
+            "conditions": [
+                {"condition": "state", "entity_id": "vacuum.bas", "state": "docked"},
+                {"condition": "state", "entity_id": "vacuum.haut", "state": "docked"},
+            ],
+            "actions": [action],
+        }
+
+    actions = {
+        "entité": {"action": "vacuum.start", "target": {"entity_id": "vacuum.haut"}},
+        "données": {"action": "vacuum.start", "data": {"entity_id": "vacuum.haut"}},
+        "appareil": {"action": "vacuum.start", "target": {"device_id": robots["haut"][2]}},
+        "pièce": {"action": "vacuum.start", "target": {"area_id": office.id}},
+        "action d'appareil": {"domain": "vacuum", "type": "clean", "device_id": robots["haut"][2], "entity_id": robots["haut"][3]},
+        "tous": {"action": "vacuum.start", "target": {"entity_id": "all"}},
+        "modèle": {"action": "vacuum.start", "target": {"entity_id": "{{ 'vacuum.haut' }}"}},
+    }
+    assert await async_setup_component(hass, "automation", {"automation": [automation(n, a) for n, a in actions.items()]})
+    await hass.async_block_till_done()
+    starts = {
+        name: {i["id"] for i in schedules_api.robot_automations(hass, entry_id, mac) if i.get("agenda")}
+        for name, (entry_id, mac, _device, _item) in robots.items()
+    }
+    # Cible calculée : impossible à lire d'ici, annoncée pour les deux.
+    assert starts == {"haut": set(actions), "bas": {"tous", "modèle"}}

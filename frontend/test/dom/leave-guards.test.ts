@@ -96,4 +96,16 @@ describe("tuile retirée avec sa fenêtre ouverte", () => {
     const popup = await mount(true);
     expect(popup.close).toHaveBeenCalled();
   });
+
+  it("tuile déplacée (rotation d'une tablette : retirée puis remise aussitôt) : la fenêtre reste ouverte", async () => {
+    const tile = document.createElement("dreame-control-tile-card") as HTMLElement;
+    document.body.append(tile);
+    const popup = { confirmClose: vi.fn(() => true), close: vi.fn(), followHass: vi.fn() };
+    Object.assign(tile, { _popup: popup });
+    tile.remove();
+    document.body.append(tile);
+    await frame();
+    expect(popup.confirmClose).not.toHaveBeenCalled();
+    expect(popup.close).not.toHaveBeenCalled();
+  });
 });

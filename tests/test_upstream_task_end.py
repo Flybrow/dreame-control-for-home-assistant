@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from custom_components.dreame_control.control.notifier import PAUSED_AFTER_TASK
 from custom_components.dreame_control.coordinator import DreameVacuumDataUpdateCoordinator
 from custom_components.dreame_control.dreame import device as device_module
 from custom_components.dreame_control.dreame.device import DreameVacuumDevice
@@ -16,13 +17,14 @@ from custom_components.dreame_control.dreame.types import (
     DreameVacuumProperty as P,
     DreameVacuumStatus as S,
     DreameVacuumTaskStatus as T,
+    GoToZoneSettings,
 )
 
 
 class Robot:
     """Robot en nettoyage de pièce depuis 15 minutes (12 m²), avec ce que HA en annonce."""
 
-    def __init__(self):
+    def __init__(self, restarted=False):
         self.device = device = DreameVacuumDevice("Robot", "127.0.0.1", "0" * 32)
         device.info = SimpleNamespace(model="dreame.vacuum.r2205", version=1316)
         device._protocol = MagicMock(cloud=None, dreame_cloud=False, prefer_cloud=False)  # aucun accès réseau
@@ -41,6 +43,10 @@ class Robot:
         coordinator._task_status_changed = lambda old: DreameVacuumDataUpdateCoordinator._task_status_changed(coordinator, old)
         device.listen(coordinator._task_status_changed, P.TASK_STATUS)
         device.listen(lambda old: DreameVacuumDataUpdateCoordinator._cleaning_again(coordinator, old), P.STATUS)
+        if restarted:  # Home Assistant redémarré : le premier relevé montre un nettoyage déjà commencé
+            self.reads(STATUS=S.SEGMENT_CLEANING, TASK_STATUS=T.SEGMENT_CLEANING, CLEANED_AREA=12, CLEANING_TIME=15)
+            assert self.events == []
+            return
         self.reads(STATUS=S.CHARGING, TASK_STATUS=T.COMPLETED, CLEANED_AREA=22, CLEANING_TIME=34)
         self.reads(STATUS=S.SEGMENT_CLEANING, TASK_STATUS=T.SEGMENT_CLEANING)
         self.reads(CLEANED_AREA=12, CLEANING_TIME=15)
@@ -169,6 +175,20 @@ def test_a_return_paused_then_resumed_announces_nothing_more(task, paused, from_
     assert len(robot.notifications) == 1
 
 
+@pytest.mark.parametrize("from_ha", [True, False], ids=["retour demandé dans HA", "retour seul"])
+def test_a_robot_stuck_on_the_way_home_announces_nothing_more(from_ha):
+    # Bloqué (roue, bac…) entre la fin annoncée et la base, puis dégagé.
+    robot = Robot()
+    if from_ha:
+        robot.device.return_to_base()
+    robot.reads(STATUS=S.BACK_HOME, TASK_STATUS=T.COMPLETED)
+    robot.reads(STATUS=S.ERROR, TASK_STATUS=T.DOCKING_PAUSED)
+    robot.reads(STATUS=S.BACK_HOME, TASK_STATUS=T.SEGMENT_CLEANING if from_ha else T.COMPLETED)
+    robot.reads(STATUS=S.CHARGING, TASK_STATUS=T.COMPLETED)
+    assert robot.events == ["fin"]
+    assert len(robot.notifications) == 1
+
+
 @pytest.mark.parametrize(
     "readings",
     [
@@ -240,6 +260,42 @@ def test_start_is_not_undone_by_an_older_reading():
     assert robot.device.status.started
 
 
+def test_resuming_is_not_undone_by_a_reading_made_on_the_way():
+    # « Reprendre » : un relevé fait pendant l'envoi remettait « en pause » jusqu'au suivant.
+    robot = Robot()
+    paused = {"STATUS": S.PAUSED, "TASK_STATUS": T.SEGMENT_CLEANING_PAUSED}
+    robot.reads(**paused)
+    robot.reads_before_receiving(robot.device.start, **paused)
+    assert robot.orders == ["START"]
+    assert robot.device.status.started and not robot.device.status.paused
+    assert robot.events == []
+    robot.reads(**paused)  # de nouveau en pause, pour de bon : relevé suivant
+    assert robot.device.status.paused
+
+
+def test_states_paused_after_the_task_are_all_known():
+    # Tout ce que « Démarrer » continue, tâche finie (device.start) : un état oublié, et
+    # « Reprendre » n'y faisait rien. Tous lus dans les attributs de l'aspirateur.
+    assert set(PAUSED_AFTER_TASK) == {"returning_paused", "returning_to_empty_paused", "returning_to_wash_paused", "washing_paused"}
+    status = Robot().device.status
+    status._device.info.ap = None
+    status._capability.self_wash_base = status._capability.auto_empty_base = True
+    for paused in PAUSED_AFTER_TASK:
+        with patch.object(type(status), paused, True):
+            assert status.attributes[paused] is True
+
+
+@pytest.mark.parametrize("paused", PAUSED_AFTER_TASK)
+def test_start_continues_what_is_paused_after_the_task(paused):
+    # Le bouton « Reprendre » des notifications s'y fie : jamais de nettoyage complet dans ces états.
+    robot = Robot()
+    robot.reads(STATUS=S.CHARGING, TASK_STATUS=T.COMPLETED)
+    robot.device._protocol.action.reset_mock()
+    with patch.object(type(robot.device.status), paused, True):
+        robot.device.start()
+    assert robot.orders and "START" not in robot.orders
+
+
 def test_a_real_restart_on_the_way_home_is_a_new_task():
     robot = Robot()
     robot.device.return_to_base()
@@ -273,6 +329,36 @@ def test_robot_that_goes_home_by_itself_is_unchanged():
     assert robot.events == ["fin"]
 
 
+@pytest.mark.parametrize("before", [None, False], ids=["1re zone", "zone suivante"])
+def test_end_of_a_zone_cleaning_is_announced(before):
+    # Relevés réels d'un D10 Plus (2026-12-21, 20:35 à 20:40) : retour, la zone toujours en cours,
+    # puis « en charge » et « terminé » ensemble. Rien n'était annoncé.
+    robot = Robot()
+    robot.reads(STATUS=S.CHARGING, TASK_STATUS=T.COMPLETED)
+    robot.events.clear(), robot.notifications.clear()
+    robot.device.status.go_to_zone = before  # l'amont y note False une fois la carte de la zone reçue
+    robot.reads(STATUS=S.ZONE_CLEANING, TASK_STATUS=T.ZONE_CLEANING)
+    robot.reads(CLEANED_AREA=3, CLEANING_TIME=4)
+    robot.reads(STATUS=S.BACK_HOME)
+    assert robot.events == ["départ"]  # pas encore rentré
+    robot.reads(STATUS=S.CHARGING, TASK_STATUS=T.COMPLETED)
+    assert robot.events == ["départ", "fin"]
+    assert len(robot.notifications) == 1 and "3 m² en 4 min" in robot.notifications[0]
+
+
+def test_going_to_a_point_is_not_a_cleaning():
+    # Robot sans « aller à » : il y va par une petite zone, dont le retour n'annonce aucune fin.
+    robot = Robot()
+    robot.reads(STATUS=S.CHARGING, TASK_STATUS=T.COMPLETED)
+    robot.events.clear(), robot.notifications.clear()
+    robot.device.status.go_to_zone = GoToZoneSettings(x=100, y=100)
+    robot.reads(STATUS=S.ZONE_CLEANING, TASK_STATUS=T.ZONE_CLEANING)
+    robot.reads(CLEANED_AREA=1, CLEANING_TIME=1)
+    robot.reads(STATUS=S.BACK_HOME)
+    robot.reads(STATUS=S.CHARGING, TASK_STATUS=T.COMPLETED)
+    assert "fin" not in robot.events and robot.notifications == []
+
+
 @pytest.mark.parametrize("task", [T.FAST_MAPPING, T.CRUISING_POINT, T.RETURNING_INSTALL_MOP, T.STATION_CLEANING])
 def test_other_tasks_on_the_way_home_are_believed(task):
     # Seules les tâches de nettoyage peuvent être une répétition ; les autres sont prises telles quelles.
@@ -280,3 +366,32 @@ def test_other_tasks_on_the_way_home_are_believed(task):
     robot.device.return_to_base()
     robot.reads(STATUS=S.BACK_HOME, TASK_STATUS=task)
     assert robot.device.get_property(P.TASK_STATUS) == task.value
+
+
+@pytest.mark.parametrize("order", [None, "stop", "return_to_base"])
+def test_end_is_announced_after_a_restart_of_home_assistant(order):
+    """HA redémarré (ou intégration rechargée) en plein nettoyage : sa fin n'était pas annoncée,
+    et l'historique pas relu."""
+    robot = Robot(restarted=True)
+    robot.device._cleaning_history_update = None
+    robot.reads(CLEANED_AREA=20, CLEANING_TIME=30)
+    if order:
+        getattr(robot.device, order)()
+    robot.reads(STATUS=S.BACK_HOME, TASK_STATUS=T.COMPLETED)
+    robot.reads(STATUS=S.CHARGING, TASK_STATUS=T.COMPLETED)
+    assert robot.events == ["fin"]
+    assert len(robot.notifications) == 1 and "20 m² en 30 min" in robot.notifications[0]
+    assert robot.device._cleaning_history_update
+
+
+@pytest.mark.parametrize(
+    ("status", "task"), [(S.CHARGING, T.COMPLETED), (S.FAST_MAPPING, T.FAST_MAPPING), (S.BACK_HOME, T.COMPLETED)]
+)
+def test_nothing_to_announce_when_no_cleaning_was_under_way(status, task):
+    # Premier relevé sans nettoyage en cours : aucune fin inventée ensuite.
+    robot = Robot(restarted=True)
+    robot.device.data.clear()
+    robot.reads(STATUS=status, TASK_STATUS=task)
+    robot.reads(STATUS=S.STANDBY, TASK_STATUS=T.COMPLETED)
+    robot.reads(STATUS=S.CHARGING, TASK_STATUS=T.COMPLETED)
+    assert robot.events == [] and robot.notifications == []

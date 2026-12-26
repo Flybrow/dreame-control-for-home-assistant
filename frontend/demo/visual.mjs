@@ -1,6 +1,6 @@
 // Comparaison visuelle (CI) : captures du mode démo comparées à des images de référence.
 //
-//   node demo/visual.mjs            compare ; échoue au-delà d'un petit écart
+//   node demo/visual.mjs            compare ; échoue au-delà d'un petit écart (visual-compare.mjs)
 //   node demo/visual.mjs --update   réécrit les images de référence
 //
 // Les références sont produites sur le CI (Linux, polices et Chrome du CI) : des captures
@@ -14,18 +14,14 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Browser, computeExecutablePath, install } from "@puppeteer/browsers";
-import pixelmatch from "pixelmatch";
-import { PNG } from "pngjs";
 import puppeteer, { PUPPETEER_REVISIONS } from "puppeteer-core";
 import { checkShown, rendered, startServer, watchErrors } from "./harness.mjs";
+import { compare } from "./visual-compare.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const BASELINE = join(ROOT, "visual", "baseline");
 const OUT = join(ROOT, "visual", "out");
 const UPDATE = process.argv.includes("--update");
-/** Écart toléré : pixels différents (anticrénelage exclu), au plus 0,1 % de l'image. */
-const MAX_RATIO = 0.001;
-const MIN_PIXELS = 100;
 
 /**
  * Scènes : nom, paramètres de la démo, largeur, hauteur, options. Toutes en mode statique
@@ -70,16 +66,6 @@ async function browserPath() {
   const options = { browser: Browser.CHROMEHEADLESSSHELL, buildId, cacheDir };
   if (!existsSync(computeExecutablePath(options))) await install(options);
   return computeExecutablePath(options);
-}
-
-/** Nombre de pixels différents entre deux PNG (taille différente : tous). */
-function compare(expected, actual, diffPath) {
-  const a = PNG.sync.read(expected);
-  const b = PNG.sync.read(actual);
-  if (a.width !== b.width || a.height !== b.height) return { pixels: a.width * a.height, total: a.width * a.height, size: true };
-  const diff = new PNG({ width: a.width, height: a.height });
-  const pixels = pixelmatch(a.data, b.data, diff.data, a.width, a.height, { threshold: 0.1, includeAA: false });
-  return { pixels, total: a.width * a.height, diff: PNG.sync.write(diff), diffPath };
 }
 
 await rm(OUT, { recursive: true, force: true });
@@ -136,12 +122,11 @@ for (const [name, query, width, height, opts = {}] of SCENES) {
     failures.push(`${name} : pas d'image de référence (scripts/visual_baseline.sh)`);
     continue;
   }
-  const result = compare(await readFile(baseline), shot, join(OUT, `${name}.diff.png`));
-  if (result.diff) await writeFile(result.diffPath, result.diff);
-  const allowed = Math.max(MIN_PIXELS, result.total * MAX_RATIO);
-  const line = `${name} : ${result.size ? "taille différente" : `${result.pixels} pixels différents (toléré : ${Math.round(allowed)})`}`;
-  if (result.size || result.pixels > allowed) failures.push(line);
-  else console.log(line);
+  const result = compare(await readFile(baseline), shot);
+  if (result.diff) await writeFile(join(OUT, `${name}.diff.png`), result.diff);
+  const line = `${name} : ${result.text}`;
+  if (result.ok) console.log(line);
+  else failures.push(line);
 }
 await browser.close();
 server.close();

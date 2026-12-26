@@ -22,17 +22,20 @@ export interface DeviceInfo {
   capabilities?: Record<string, boolean>;
   /** Identifiant stable du robot (le même après réinstallation de l'intégration). */
   robot_id?: string;
+  /** Gardé de la liste précédente (`keepStarting`) : le serveur ne le liste pas encore. */
+  starting?: boolean;
 }
 
 /**
  * Nettoyage en cours suivi par l'intégration : passages demandés au lancement depuis Home
  * Assistant (`null` : lancé autrement), temps de nettoyage (min) à la dernière hausse de surface,
- * minutes déjà passées sans hausse de surface (périodes closes).
+ * minutes déjà passées sans hausse de surface (périodes closes), pièces terminées (absent : aucune).
  */
 export interface TaskInfo {
   repeats: number | null;
   area_at: number | null;
   stall?: number;
+  done?: number[];
 }
 
 export interface MapEvent {
@@ -63,11 +66,47 @@ export const loadDevices = async (hass: HomeAssistant, alive: () => boolean): Pr
 /** Événement envoyé quand les entités d'un robot ont changé (ex. après la bascule). */
 export const DEVICES_CHANGED = "dc-devices-changed";
 
+/** Aspirateurs de l'intégration inscrits dans HA (robot démarré ou non), cherchés une fois par version du registre. */
+let registry: HomeAssistant["entities"];
+let registered: string[] = [];
+const registeredVacuums = (hass: HomeAssistant): string[] => {
+  if (hass.entities !== registry) {
+    registry = hass.entities;
+    registered = Object.values(registry ?? {})
+      .filter((e) => e.platform === DOMAIN && e.entity_id.startsWith("vacuum."))
+      .map((e) => e.entity_id);
+  }
+  return registered;
+};
+
+/** Aspirateurs dont le serveur n'a pas listé le robot : il ne liste que les robots démarrés. */
+const unlistedVacuums = (hass: HomeAssistant, devices: DeviceInfo[]): string[] => {
+  const listed = devices.filter((d) => !d.starting).map(vacuumEntityOf);
+  return registeredVacuums(hass).filter((id) => !listed.includes(id));
+};
+
+/**
+ * Liste relue pendant un redémarrage de HA : un robot connu de la page mais pas encore démarré
+ * n'y est pas. Il garde sa place, sinon la page passerait sur un autre robot. Supprimé ou
+ * désactivé, il a aussi quitté le registre de HA et disparaît.
+ */
+export const keepStarting = (hass: HomeAssistant, listed: DeviceInfo[], known: DeviceInfo[]): DeviceInfo[] => {
+  const waiting = unlistedVacuums(hass, listed);
+  const list = [...listed];
+  known.forEach((d, i) => {
+    const kept = waiting.includes(vacuumEntityOf(d) ?? "") && !listed.some((l) => l.entry_id === d.entry_id);
+    if (kept) list.splice(i, 0, { ...d, starting: true });
+  });
+  return list;
+};
+
 /**
  * Liste des robots périmée, à recharger :
  * - vide (HA encore en démarrage, intégration pas encore chargée) ;
  * - le robot demandé (`wanted`) n'y figure pas ;
- * - un aspirateur connu n'existe plus dans HA (entités renommées ailleurs).
+ * - un aspirateur connu n'existe plus dans HA (entités renommées ailleurs) ;
+ * - un aspirateur fonctionne sans que le serveur ait listé son robot : démarré après les autres
+ *   (`restored` : entité recréée par HA au démarrage, son intégration n'est pas encore prête).
  */
 export const devicesStale = (hass: HomeAssistant, devices: DeviceInfo[], wanted?: string) =>
   !devices.length ||
@@ -75,7 +114,8 @@ export const devicesStale = (hass: HomeAssistant, devices: DeviceInfo[], wanted?
   devices.some((d) => {
     const id = vacuumEntityOf(d);
     return !id || !hass.states[id];
-  });
+  }) ||
+  unlistedVacuums(hass, devices).some((id) => hass.states[id] && !hass.states[id].attributes.restored);
 
 /** Robot choisi dans la configuration (le premier si aucun) ; `undefined` s'il n'existe plus. */
 export const pickDevice = (devices: DeviceInfo[], entryId?: string) =>
@@ -156,6 +196,18 @@ export const vacuumEntityOf = (device: DeviceInfo) => entityOf(device, "vacuum",
 export const vacuumOf = (hass?: HomeAssistant, device?: DeviceInfo): HassEntity | undefined => {
   const id = device && vacuumEntityOf(device);
   return id ? hass?.states[id] : undefined;
+};
+
+/** Robot injoignable : HA ne garde rien de ses entités (« aucun nettoyage », « tout va bien » seraient faux). */
+export const isOffline = (hass?: HomeAssistant, device?: DeviceInfo): boolean => vacuumOf(hass, device)?.state === "unavailable";
+
+/**
+ * Batterie du robot (%), que l'intégration publie dans « battery » ; « battery_level », l'attribut
+ * historique de Home Assistant, reste lu s'il est là. undefined : inconnue.
+ */
+export const batteryOf = (vacuum?: HassEntity): number | undefined => {
+  const level = vacuum?.attributes.battery_level ?? vacuum?.attributes.battery;
+  return level == null ? undefined : Number(level);
 };
 
 /**
@@ -325,6 +377,7 @@ const ERROR_KEYS: Record<string, StringKey> = {
   other_floor: "error_other_floor",
   recovery_gone: "error_recovery_gone",
   recovery_changed: "error_recovery_changed",
+  restore_failed: "error_restore_failed",
   running: "error_running",
   already_running: "error_already_running",
   map_unavailable: "error_map_unavailable",

@@ -7,10 +7,10 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
-import { errorCode, errorText, isAdmin, isDisplayedFloorSelected, listHistory, type MapObjects, restoreSnapshot, type Restrictions, type RoomSetting, saveMapObjects, saveRestrictions, saveRoomSetting, setCleaningZones, type Snapshot } from "../api";
+import { errorCode, errorText, isAdmin, isDisplayedFloorSelected, listHistory, type MapObjects, restoreSnapshot, type RoomSetting, saveMapObjects, saveRestrictions, saveRoomSetting, setCleaningZones, type Snapshot } from "../api";
 import { icon, mdiContentSave, mdiHistory, mdiPlus, mdiUndo } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
-import { zonesOf } from "../map/local-map";
+import { type ZoneElsewhere, zonesElsewhere, zonesOf } from "../map/local-map";
 import { lineAround, newShapeId, rectAround, type Shape, type ShapeStyle } from "../map/shapes";
 import {
   RESTRICTION_STYLES,
@@ -28,6 +28,7 @@ import type { DcBackgroundEditor } from "./background-editor";
 import "./background-editor";
 import "./maps-panel";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
+import { mergeShapes, type SavedShapes, seenSaves, withKnownShapes, withSaved } from "./shape-merge";
 import { RoomsTool } from "./editor-rooms";
 import { CleaningZonesTool } from "./editor-cleaning-zones";
 import { renderCarpets } from "./editor-carpets";
@@ -47,6 +48,8 @@ const groupOf = (tool: Tool): Group => (MAP_TOOLS.includes(tool) ? "map" : "zone
 /** Délai pendant lequel on attend que la carte reflète un enregistrement (ms). */
 const SYNC_TIMEOUT = 20000;
 const NO_SHAPES: Shape[] = [];
+/** Sorte de forme de chaque liste enregistrée sur le robot, en plus des zones et des murs. */
+const OBJECT_STYLES = { furnitures: "furniture", curtains: "curtain", carpets: "carpet", thresholds: "threshold" } as const;
 
 
 @customElement("dc-editor-section")
@@ -59,6 +62,8 @@ export class DcEditorSection extends SectionBase {
   @query("dc-background-editor") private _background?: DcBackgroundEditor;
   @state() private _shapes: Shape[] = [];
   @state() private _dirty = false;
+  /** Formes d'avant la première modification : comparées à la carte actuelle à l'enregistrement. */
+  private _base: Shape[] = [];
   @state() private _history?: Snapshot[];
   @state() private _preview?: PreviewDetail;
   /** Outil Pièces (sélection, actions, ordre, réglages par pièce). */
@@ -78,16 +83,20 @@ export class DcEditorSection extends SectionBase {
   private readonly _zonesTool: CleaningZonesTool = new CleaningZonesTool(this, {
     t: (key, vars) => this.t(key, vars),
     shapes: () => this._shapes,
-    setShapes: (shapes) => {
-      this._shapes = shapes;
-      this._dirty = true;
-    },
+    setShapes: (shapes) => this._edit(shapes),
+    elsewhere: () => zonesElsewhere(this.localFloors, this.model?.floorId),
+    mapName: (floor) => (this.vacuum?.attributes.maps as Array<{ id: number; name?: string }> | undefined)?.find((m) => m.id === floor)?.name,
+    removeElsewhere: (item) => this._removeZone(item),
+    busy: () => this._busy,
     center: () => this.mapView?.centerMm(),
     saveRow: () => this._renderSaveRow(),
   });
 
-  /** Dernier état envoyé, en attente d'apparaître sur la carte. */
-  private _pending?: { data: Restrictions; until: number };
+  /** Enregistrements récents : la carte peut ne pas les montrer encore, ou revenir un instant en arrière. */
+  private _saves: SavedShapes[] = [];
+  private _savesUntil = 0;
+  /** Combien d'entre eux (depuis le premier) la carte a déjà montrés. */
+  private _savesSeen = 0;
   /** Étage (carte enregistrée) sur lequel portent les formes et la sélection affichées. */
   private _mapId?: number;
 
@@ -101,21 +110,20 @@ export class DcEditorSection extends SectionBase {
       // portaient sur l'ancien, elles ne doivent pas être appliquées à celui-ci.
       if (this._dirty) this._message = { text: this.t("edit_map_changed"), error: true };
       this._dirty = false;
-      this._pending = undefined;
+      this._forgetSaves();
       this._history = undefined;
       this._shapes = [];
       this._roomsTool.floorChanged();
     }
     if (changed.has("model") && this.model) this._roomsTool.modelChanged(this.model);
     if (changed.has("model") && this.model) this._mapId = this.model.floorId;
+    if (changed.has("model")) this._noteSeen();
     // Meubles gardés par HA changés (ici ou sur un autre écran) : la liste suit, comme la carte.
     if ((changed.has("model") || changed.has("localFloor")) && this.model && !this._dirty) {
-      const fromModel = toRestrictions(this._modelShapes());
-      if (this._pending && Date.now() < this._pending.until && !sameRestrictions(fromModel, this._pending.data)) return;
-      this._pending = undefined;
-      const same = sameRestrictions(fromModel, toRestrictions(this._shapes)) &&
-        JSON.stringify(extrasOf(this._modelShapes(), this.model)) === JSON.stringify(extrasOf(this._shapes, this.model));
-      if (!same) this._shapes = this._modelShapes();
+      const shapes = this._currentShapes();
+      const same = sameRestrictions(toRestrictions(shapes), toRestrictions(this._shapes)) &&
+        JSON.stringify(extrasOf(shapes, this.model)) === JSON.stringify(extrasOf(this._shapes, this.model));
+      if (!same) this._shapes = shapes;
     }
   }
 
@@ -124,8 +132,43 @@ export class DcEditorSection extends SectionBase {
     return this.model ? shapesFromModel(this.model, zonesOf(this.localFloor)) : [];
   }
 
+  /** Formes actuelles : celles de la carte, avec les enregistrements récents qu'elle ne montre pas encore. */
+  private _currentShapes(): Shape[] {
+    // Délai passé : la carte fait foi, sauf pour une modification commencée avant (elle part de ce
+    // qui était affiché). Ce qui n'est jamais apparu n'a pas été supprimé ailleurs pour autant ; ce
+    // que la carte a montré, puis n'a plus, l'a été.
+    if (Date.now() >= this._savesUntil) this._forgetSaves(this._dirty ? this._savesSeen : undefined);
+    return withSaved(this._saves, this._modelShapes());
+  }
+
+  private _noteSeen(): void {
+    if (this._saves.length) this._savesSeen = Math.max(this._savesSeen, seenSaves(this._saves, this._modelShapes()));
+  }
+
+  /** Oublie les premiers enregistrements récents (tous par défaut). */
+  private _forgetSaves(count = this._saves.length): void {
+    this._saves = this._saves.slice(count);
+    this._savesSeen = 0;
+  }
+
+  /** Formes de ces sortes enregistrées sur le robot : `before`, celles d'avant l'envoi ; `after`, celles envoyées. */
+  private _saved(styles: readonly ShapeStyle[], before: readonly Shape[], after: readonly Shape[]): void {
+    const of = (shapes: readonly Shape[]) => shapes.filter((s) => styles.includes(s.style));
+    this._saves.push({ before: of(before), after: of(after) });
+    this._savesUntil = Date.now() + SYNC_TIMEOUT;
+    this._noteSeen(); // la carte arrive parfois avant la réponse
+  }
+
+  /** Formes modifiées ici, à enregistrer. */
+  private _edit(shapes: Shape[]): void {
+    if (!this._dirty) this._base = this._shapes;
+    this._shapes = shapes;
+    this._dirty = true;
+  }
+
+  /** Robot qui lave : débit d'eau (réservoir amovible), serpillière (station de lavage) ou mode (réservoir intégré). */
   private get _mopSupported(): boolean {
-    return this.vacuum?.attributes.water_volume !== undefined;
+    return ["water_volume", "mop_pad", "cleaning_mode"].some((key) => this.vacuum?.attributes[key] !== undefined);
   }
 
   mapState(): MapState {
@@ -159,8 +202,7 @@ export class DcEditorSection extends SectionBase {
     }
     // Forme disparue entre-temps (nouvelle carte pendant le geste, formes recréées) : sans effet.
     if (!this._shapes.some((s) => s.id === shape.id)) return;
-    this._shapes = this._shapes.map((s) => (s.id === shape.id ? shape : s));
-    this._dirty = true;
+    this._edit(this._shapes.map((s) => (s.id === shape.id ? shape : s)));
   }
 
   onShapeDelete(shape: Shape): void {
@@ -170,8 +212,7 @@ export class DcEditorSection extends SectionBase {
       return;
     }
     if (!this._shapes.some((s) => s.id === shape.id)) return;
-    this._shapes = this._shapes.filter((s) => s.id !== shape.id);
-    this._dirty = true;
+    this._edit(this._shapes.filter((s) => s.id !== shape.id));
   }
 
   onOverrideClose(): void {
@@ -206,7 +247,7 @@ export class DcEditorSection extends SectionBase {
       const def = FURNITURE_TYPES.find((f) => f.type === this._furnitureType)!;
       const [sx, sy] = this.model ? this.model.toScreen(x, y) : [0, 0];
       const segmentId = this.model?.roomAt(sx, sy) ?? 0;
-      this._shapes = [
+      this._edit([
         ...this._shapes,
         {
           id: newShapeId(),
@@ -215,19 +256,25 @@ export class DcEditorSection extends SectionBase {
           points: [x - def.w / 2, y - def.h / 2, x + def.w / 2, y + def.h / 2].map(Math.round) as Quad,
           meta: { type: def.type, angle: 0, scale: 1, segmentId, furnitureId: -1, editType: 0 },
         },
-      ];
-      this._dirty = true;
+      ]);
       return;
     }
     const line = this._tool === "wall" || this._tool === "threshold" || this._tool === "curtain";
     const shape = line ? lineAround(x, y, 1000, this._tool as ShapeStyle) : rectAround(x, y, 1000, this._tool as ShapeStyle);
-    this._shapes = [...this._shapes, shape];
-    this._dirty = true;
+    this._edit([...this._shapes, shape]);
+  }
+
+  /** Zone d'une autre carte supprimée de HA ; l'édition en cours n'est pas concernée. */
+  private _removeZone({ floor, zone }: ZoneElsewhere): void {
+    const { hass, device } = this;
+    if (!hass || !device || !confirm(this.t("delete_zone_confirm", { name: zone.name }))) return;
+    const rest = zonesOf(this.localFloors?.[String(floor)] ?? {}).filter((z) => z.id !== zone.id);
+    void this._act(() => setCleaningZones(hass, device.entry_id, floor, rest));
   }
 
   private _discard(): void {
-    if (this.model) this._shapes = this._modelShapes();
     this._dirty = false;
+    if (this.model) this._shapes = this._currentShapes();
     this._message = undefined;
   }
 
@@ -239,14 +286,24 @@ export class DcEditorSection extends SectionBase {
     }
     // Étage fixé maintenant : la carte peut changer pendant les attentes (sauvegarde du robot).
     const mapId = this._mapId;
-    const data = toRestrictions(this._shapes);
+    // Chaque liste est remplacée en entier : ce qui a été ajouté ou changé ailleurs depuis le début
+    // de l'édition (appli, autre écran) est repris de la carte actuelle, sinon il serait effacé.
+    const base = this._base;
+    const sent = this._shapes;
+    const now = this.model ? withKnownShapes(base, this._currentShapes()) : undefined;
+    const shapes = mergeShapes(base, sent, now ?? base);
+    if (!shapes) {
+      this._message = { text: this.t("edit_changed_elsewhere"), error: true };
+      return;
+    }
+    const data = toRestrictions(shapes);
     // Zones, murs et zones sans serpillière envoyés seulement s'ils ont changé : modifier un
     // tapis ne réécrit pas les zones (ni ne redresse celles en biais sans raison).
-    const zonesChanged = restrictionsChanged(this.model, data);
+    const zonesChanged = restrictionsChanged(now, data);
     // Le backend n'écrit que des zones droites : celles en biais seraient redressées.
     if (zonesChanged && this.model?.angledZones && !confirm(this.t("angled_zones_confirm"))) return;
-    const before = this.model ? extrasOf(this._modelShapes(), this.model) : undefined;
-    const extras = extrasOf(this._shapes, this.model);
+    const before = now && extrasOf(now, this.model);
+    const extras = extrasOf(shapes, this.model);
     const changed = (k: keyof ReturnType<typeof extrasOf>) => !!before && JSON.stringify(before[k]) !== JSON.stringify(extras[k]);
     // Meubles et rideaux : fonction non testée sur un vrai robot, confirmation explicite.
     if ((changed("furnitures") || changed("curtains")) && !confirm(this.t("experimental_confirm"))) return;
@@ -259,24 +316,33 @@ export class DcEditorSection extends SectionBase {
     };
     this._busy = true;
     this._message = undefined;
+    // Attente sur la carte : seulement si c'est encore l'étage affiché.
+    const saved = (styles: readonly ShapeStyle[]) => this._mapId === mapId && this._saved(styles, now ?? base, shapes);
     let zonesSaved = false;
     try {
       const res = zonesChanged ? await saveRestrictions(this.hass, this.device.entry_id, data, mapId) : undefined;
       zonesSaved = zonesChanged;
-      if (Object.keys(objects).length) await this._saveObjects(objects, mapId);
+      if (zonesSaved) saved(RESTRICTION_STYLES);
+      if (Object.keys(objects).length) {
+        await this._saveObjects(objects, mapId);
+        saved(Object.entries(OBJECT_STYLES).flatMap(([k, style]) => (changed(k as keyof typeof OBJECT_STYLES) ? [style] : [])));
+      }
       // Zones de nettoyage nommées : gardées par HA, rien n'est envoyé au robot.
       if (changed("cleaningZones") && mapId !== undefined) await setCleaningZones(this.hass, this.device.entry_id, mapId, extras.cleaningZones);
       // Zones envoyées sans retour du robot pour l'instant : ce n'est pas une erreur.
       this._message = { text: res?.confirmed === false ? this.t("saved_unconfirmed") : this.t("saved") };
-      // Attente des zones sur la carte : seulement si c'est encore l'étage affiché.
-      if (zonesChanged && this._mapId === mapId) this._pending = { data, until: Date.now() + SYNC_TIMEOUT };
-      this._dirty = false;
+      if (this._shapes === sent) {
+        this._shapes = shapes;
+        this._dirty = false;
+      } else if (this._base === base) {
+        // Forme ajoutée ou déplacée pendant l'envoi (jusqu'à 15 s) : elle reste à enregistrer.
+        this._base = sent;
+      }
       this._history = undefined;
     } catch (err) {
       const text = errorText(err, this.hass);
       // Écriture partielle : dire précisément ce qui est déjà sur le robot.
       this._message = { text: zonesSaved ? this.t("saved_partial", { error: text }) : this.t("error_prefix", { error: text }), error: true };
-      if (zonesSaved && this._mapId === mapId) this._pending = { data, until: Date.now() + SYNC_TIMEOUT };
     } finally {
       this._busy = false;
     }
@@ -318,12 +384,13 @@ export class DcEditorSection extends SectionBase {
     if (ok) {
       // Zones envoyées mais sans accusé de réception du robot : le dire, pas « Restauré ».
       if (!confirmed) this._message = { text: this.t("saved_unconfirmed") };
-      this._pending = { data: snapshot.data, until: Date.now() + SYNC_TIMEOUT };
       this._dirty = false;
       this._history = undefined;
       // Seuls zones et murs sont restaurés : tapis, seuils, meubles… restent ceux de la carte.
-      const others = (this.model ? this._modelShapes() : this._shapes).filter((s) => !RESTRICTION_STYLES.includes(s.style));
-      this._shapes = [...shapesFromRestrictions(snapshot.data), ...others];
+      const current = this.model ? this._currentShapes() : this._shapes;
+      const restored = shapesFromRestrictions(snapshot.data);
+      this._saved(RESTRICTION_STYLES, current, restored);
+      this._shapes = [...restored, ...current.filter((s) => !RESTRICTION_STYLES.includes(s.style))];
     }
   }
 

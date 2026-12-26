@@ -225,13 +225,13 @@ describe("cadrage gardé", () => {
     expect(view._scale).toBe(scale);
   });
 
-  it("carte agrandie (même étage) après un zoom : ce qui est regardé reste en place", async () => {
-    const before = mapOf();
+  it("carte agrandie et renumérotée (nouveau nettoyage, même étage) après un zoom : ce qui est regardé reste en place", async () => {
+    const before = mapOf({ map_id: 17, saved_map_id: 1 });
     const { view } = await mount({ model: before, size: [400, 448] });
     view._onWheel(wheel({ clientX: 150, clientY: 120 }));
     const [mx, my] = before.toMm(before.bounds.x, before.bounds.y);
     const p0 = view._projectWith(before, view._matrixFor(before), mx, my);
-    const bigger = mapOf({ size: [0, 0, 0, 0, 120, 110, 50, 0, [0, 0, 0, 0], null] });
+    const bigger = mapOf({ map_id: 18, saved_map_id: 1, size: [0, 0, 0, 0, 120, 110, 50, 0, [0, 0, 0, 0], null] });
     view.model = bigger;
     await view.updateComplete;
     const p1 = view._projectWith(bigger, view._matrixFor(bigger), mx, my);

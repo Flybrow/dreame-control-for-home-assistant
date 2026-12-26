@@ -104,8 +104,8 @@ export const RESTRICTION_STYLES: ShapeStyle[] = ["no-go", "no-mop", "wall"];
 export const sameRestrictions = (a: Restrictions, b: Restrictions) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * Les zones à enregistrer diffèrent-elles de celles de la carte ? Sans carte : oui (rien à
- * comparer, on envoie). Comparaison sur la même forme que l'éditeur (rectangles normalisés).
+ * Les zones à enregistrer diffèrent-elles de celles de la carte (`now`) ? Sans carte : oui (rien
+ * à comparer, on envoie). Comparaison sur la même forme que l'éditeur (rectangles normalisés).
  */
-export const restrictionsChanged = (model: MapModel | undefined, data: Restrictions): boolean =>
-  !model || !sameRestrictions(toRestrictions(shapesFromModel(model)), data);
+export const restrictionsChanged = (now: Shape[] | undefined, data: Restrictions): boolean =>
+  !now || !sameRestrictions(toRestrictions(now), data);

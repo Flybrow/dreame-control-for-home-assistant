@@ -13,7 +13,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launchBrowser } from "./browser.mjs";
-import { checkShown, freezeDate, rendered, startServer, watchErrors } from "./harness.mjs";
+import { checkShown, preparePage, rendered, startServer } from "./harness.mjs";
 import { compare } from "./visual-compare.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -21,10 +21,12 @@ const BASELINE = join(ROOT, "visual", "baseline");
 const OUT = join(ROOT, "visual", "out");
 const UPDATE = process.argv.includes("--update");
 
+/** Moment montré par les images de référence. */
+const DATE = "2026-12-07T10:00:00+01:00";
+
 /**
  * Scènes : nom, paramètres de la démo, largeur, hauteur, options. Toutes en mode statique
- * (aucune mise à jour de la carte), « moins d'animations » demandé (l'interface coupe alors
- * toutes ses animations), date et fuseau fixes.
+ * (aucune mise à jour de la carte).
  */
 const SCENES = [
   ["panel-clean-dark", "dark=1&rooms=2,4", 1280, 760],
@@ -51,11 +53,7 @@ const failures = [];
 for (const [name, query, width, height, opts = {}] of SCENES) {
   const page = await browser.newPage();
   await page.setViewport({ width, height, deviceScaleFactor: 1 });
-  await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
-  await page.emulateTimezone("Europe/Paris");
-  const errors = watchErrors(page);
-  await page.evaluateOnNewDocument(freezeDate, Date.parse("2026-12-07T10:00:00+01:00"));
-  await page.evaluateOnNewDocument((t) => localStorage.setItem("dreame_control.tilt.demo", t ? "1" : "0"), !!opts.tilt);
+  const errors = await preparePage(page, { date: DATE, tilt: opts.tilt });
   // Français par défaut ; une scène peut demander une autre langue (la démo lit la première).
   const lang = query.includes("lang=") ? "" : "lang=fr&";
   await page.goto(`http://localhost:${server.port}/index.html?static=1&${lang}${query}`, { waitUntil: "networkidle0" });
@@ -68,13 +66,13 @@ for (const [name, query, width, height, opts = {}] of SCENES) {
   }
   // Onglet, outil et sélection demandés par la démo (appliqués après un court délai).
   await new Promise((r) => setTimeout(r, 1500));
-  if (!opts.loading) {
-    const tab = Number(new URLSearchParams(query).get("tab") ?? 0);
-    errors.push(...(await page.evaluate(checkShown, tab, !!opts.tile)));
-  }
   for (const selector of opts.click ? [opts.click].flat() : []) {
     await page.click(`>>> ${selector}`);
     await new Promise((r) => setTimeout(r, 500));
+  }
+  if (!opts.loading) {
+    const tab = Number(new URLSearchParams(query).get("tab") ?? 0);
+    errors.push(...(await page.evaluate(checkShown, tab, !!opts.tile)));
   }
   const shot = await page.screenshot();
   await page.close();

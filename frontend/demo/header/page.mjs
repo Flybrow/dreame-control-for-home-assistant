@@ -1,23 +1,15 @@
-// Page de la démo préparée pour l'en-tête : carte de map.mjs, police de Home Assistant, date fixe, et de
-// quoi chercher dans l'interface à travers les « shadow roots ».
+// Page de la démo préparée pour l'en-tête : carte de map.mjs, police de Home Assistant, date fixe.
 
 import { useRoboto } from "../fonts.mjs";
-import { checkShown, freezeDate, rendered, watchErrors } from "../harness.mjs";
+import { checkShown, preparePage, rendered } from "../harness.mjs";
 
 /** Fenêtre de l'en-tête, et densité des captures : réduites de moitié à la largeur d'un README sur GitHub. */
 export const VIEW = { width: 920, height: 600, deviceScaleFactor: 1.2 };
-const NOW = "2026-12-26T10:42:00+01:00";
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Dans la page : recherche dans toute l'interface, rectangle d'un élément, style ajouté à un composant. */
+/** Dans la page : rectangle d'un élément, style ajouté à un composant (deep et deepAll viennent de demo.ts). */
 function installTools() {
-  window.deepAll = (selector, root = document) => {
-    const out = [...root.querySelectorAll(selector)];
-    for (const el of root.querySelectorAll("*")) if (el.shadowRoot) out.push(...window.deepAll(selector, el.shadowRoot));
-    return out;
-  };
-  window.deep = (selector) => window.deepAll(selector)[0];
   window.box = (el) => {
     const r = el.getBoundingClientRect();
     return { x: r.x, y: r.y, w: r.width, h: r.height };
@@ -51,11 +43,7 @@ export async function openDemo(browser, server, { lang, tab, map, robot, past, t
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   await page.setViewport(VIEW);
-  const errors = watchErrors(page);
-  await page.emulateTimezone("Europe/Paris");
-  await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
-  await page.evaluateOnNewDocument(freezeDate, Date.parse(NOW));
-  await page.evaluateOnNewDocument((on) => localStorage.setItem("dreame_control.tilt.demo", on ? "1" : "0"), tilt);
+  const errors = await preparePage(page, { tilt });
   await page.evaluateOnNewDocument(installTools);
   await page.setRequestInterception(true);
   page.on("request", (request) => {

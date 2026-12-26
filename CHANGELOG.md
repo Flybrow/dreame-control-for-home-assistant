@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- **Time fields and drop-down lists** (Schedules, Settings): light or dark like the Home Assistant theme, no longer like the computer's own setting. When the two differed, the clock icon was black on black, or white on white.
+- **Time fields and drop-down lists** (Schedules, Settings): light or dark like the theme on screen, no longer like the computer's own setting. When the two differed, the clock icon was black on black, or white on white.
+- **Map with a custom theme**: its colours now also follow a dark theme that declares no dark variant, or a theme set on a single dashboard view. Rooms stayed light on a dark background (path almost invisible), or dark on a light one (walls almost invisible).
 - **Live demo**: the Settings and Care tabs are complete (an error message replaced part of Settings; the consumables and the activity chart were missing in Care).
 - **Documentation**: animated README header (instead of the GIF), up-to-date screenshots; README completed: supported robot series, local connection only for robots of the Xiaomi Home app, backup to a file, entities and actions, what is tested or not, limitations.
 

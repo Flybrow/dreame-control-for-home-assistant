@@ -12,7 +12,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launchBrowser } from "./browser.mjs";
 import { useRoboto } from "./fonts.mjs";
-import { checkShown, rendered, startServer, watchErrors } from "./harness.mjs";
+import { checkShown, preparePage, rendered, startServer } from "./harness.mjs";
 
 const DEMO = fileURLToPath(new URL(".", import.meta.url));
 // SHOTS_DIR : écrire ailleurs (contrôle sans toucher aux images du README).
@@ -40,8 +40,7 @@ for (const lang of ["fr", "en"]) {
   for (const [name, query, width, height, tilt, clicks = []] of SHOTS) {
     const page = await browser.newPage();
     await page.setViewport({ width, height, deviceScaleFactor: 2 });
-    const errors = watchErrors(page);
-    await page.evaluateOnNewDocument((t) => localStorage.setItem("dreame_control.tilt.demo", t ? "1" : "0"), !!tilt);
+    const errors = await preparePage(page, { tilt });
     await page.goto(`http://localhost:${port}/index.html?static=1&lang=${lang}&${query}`, { waitUntil: "networkidle0" });
     await useRoboto(page);
     // Attendre que l'interface soit réellement dessinée (carte peinte, ou tuile affichée).

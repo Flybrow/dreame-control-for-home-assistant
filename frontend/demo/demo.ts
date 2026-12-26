@@ -353,27 +353,26 @@ if (params.get("card") === "1" || params.get("tile") === "1") {
   document.body.append(panel);
 }
 
-// Mise en situation : onglet et sélection voulus pour la capture.
-const deep = (root: ParentNode, selector: string): HTMLElement | null => {
-  const found = root.querySelector<HTMLElement>(selector);
-  if (found) return found;
-  for (const el of root.querySelectorAll<HTMLElement>("*")) {
-    if (el.shadowRoot) {
-      const inner = deep(el.shadowRoot, selector);
-      if (inner) return inner;
-    }
-  }
-  return null;
+/** Éléments trouvés dans toute l'interface, « shadow roots » compris. */
+const deepAll = (selector: string, root: ParentNode = document): HTMLElement[] => {
+  const found = [...root.querySelectorAll<HTMLElement>(selector)];
+  for (const el of root.querySelectorAll("*")) if (el.shadowRoot) found.push(...deepAll(selector, el.shadowRoot));
+  return found;
 };
+const deep = (selector: string): HTMLElement | undefined => deepAll(selector)[0];
+// Servent aussi aux scripts de capture (harness.mjs, header/).
+Object.assign(window, { deep, deepAll });
+
+// Mise en situation : onglet et sélection voulus pour la capture.
 setTimeout(() => {
   // Onglets repérés par leur rôle : la page (page-tabs) et la carte (tabs) n'ont pas la même classe.
-  if (tab) deep(document, `[role="tablist"] [role="tab"]:nth-child(${tab + 1})`)?.click();
+  if (tab) deep(`[role="tablist"] [role="tab"]:nth-child(${tab + 1})`)?.click();
   setTimeout(() => {
     const tool = params.get("tool");
-    if (tool) deep(document, `dc-editor-section`)?.shadowRoot?.querySelector<HTMLElement>(`.segmented button:nth-child(${tool})`)?.click();
+    if (tool) deep("dc-editor-section")?.shadowRoot?.querySelector<HTMLElement>(`.segmented button:nth-child(${tool})`)?.click();
     if (selectRooms) {
-      deep(document, ".segmented button:nth-child(2)")?.click();
-      const view = deep(document, "dc-clean-section") as unknown as { onMapTap(d: { room: number; mm: number[] }): void };
+      deep(".segmented button:nth-child(2)")?.click();
+      const view = deep("dc-clean-section") as unknown as { onMapTap(d: { room: number; mm: number[] }): void };
       for (const id of selectRooms.split(",")) view?.onMapTap({ room: Number(id), mm: [0, 0] });
     }
   }, 300);

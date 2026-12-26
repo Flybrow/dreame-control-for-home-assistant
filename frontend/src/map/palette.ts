@@ -74,12 +74,44 @@ export const cssColorToRgba = (ctx: CanvasRenderingContext2D, color: string): [n
   return a ? [Math.round((d[0] * 255) / a), Math.round((d[1] * 255) / a), Math.round((d[2] * 255) / a), a] : [0, 0, 0, 0];
 };
 
+/** Couleur CSS lue par un canvas gardé pour cet usage ; undefined si le navigateur n'en donne pas. */
+const toRgba = (color: string): [number, number, number, number] | undefined => {
+  probe ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  return probe ? cssColorToRgba(probe, color) : undefined;
+};
+
 /** Ajoute une opacité à une couleur CSS (normalisée par un canvas, compatible partout). */
 const withAlpha = (color: string, alpha: number): string => {
-  probe ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-  if (!probe) return color;
-  const [r, g, b, a] = cssColorToRgba(probe, color);
+  const rgba = toRgba(color);
+  if (!rgba) return color;
+  const [r, g, b, a] = rgba;
   return `rgba(${r}, ${g}, ${b}, ${(a / 255) * alpha})`;
+};
+
+/** Luminosité perçue d'une couleur, de 0 (noir) à 255 (blanc). */
+const luma = ([r, g, b]: number[]) => 0.299 * r + 0.587 * g + 0.114 * b;
+
+/**
+ * Thème sombre = texte plus clair que le fond des cartes. `declared` (`hass.themes.darkMode`) ne sert que si
+ * une de ces couleurs est inconnue : HA y met « clair » pour un thème personnalisé sombre sans variante
+ * « dark », et n'y dit rien du thème propre à une vue.
+ */
+export const isDarkTheme = (host: Element, declared: boolean): boolean => {
+  const style = getComputedStyle(host);
+  const read = (name: string) => {
+    const color = cssVar(style, name, "");
+    return color ? toRgba(color) : undefined;
+  };
+  const text = read("--primary-text-color");
+  const card = read("--card-background-color");
+  if (!text || !card) return declared;
+  // Texte presque blanc : illisible sur un fond clair. Suffit quand le vrai fond est une image, derrière
+  // des cartes translucides.
+  if (luma(text) > 180) return true;
+  // Carte translucide : la page se voit au travers.
+  const opacity = card[3] / 255;
+  const page = read("--primary-background-color") ?? card;
+  return luma(text) > opacity * luma(card) + (1 - opacity) * luma(page);
 };
 
 export const readPalette = (host: Element, dark: boolean): Palette => {

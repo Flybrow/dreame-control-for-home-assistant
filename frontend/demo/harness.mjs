@@ -12,8 +12,11 @@ const DEMO = fileURLToPath(new URL(".", import.meta.url));
 const BUNDLE_DIR = resolve(DEMO, "../../custom_components/dreame_control/control/www");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".json": "application/json", ".svg": "image/svg+xml" };
 
+/** Moment montré dans les images du README (en-tête et captures). */
+const README_DATE = "2026-12-26T10:42:00+01:00";
+
 /** Dans la page, avant tout script : date fixe (le temps continue de s'écouler depuis ce point) : textes « dans 2 h »… stables. */
-export function freezeDate(fixed) {
+function freezeDate(fixed) {
   const Real = Date;
   const offset = fixed - Real.now();
   class FixedDate extends Real {
@@ -27,46 +30,44 @@ export function freezeDate(fixed) {
   globalThis.Date = FixedDate;
 }
 
-/** Dans la page : vrai quand la carte est peinte (canvas non vide), la tuile affichée, ou
- *  un onglet sans carte (Réglages, Entretien) affiché. */
-export function rendered(tile) {
-  const find = (root, selector) => {
-    const hit = root.querySelector(selector);
-    if (hit) return hit;
-    for (const el of root.querySelectorAll("*")) {
-      const inner = el.shadowRoot && find(el.shadowRoot, selector);
-      if (inner) return inner;
-    }
-    return null;
-  };
-  if (tile) return !!find(document, "ha-card .head");
-  const canvas = find(document, "canvas.base");
-  if (canvas) return canvas.width > 1;
-  return !!find(document, ".content.no-map");
+/**
+ * Page à préparer avant de l'ouvrir pour que la même interface donne les mêmes images : date et fuseau fixes,
+ * « moins d'animations » (l'interface coupe alors les siennes), vue 3D ou non. Renvoie la liste de ses erreurs,
+ * remplie au fur et à mesure.
+ */
+export async function preparePage(page, { date = README_DATE, tilt = false } = {}) {
+  const errors = watchErrors(page);
+  await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+  await page.emulateTimezone("Europe/Paris");
+  await page.evaluateOnNewDocument(freezeDate, Date.parse(date));
+  await page.evaluateOnNewDocument((on) => localStorage.setItem("dreame_control.tilt.demo", on ? "1" : "0"), tilt);
+  return errors;
 }
 
-/** Dans la page, après la mise en situation : liste des écarts avec ce qui est demandé
- *  (onglet actif, aucun message d'erreur, carte réellement peinte et pas d'une seule couleur). */
+// Les deux fonctions suivantes s'exécutent dans la page : deep() y est défini par la démo (demo.ts).
+
+/** Vrai quand la carte est peinte (canvas non vide), la tuile affichée, ou un onglet sans carte
+ *  (Réglages, Entretien) affiché. */
+export function rendered(tile) {
+  if (tile) return !!deep("ha-card .head");
+  const canvas = deep("canvas.base");
+  if (canvas) return canvas.width > 1;
+  return !!deep(".content.no-map");
+}
+
+/** Après la mise en situation : liste des écarts avec ce qui est demandé (onglet actif, aucun
+ *  message d'erreur, carte réellement peinte et pas d'une seule couleur). */
 export function checkShown(tab, tile) {
-  const find = (root, selector) => {
-    const hit = root.querySelector(selector);
-    if (hit) return hit;
-    for (const el of root.querySelectorAll("*")) {
-      const inner = el.shadowRoot && find(el.shadowRoot, selector);
-      if (inner) return inner;
-    }
-    return null;
-  };
   const issues = [];
   if (tab) {
-    const selected = find(document, `[role="tablist"] [role="tab"]:nth-child(${tab + 1})`);
+    const selected = deep(`[role="tablist"] [role="tab"]:nth-child(${tab + 1})`);
     if (selected?.getAttribute("aria-selected") !== "true") issues.push(`onglet ${tab} non affiché`);
   }
   // Message d'erreur affiché dans la page (réponse que la démo ne donne pas, panne d'un onglet ou du graphique).
-  const error = find(document, '.message.error, [role="alert"]');
+  const error = deep('.message.error, [role="alert"]');
   if (error) issues.push(`erreur affichée : ${error.textContent.trim()}`);
-  if (tile || find(document, ".content.no-map")) return issues;
-  const canvas = find(document, "canvas.base");
+  if (tile || deep(".content.no-map")) return issues;
+  const canvas = deep("canvas.base");
   if (!canvas) return [...issues, "carte absente"];
   const { width, height } = canvas;
   const data = canvas.getContext("2d").getImageData(0, 0, width, height).data;
@@ -128,7 +129,7 @@ export async function startServer() {
  * Erreurs de la page : exceptions, console.error, requêtes en échec, réponses HTTP en
  * erreur. Une capture avec une erreur est invalide.
  */
-export function watchErrors(page) {
+function watchErrors(page) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   // Les échecs de chargement y sont déjà traités, avec leur adresse, par les contrôles réseau.

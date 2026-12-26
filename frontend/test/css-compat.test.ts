@@ -41,8 +41,8 @@ describe("compatibilité CSS", () => {
 });
 
 describe("thème clair ou sombre", () => {
-  it("les champs suivent la page de Home Assistant, jamais le réglage de l'ordinateur", () => {
-    // « color-scheme: light dark » : icône d'horloge noire sur fond noir (HA en sombre, ordinateur en clair).
-    expect(FILES.filter((file) => read(file).includes("color-scheme"))).toEqual([]);
+  it("aucun style ne fixe color-scheme : les champs prennent celui que pose la vue (view-base.ts)", () => {
+    // « light dark » suivait le réglage de l'ordinateur : icône d'horloge noire sur fond noir.
+    expect(FILES.filter((file) => /color-scheme\s*:/.test(read(file)))).toEqual([]);
   });
 });

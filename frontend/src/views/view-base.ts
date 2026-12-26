@@ -14,7 +14,7 @@ import type { DcMapView, MapHoldDetail, MapTapDetail, RoomStates, ShapeTapDetail
 import "../map/map-view";
 import { MapModel, type Obstacle } from "../map/model";
 import { NativeFeed, nativeAllowed, nativeImageFor, sameNative, type NativeImage } from "../map/native-image";
-import { readPalette, themePaletteKey, type Palette, type SelectedTheme } from "../map/palette";
+import { isDarkTheme, readPalette, themePaletteKey, type Palette, type SelectedTheme } from "../map/palette";
 import { SmallerPreview } from "../map/smaller-preview";
 import type { Shape } from "../map/shapes";
 import "./clean-section";
@@ -200,7 +200,11 @@ export abstract class ViewBase extends DcElement {
       const key = themePaletteKey(themes, selected);
       if (key !== this._themeKey) {
         this._themeKey = key;
-        this._palette = readPalette(this, !!this.hass.themes?.darkMode);
+        const dark = isDarkTheme(this, !!themes?.darkMode);
+        this._palette = readPalette(this, dark);
+        // Champs du navigateur (icône d'horloge, listes ouvertes) : même thème que le texte, jamais
+        // le réglage de l'ordinateur, que HA leur laisse suivre avec certains thèmes personnalisés.
+        this.style.colorScheme = dark ? "dark" : "light";
       }
     }
   }

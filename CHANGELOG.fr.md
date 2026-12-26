@@ -2,7 +2,8 @@
 
 ## Non publié
 
-- **Champs d'heure et listes de choix** (Planning, Réglages) : clairs ou sombres comme le thème de Home Assistant, et non plus comme le réglage de l'ordinateur. Quand les deux étaient différents, l'icône d'horloge était noire sur fond noir, ou blanche sur fond blanc.
+- **Champs d'heure et listes de choix** (Planning, Réglages) : clairs ou sombres comme le thème affiché, et non plus comme le réglage de l'ordinateur. Quand les deux étaient différents, l'icône d'horloge était noire sur fond noir, ou blanche sur fond blanc.
+- **Carte avec un thème personnalisé** : ses couleurs suivent aussi un thème sombre qui ne déclare pas de variante sombre, ou le thème propre à une vue du tableau de bord. Les pièces restaient claires sur fond sombre (trajet presque invisible), ou sombres sur fond clair (murs presque invisibles).
 - **Démo en ligne** : les onglets Réglages et Entretien s'affichent en entier (un message d'erreur prenait la place d'une partie des Réglages ; les consommables et le graphique d'activité manquaient dans Entretien).
 - **Documentation** : en-tête animé du README (à la place du GIF), captures d'écran à jour ; README complété : séries de robots prises en charge, connexion locale réservée aux robots de l'appli Xiaomi Home, sauvegarde dans un fichier, entités et actions, ce qui est testé ou non, limites.
 

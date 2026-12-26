@@ -87,9 +87,12 @@ def test_both_languages_have_the_same_parts(page):
 
 
 @pytest.mark.parametrize("name", ["FEATURES.md", "FEATURES.fr.md"])
-def test_every_action_is_documented(name):
-    actions = set(yaml.safe_load((PACKAGE / "services.yaml").read_text(encoding="utf-8")))
-    assert actions - set(re.findall(r"`(?:dreame_control\.)?(\w+)`", _read(name))) == set()
+def test_documented_actions_are_the_real_ones(name):
+    registered = re.findall(r'async_register_entity_service\(\s*"(\w+)"', (PACKAGE / "vacuum.py").read_text(encoding="utf-8"))
+    described = yaml.safe_load((PACKAGE / "services.yaml").read_text(encoding="utf-8"))
+    # Zones basses : action enregistrée, mais que le pilote refuse toujours.
+    actions = {*registered, *described} - {"vacuum_set_low_lying_area"}
+    assert set(re.findall(r"`(?:dreame_control\.)?(vacuum_\w+)`", _read(name))) == actions
 
 
 @pytest.mark.parametrize("name", ["header.svg", "en/header.svg"])

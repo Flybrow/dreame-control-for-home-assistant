@@ -5,11 +5,11 @@
 [![English](https://img.shields.io/badge/lang-English-lightgrey)](README.md) [![Français](https://img.shields.io/badge/lang-Fran%C3%A7ais-blue)](README.fr.md) [![Démo en ligne](https://img.shields.io/badge/d%C3%A9mo-essayer%20en%20ligne-03a9f4)](https://flybrow.github.io/dreame-control-for-home-assistant/?lang=fr) [![HACS](https://img.shields.io/badge/HACS-Custom-41BDF5)](https://hacs.xyz/) [![Version](https://img.shields.io/github/v/release/Flybrow/dreame-control-for-home-assistant)](https://github.com/Flybrow/dreame-control-for-home-assistant/releases)
 
 Intégration Home Assistant gratuite et tout-en-un pour les aspirateurs robots
-Dreame (et des modèles MOVA, TROUVER et Xiaomi), avec une interface
-entièrement visuelle et une carte Lovelace : carte en direct, nettoyage par
-pièce ou par zone, éditeur de carte, programmations, réglages, entretien et
-historique — l'essentiel de l'appli mobile, aux couleurs de votre Home
-Assistant.
+Dreame (mais aussi MOVA, TROUVER et certains modèles Xiaomi), avec une
+interface entièrement visuelle et une carte Lovelace : carte en direct,
+nettoyage par pièce ou par zone, éditeur de carte, programmations, réglages,
+entretien et historique — l'essentiel de l'appli mobile, aux couleurs de votre
+Home Assistant.
 
 **[Essayer la démo en ligne](https://flybrow.github.io/dreame-control-for-home-assistant/?lang=fr)**
 dans votre navigateur (logement fictif, rien à installer).

@@ -78,7 +78,7 @@ const LENGTH = MARKS.at(-1).s;
 
 // --- Distance parcourue selon l'heure ---------------------------------------------------------------------
 
-/** Déjà parcouru au début de la boucle (cases) : trois allers et un bout, robot loin de l'étiquette du salon. */
+/** Déjà parcouru au début de la boucle (cases) : assez pour un tracé visible, le robot loin de l'étiquette du salon. */
 const HEAD_START = 138;
 /** Pièce finie quand l'écran des programmations s'en va. */
 export const RUN_END = TIMES.slides[2] + TIMES.slide;

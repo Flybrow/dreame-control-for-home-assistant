@@ -21,6 +21,8 @@ TLS = protocol.DreameVacuumDreameHomeCloudProtocol.DreameTLSSocket
 STRINGS = list(protocol.DREAME_STRINGS)
 NAME = "app.mt.eu.iot.dreame.tech"
 PEM = serialization.Encoding.PEM
+# Serveurs sur 127.0.0.1, seule adresse que les tests peuvent joindre.
+pytestmark = pytest.mark.usefixtures("socket_enabled")
 
 
 def _certificate(name, names=(), signer=None):

@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## Non publié
+
+- **Champs d'heure et listes de choix** (Planning, Réglages) : clairs ou sombres comme le thème de Home Assistant, et non plus comme le réglage de l'ordinateur. Quand les deux étaient différents, l'icône d'horloge était noire sur fond noir, ou blanche sur fond blanc.
+- **Démo en ligne** : les onglets Réglages et Entretien s'affichent en entier (un message d'erreur prenait la place d'une partie des Réglages ; les consommables et le graphique d'activité manquaient dans Entretien).
+- **Documentation** : en-tête animé du README (à la place du GIF), captures d'écran à jour ; README complété : séries de robots prises en charge, connexion locale réservée aux robots de l'appli Xiaomi Home, sauvegarde dans un fichier, entités et actions, ce qui est testé ou non, limites.
+
 ## 1.7.0 — 2026-12-26
 
 - **Correction — « Nettoyage terminé » en double après « Arrêter » ou « Retour à la base »** : pendant son retour, le robot annonce encore la tâche que Home Assistant vient d'arrêter, et un relevé demandé juste avant l'ordre pouvait arriver après lui. Dans les deux cas, le nettoyage semblait repartir (surface et durée remises à zéro), puis finir une deuxième fois. Il n'y a plus qu'une fin, même si le retour est mis en pause, ou le robot bloqué en chemin, puis repris ; un vrai départ pendant le retour est toujours vu.

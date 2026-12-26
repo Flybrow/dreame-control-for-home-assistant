@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Time fields and drop-down lists** (Schedules, Settings): light or dark like the Home Assistant theme, no longer like the computer's own setting. When the two differed, the clock icon was black on black, or white on white.
+- **Live demo**: the Settings and Care tabs are complete (an error message replaced part of Settings; the consumables and the activity chart were missing in Care).
+- **Documentation**: animated README header (instead of the GIF), up-to-date screenshots; README completed: supported robot series, local connection only for robots of the Xiaomi Home app, backup to a file, entities and actions, what is tested or not, limitations.
+
 ## 1.7.0 — 2026-12-26
 
 - **Fix — duplicate "Cleaning finished" after "Stop" or "Return to base"**: on its way back, the robot still reports the task Home Assistant has just ended, and a reading requested right before the order could arrive after it. In both cases the cleaning seemed to start again (area and duration reset), then to finish a second time. There is now a single end, even if the return is paused, or the robot gets stuck on the way, and then resumed; a real start on the way back is still seen.

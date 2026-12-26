@@ -39,8 +39,8 @@ limits, see the [README](README.md).
 - **All-in-one**: a single integration to install (through HACS); the robot
   driver is included.
 - **Accounts**: Dreamehome, Xiaomi Home, MOVAhome, TROUVER, or **local
-  connection** (robot IP address and token; without an account, the map is not
-  available).
+  connection** (robots of the Xiaomi Home app only: IP address and token;
+  without an account, the map is not available).
 - **Setup assistant**: region and verification code or captcha for Xiaomi
   accounts, choice of the robot among the account's devices, robot name,
   notification types, native map style (colours, icons, hidden elements,
@@ -522,9 +522,14 @@ Usable in automations and scripts (`dreame_control.*`):
 | Cleaning | `vacuum_clean_segment` (rooms), `vacuum_clean_zone`, `vacuum_clean_spot`, `vacuum_goto`, `vacuum_follow_path`, `vacuum_start_shortcut`, `vacuum_remote_control_move_step` |
 | Maps | `vacuum_request_map`, `vacuum_select_map`, `vacuum_rename_map`, `vacuum_delete_map`, `vacuum_backup_map`, `vacuum_restore_map`, `vacuum_restore_map_from_file`, `vacuum_save_temporary_map`, `vacuum_discard_temporary_map`, `vacuum_replace_temporary_map` |
 | Rooms | `vacuum_rename_segment`, `vacuum_merge_segments`, `vacuum_split_segments`, `vacuum_set_cleaning_sequence`, `vacuum_set_custom_cleaning`, `vacuum_set_segment_type`, `vacuum_set_hidden_segments`, `vacuum_set_floor_material`, `vacuum_set_mop_type` |
-| Zones and objects | `vacuum_set_restricted_zone`, `vacuum_set_walls`, `vacuum_set_carpet_area`, `vacuum_set_carpet_type`, `vacuum_set_custom_carpet_cleaning`, `vacuum_set_threshold`, `vacuum_set_virtual_threshold`, `vacuum_set_low_lying_area`, `vacuum_set_furniture`, `vacuum_set_curtain`, `vacuum_set_predefined_points`, `vacuum_set_router_position` |
+| Zones and objects | `vacuum_set_restricted_zone`, `vacuum_set_walls`, `vacuum_set_carpet_area`, `vacuum_set_carpet_type`, `vacuum_set_custom_carpet_cleaning`, `vacuum_set_threshold`, `vacuum_set_virtual_threshold`, `vacuum_set_furniture`, `vacuum_set_curtain`, `vacuum_set_predefined_points`, `vacuum_set_router_position` |
 | Other | `vacuum_reset_consumable`, `vacuum_rename_shortcut`, `vacuum_delete_shortcut`, `vacuum_set_obstacle_ignore`, `vacuum_install_voice_pack` |
 | Advanced | `vacuum_set_property`, `vacuum_call_action` (direct access to the robot's properties and actions) |
+
+Home Assistant's standard actions work too: `vacuum.start`, `vacuum.pause`,
+`vacuum.stop`, `vacuum.return_to_base`, `vacuum.locate`, and
+`vacuum.clean_area`, which cleans by Home Assistant area once your areas are
+linked to the robot's rooms.
 
 Those that change the map or the robot deeply (Maps except `vacuum_request_map`
 and `vacuum_select_map`; renaming, merging, splitting, hiding rooms, room type

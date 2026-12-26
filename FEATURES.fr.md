@@ -40,8 +40,8 @@ l'installation et les limites connues, voir le [README](README.fr.md).
 - **Tout-en-un** : une seule intégration à installer (via HACS), le
   pilote du robot est inclus.
 - **Comptes acceptés** : Dreamehome, Xiaomi Home, MOVAhome, TROUVER, ou
-  **connexion locale** (adresse IP et jeton du robot ; sans compte, la carte
-  n'est pas disponible).
+  **connexion locale** (robots de l'appli Xiaomi Home seulement : adresse IP et
+  jeton ; sans compte, la carte n'est pas disponible).
 - **Assistant d'installation** : région et code de vérification ou captcha
   des comptes Xiaomi, choix du robot parmi ceux du compte, nom du robot, types
   de notifications, style de la carte native (couleurs, icônes, éléments
@@ -560,9 +560,14 @@ Utilisables dans les automatisations et scripts (`dreame_control.*`) :
 | Nettoyage | `vacuum_clean_segment` (pièces), `vacuum_clean_zone`, `vacuum_clean_spot`, `vacuum_goto`, `vacuum_follow_path`, `vacuum_start_shortcut`, `vacuum_remote_control_move_step` |
 | Cartes | `vacuum_request_map`, `vacuum_select_map`, `vacuum_rename_map`, `vacuum_delete_map`, `vacuum_backup_map`, `vacuum_restore_map`, `vacuum_restore_map_from_file`, `vacuum_save_temporary_map`, `vacuum_discard_temporary_map`, `vacuum_replace_temporary_map` |
 | Pièces | `vacuum_rename_segment`, `vacuum_merge_segments`, `vacuum_split_segments`, `vacuum_set_cleaning_sequence`, `vacuum_set_custom_cleaning`, `vacuum_set_segment_type`, `vacuum_set_hidden_segments`, `vacuum_set_floor_material`, `vacuum_set_mop_type` |
-| Zones et objets | `vacuum_set_restricted_zone`, `vacuum_set_walls`, `vacuum_set_carpet_area`, `vacuum_set_carpet_type`, `vacuum_set_custom_carpet_cleaning`, `vacuum_set_threshold`, `vacuum_set_virtual_threshold`, `vacuum_set_low_lying_area`, `vacuum_set_furniture`, `vacuum_set_curtain`, `vacuum_set_predefined_points`, `vacuum_set_router_position` |
+| Zones et objets | `vacuum_set_restricted_zone`, `vacuum_set_walls`, `vacuum_set_carpet_area`, `vacuum_set_carpet_type`, `vacuum_set_custom_carpet_cleaning`, `vacuum_set_threshold`, `vacuum_set_virtual_threshold`, `vacuum_set_furniture`, `vacuum_set_curtain`, `vacuum_set_predefined_points`, `vacuum_set_router_position` |
 | Divers | `vacuum_reset_consumable`, `vacuum_rename_shortcut`, `vacuum_delete_shortcut`, `vacuum_set_obstacle_ignore`, `vacuum_install_voice_pack` |
 | Avancé | `vacuum_set_property`, `vacuum_call_action` (accès direct aux propriétés et actions du robot) |
+
+Les actions standard de Home Assistant marchent aussi : `vacuum.start`,
+`vacuum.pause`, `vacuum.stop`, `vacuum.return_to_base`, `vacuum.locate`, et
+`vacuum.clean_area`, qui nettoie selon vos pièces de Home Assistant une fois
+associées à celles du robot.
 
 Celles qui modifient la carte ou le robot en profondeur (Cartes sauf
 `vacuum_request_map` et `vacuum_select_map` ; renommer, fusionner, diviser,

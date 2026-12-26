@@ -33,9 +33,10 @@ Build, tests and checks. For the features, see the [README](README.md) and
   upstream code); `scripts/check.sh` and CI fail below the floors set in
   `frontend/vitest.config.mjs` and `.coveragerc`, to be raised when tests are
   added. A stuck Python test fails after 60 s (`pytest.ini`). A contract test
-  checks that every command and action called by the
-  interface exists on the server, and another that the CI workflow files are
-  valid.
+  checks that every command and action called by the interface exists on the
+  server, another that the CI workflow files are valid, and a third that the
+  documentation follows the code (version, actions, images, links, same parts
+  in French and English).
 - **Visual comparison** (CI, `visual` job): 13 demo-mode scenes
   (`frontend/demo/visual.mjs`) compared with the reference images in
   `frontend/visual/baseline/`; CI fails above 0.1 % of differing pixels, or above
@@ -50,9 +51,13 @@ Build, tests and checks. For the features, see the [README](README.md) and
   `&loading=1`…). The same demo is published online on GitHub Pages by
   `.github/workflows/demo.yml`, on every push to `main` that touches
   `frontend/` (or by hand from the Actions tab).
-  `BROWSER=<path to Chrome or Edge> npm run shots` regenerates the README
-  screenshots (French and English) and reports any JavaScript error, a blank
-  map or a wrong tab (`SHOTS_DIR=<folder>` to write elsewhere).
+- **README images**, after `npm run build`: `npm run shots` regenerates the
+  screenshots (French and English) and reports any JavaScript error, a blank map, an error message or a
+  wrong tab (`SHOTS_DIR=<folder>` to write elsewhere).
+  `python scripts/make_header.py` (with Pillow and uharfbuzz) regenerates the
+  animated header and `assets/social-preview.png`, the repository preview, to be
+  uploaded by hand in its GitHub settings. A windowless Chrome and the fonts are
+  downloaded the first time; `BROWSER=<path>` to use another browser.
 - `scripts/smoke_ha.py`: **read-only** check of a Home Assistant after an
   update (map, floor, conditions and last traces of every schedule of the
   Schedules tab, log); the map

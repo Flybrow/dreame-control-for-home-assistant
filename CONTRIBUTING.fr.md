@@ -34,8 +34,10 @@ sont les bienvenus dans les [issues](https://github.com/Flybrow/dreame-control-f
   les planchers fixés dans `frontend/vitest.config.mjs` et `.coveragerc`, à
   relever quand des tests sont ajoutés. Un test Python bloqué échoue au bout de
   60 s (`pytest.ini`). Un test de contrat vérifie que
-  chaque commande et action appelée par l'interface existe côté serveur, et un
-  autre que les fichiers de workflow du CI sont valides.
+  chaque commande et action appelée par l'interface existe côté serveur, un
+  autre que les fichiers de workflow du CI sont valides, et un troisième que la
+  documentation suit le code (version, actions, images, liens, mêmes parties en
+  français et en anglais).
 - **Comparaison visuelle** (CI, job `visual`) : 13 scènes du mode démo
   (`frontend/demo/visual.mjs`) comparées aux images de référence de
   `frontend/visual/baseline/` ; le CI échoue au-delà de 0,1 % de pixels
@@ -50,9 +52,14 @@ sont les bienvenus dans les [issues](https://github.com/Flybrow/dreame-control-f
   `&loading=1`…). La même démo est publiée en ligne sur GitHub Pages par
   `.github/workflows/demo.yml`, à chaque envoi sur `main` qui touche
   `frontend/` (ou à la main depuis l'onglet Actions).
-  `BROWSER=<chemin de Chrome ou Edge> npm run shots` régénère les captures du
-  README (français et anglais) et signale toute erreur JavaScript, une carte
-  vide ou un mauvais onglet (`SHOTS_DIR=<dossier>` pour écrire ailleurs).
+- **Images des README**, après `npm run build` : `npm run shots` régénère les
+  captures (français et anglais) et signale toute erreur JavaScript, une carte vide, un message
+  d'erreur ou un mauvais onglet (`SHOTS_DIR=<dossier>` pour écrire ailleurs).
+  `python scripts/make_header.py` (avec Pillow et uharfbuzz) régénère l'en-tête
+  animé et `assets/social-preview.png`, l'aperçu du dépôt, à envoyer à la main
+  dans ses réglages GitHub. Un Chrome sans fenêtre et les polices sont
+  téléchargés la première fois ; `BROWSER=<chemin>` pour utiliser un autre
+  navigateur.
 - `scripts/smoke_ha.py` : contrôle **en lecture seule** d'un Home Assistant
   après une mise à jour (carte, étage, conditions et dernières traces de toutes
   les programmations du Planning, journal) ; l'abonnement à la carte demande une carte au

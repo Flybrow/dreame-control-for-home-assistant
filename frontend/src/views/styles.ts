@@ -186,7 +186,6 @@ export const sectionStyles = css`
     border: 1px solid var(--divider-color);
     background: var(--card-background-color, #fff);
     color: var(--primary-text-color);
-    color-scheme: light dark;
   }
   .switch {
     position: relative;

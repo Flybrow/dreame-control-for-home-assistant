@@ -39,3 +39,10 @@ describe("compatibilité CSS", () => {
     expect(src).toMatch(/:host\(\[narrow\]\) \.content\.with-map/);
   });
 });
+
+describe("thème clair ou sombre", () => {
+  it("les champs suivent la page de Home Assistant, jamais le réglage de l'ordinateur", () => {
+    // « color-scheme: light dark » : icône d'horloge noire sur fond noir (HA en sombre, ordinateur en clair).
+    expect(FILES.filter((file) => read(file).includes("color-scheme"))).toEqual([]);
+  });
+});

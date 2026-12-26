@@ -1,5 +1,6 @@
-// Outils communs aux captures du mode démo (images du README : shots.mjs ; comparaison
-// visuelle du CI : visual.mjs) : serveur local, attente du dessin, contrôles de la page.
+// Outils communs aux captures du mode démo (images du README : shots.mjs, et son en-tête animé :
+// header/ ; comparaison visuelle du CI : visual.mjs) : serveur local, date fixe, attente du dessin,
+// contrôles de la page.
 
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -10,6 +11,21 @@ import { fileURLToPath } from "node:url";
 const DEMO = fileURLToPath(new URL(".", import.meta.url));
 const BUNDLE_DIR = resolve(DEMO, "../../custom_components/dreame_control/control/www");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".json": "application/json", ".svg": "image/svg+xml" };
+
+/** Dans la page, avant tout script : date fixe (le temps continue de s'écouler depuis ce point) : textes « dans 2 h »… stables. */
+export function freezeDate(fixed) {
+  const Real = Date;
+  const offset = fixed - Real.now();
+  class FixedDate extends Real {
+    constructor(...args) {
+      super(...(args.length ? args : [Real.now() + offset]));
+    }
+    static now() {
+      return Real.now() + offset;
+    }
+  }
+  globalThis.Date = FixedDate;
+}
 
 /** Dans la page : vrai quand la carte est peinte (canvas non vide), la tuile affichée, ou
  *  un onglet sans carte (Réglages, Entretien) affiché. */
@@ -30,7 +46,7 @@ export function rendered(tile) {
 }
 
 /** Dans la page, après la mise en situation : liste des écarts avec ce qui est demandé
- *  (onglet actif, carte réellement peinte et pas d'une seule couleur). */
+ *  (onglet actif, aucun message d'erreur, carte réellement peinte et pas d'une seule couleur). */
 export function checkShown(tab, tile) {
   const find = (root, selector) => {
     const hit = root.querySelector(selector);
@@ -46,6 +62,9 @@ export function checkShown(tab, tile) {
     const selected = find(document, `[role="tablist"] [role="tab"]:nth-child(${tab + 1})`);
     if (selected?.getAttribute("aria-selected") !== "true") issues.push(`onglet ${tab} non affiché`);
   }
+  // Message d'erreur affiché dans la page (réponse que la démo ne donne pas, panne d'un onglet ou du graphique).
+  const error = find(document, '.message.error, [role="alert"]');
+  if (error) issues.push(`erreur affichée : ${error.textContent.trim()}`);
   if (tile || find(document, ".content.no-map")) return issues;
   const canvas = find(document, "canvas.base");
   if (!canvas) return [...issues, "carte absente"];

@@ -5,17 +5,15 @@
 //
 // Les références sont produites sur le CI (Linux, polices et Chrome du CI) : des captures
 // faites sous Windows ou macOS diffèrent toujours un peu (polices). En cas d'écart voulu,
-// scripts/visual_baseline.sh reprend les captures du CI comme références. Chrome est celui
-// de Puppeteer, à version fixe (BROWSER=<chemin> pour en utiliser un autre). Résultats
-// (capture, différence) : frontend/visual/out/.
+// scripts/visual_baseline.sh reprend les captures du CI comme références. Chrome est à
+// version fixe (browser.mjs). Résultats (capture, différence) : frontend/visual/out/.
 
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Browser, computeExecutablePath, install } from "@puppeteer/browsers";
-import puppeteer, { PUPPETEER_REVISIONS } from "puppeteer-core";
-import { checkShown, rendered, startServer, watchErrors } from "./harness.mjs";
+import { launchBrowser } from "./browser.mjs";
+import { checkShown, freezeDate, rendered, startServer, watchErrors } from "./harness.mjs";
 import { compare } from "./visual-compare.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -44,38 +42,11 @@ const SCENES = [
   ["tile-light", "dark=0&tile=1", 420, 140, { tile: true }],
 ];
 
-/** Date fixe (le temps continue de s'écouler depuis ce point) : textes « dans 2 h »… stables. */
-function freezeDate(fixed) {
-  const Real = Date;
-  const offset = fixed - Real.now();
-  class FixedDate extends Real {
-    constructor(...args) {
-      super(...(args.length ? args : [Real.now() + offset]));
-    }
-    static now() {
-      return Real.now() + offset;
-    }
-  }
-  globalThis.Date = FixedDate;
-}
-
-async function browserPath() {
-  if (process.env.BROWSER) return process.env.BROWSER;
-  const cacheDir = join(ROOT, ".cache", "browsers");
-  const buildId = PUPPETEER_REVISIONS["chrome-headless-shell"];
-  const options = { browser: Browser.CHROMEHEADLESSSHELL, buildId, cacheDir };
-  if (!existsSync(computeExecutablePath(options))) await install(options);
-  return computeExecutablePath(options);
-}
-
 await rm(OUT, { recursive: true, force: true });
 await mkdir(OUT, { recursive: true });
 await mkdir(BASELINE, { recursive: true });
 const server = await startServer();
-// CI (Ubuntu 24.04) : AppArmor interdit le bac à sable de ce Chrome téléchargé ; la page
-// servie est locale et de confiance.
-const args = ["--font-render-hinting=none", ...(process.env.CI ? ["--no-sandbox"] : [])];
-const browser = await puppeteer.launch({ executablePath: await browserPath(), headless: true, args });
+const browser = await launchBrowser({ args: ["--font-render-hinting=none"] });
 const failures = [];
 for (const [name, query, width, height, opts = {}] of SCENES) {
   const page = await browser.newPage();

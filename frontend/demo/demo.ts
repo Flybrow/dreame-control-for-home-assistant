@@ -5,6 +5,7 @@ import "../src/index";
 import type { HassEntity, HomeAssistant } from "../src/ha-types";
 import { buildConfig, newSchedule } from "../src/views/automations";
 import { fakeMap, localZones, PLAN_SIZE, ROOMS, roomName, roomNamesIn } from "./fake-map";
+import { fakeStatistics } from "./fake-stats";
 
 const params = new URLSearchParams(location.search);
 const dark = params.get("dark") !== "0";
@@ -109,16 +110,17 @@ const states: Record<string, HassEntity> = Object.fromEntries(
     ent("switch.robot_child_lock", "off", { name: tr("Verrouillage enfant", "Child lock") }),
     ent("switch.robot_cleaning_sequence", "off", { name: tr("Ordre de nettoyage", "Cleaning sequence") }),
     ent("number.robot_volume", "60", { min: 0, max: 100, step: 1, unit_of_measurement: "%", name: "Volume" }),
-    ent("sensor.robot_main_brush_left", "82", { name: tr("Brosse principale", "Main brush") }),
-    ent("sensor.robot_main_brush_time_left", "246", { name: tr("Temps restant brosse principale", "Main brush time left") }),
-    ent("sensor.robot_side_brush_left", "41", { name: tr("Brosse latérale", "Side brush") }),
-    ent("sensor.robot_side_brush_time_left", "82", { name: tr("Temps restant brosse latérale", "Side brush time left") }),
-    ent("sensor.robot_filter_left", "9", { name: tr("Filtre", "Filter") }),
-    ent("sensor.robot_filter_time_left", "14", { name: tr("Temps restant filtre", "Filter time left") }),
-    ent("sensor.robot_total_cleaned_area", "4210", { name: tr("Surface totale", "Total area") }),
-    ent("sensor.robot_total_cleaning_time", "5130", { name: tr("Durée totale", "Total time") }),
-    ent("sensor.robot_cleaning_count", "127", { name: tr("Nettoyages", "Cleanings") }),
-    ent("sensor.robot_first_cleaning_date", "2026-03-01T08:00:00+00:00", { name: tr("Premier nettoyage", "First cleaning") }),
+    ent("sensor.robot_main_brush_left", "82", { unit_of_measurement: "%", name: tr("Brosse principale", "Main brush") }),
+    ent("sensor.robot_main_brush_time_left", "246", { unit_of_measurement: "h", name: tr("Temps restant brosse principale", "Main brush time left") }),
+    ent("sensor.robot_side_brush_left", "41", { unit_of_measurement: "%", name: tr("Brosse latérale", "Side brush") }),
+    ent("sensor.robot_side_brush_time_left", "82", { unit_of_measurement: "h", name: tr("Temps restant brosse latérale", "Side brush time left") }),
+    ent("sensor.robot_filter_left", "9", { unit_of_measurement: "%", name: tr("Filtre", "Filter") }),
+    ent("sensor.robot_filter_time_left", "14", { unit_of_measurement: "h", name: tr("Temps restant filtre", "Filter time left") }),
+    // Totaux supérieurs à ceux du graphique d'activité sur douze mois (fake-stats.ts).
+    ent("sensor.robot_total_cleaned_area", "8943", { name: tr("Surface totale", "Total area") }),
+    ent("sensor.robot_total_cleaning_time", "10840", { name: tr("Durée totale", "Total time") }),
+    ent("sensor.robot_cleaning_count", "271", { name: tr("Nettoyages", "Cleanings") }),
+    ent("sensor.robot_first_cleaning_date", "2025-10-18T08:00:00+00:00", { name: tr("Premier nettoyage", "First cleaning") }),
     ent("sensor.robot_cleaning_history", "", { ...history, name: tr("Historique", "History") }),
     ent("sensor.robot_error", "no_error", { name: tr("Erreur", "Error") }),
     ent("person.alex", "home", { friendly_name: "Alex", user_id: "demo-alex" }),
@@ -196,6 +198,16 @@ const setLocal = (floor: unknown, key: string, value: unknown) => {
   localChanged();
 };
 
+/** Réglages Dreame Control (notifications, seuil d'usure…), gardés le temps de la visite. */
+let settings: Record<string, unknown> = {
+  notify_targets: ["mobile_app_alex"],
+  notify_finished: true,
+  notify_error: true,
+  notify_consumable: false,
+  todo_entity: null,
+  consumable_threshold: 10,
+};
+
 const hass: HomeAssistant = {
   states,
   // Démo : toutes les fonctions (administrateur).
@@ -252,6 +264,15 @@ const hass: HomeAssistant = {
         return { map: fakeMap(true, 20), names: roomNames } as T;
       case "dreame_control/maps/list":
         return { maps: [{ map_id: 1, map_index: 1, custom_name: tr("Rez-de-chaussée", "Ground floor"), selected: true, recovery: [] }], multi_map: false, can_recover: true, running: false } as T;
+      case "dreame_control/settings/get":
+        return { settings, notify_services: ["mobile_app_alex"], todo_entities: [] } as T;
+      case "dreame_control/settings/set":
+        settings = { ...settings, ...(msg.settings as Record<string, unknown>) };
+        return settings as T;
+      case "dreame_control/migration/plan":
+        return { available: false, renames: [] } as T;
+      case "recorder/statistics_during_period":
+        return fakeStatistics(msg.statistic_ids as string[], msg.period) as T;
       case "dreame_control/local_map/background":
         setLocal(msg.floor, "background", msg.background);
         return null as T;
@@ -302,6 +323,8 @@ const hass: HomeAssistant = {
 };
 
 document.body.classList.toggle("dark", dark);
+// Champs et barres de défilement du navigateur : clairs ou sombres comme le thème, ce que fait Home Assistant.
+document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')!.content = dark ? "dark" : "light";
 // <ha-card> de HA, réduit à son apparence (fond, coins, ombre) : la carte et la tuile de la démo.
 if (!customElements.get("ha-card")) {
   customElements.define(

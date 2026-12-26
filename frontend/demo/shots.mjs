@@ -1,8 +1,8 @@
 // Captures du mode démo (logement fictif) : contrôle visuel de chaque onglet et
 // images du README, en français (assets/) et en anglais (assets/en/).
 //
-//   npm run build && BROWSER="<chemin de Chrome ou Edge>" npm run shots
-//   (SHOTS_DIR=<dossier> pour écrire ailleurs que dans assets/)
+//   npm run build && npm run shots
+//   (SHOTS_DIR=<dossier> pour écrire ailleurs que dans assets/ ; navigateur : browser.mjs)
 //
 // Les erreurs JavaScript de la page sont affichées : une capture sans erreur et
 // regardée à l'œil fait partie des vérifications avant chaque commit.
@@ -10,7 +10,8 @@
 import { mkdir, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import puppeteer from "puppeteer-core";
+import { launchBrowser } from "./browser.mjs";
+import { useRoboto } from "./fonts.mjs";
 import { checkShown, rendered, startServer, watchErrors } from "./harness.mjs";
 
 const DEMO = fileURLToPath(new URL(".", import.meta.url));
@@ -19,7 +20,6 @@ const ASSETS = process.env.SHOTS_DIR ? resolve(process.env.SHOTS_DIR) : resolve(
 
 // nom, paramètres de la démo, largeur, hauteur, vue 3D, éléments à toucher avant la capture
 const SHOTS = [
-  ["clean-dark", "dark=1&rooms=2,4", 1280, 760],
   ["editor-dark", "dark=1&tab=1&tool=1", 1280, 760],
   // Sections repliées à l'ouverture : celle de Home Assistant dépliée pour montrer la liste.
   ["planning-light", "dark=0&tab=2", 1280, 760, false, ["dc-schedules-section >>> button.fold"]],
@@ -32,17 +32,18 @@ const SHOTS = [
 const server = await startServer();
 const port = server.port;
 
-const browser = await puppeteer.launch({ executablePath: process.env.BROWSER, headless: true });
 let failed = false;
 for (const lang of ["fr", "en"]) {
   const dir = lang === "fr" ? ASSETS : join(ASSETS, lang);
   await mkdir(dir, { recursive: true });
+  const browser = await launchBrowser({ lang });
   for (const [name, query, width, height, tilt, clicks = []] of SHOTS) {
     const page = await browser.newPage();
     await page.setViewport({ width, height, deviceScaleFactor: 2 });
     const errors = watchErrors(page);
     await page.evaluateOnNewDocument((t) => localStorage.setItem("dreame_control.tilt.demo", t ? "1" : "0"), !!tilt);
     await page.goto(`http://localhost:${port}/index.html?static=1&lang=${lang}&${query}`, { waitUntil: "networkidle0" });
+    await useRoboto(page);
     // Attendre que l'interface soit réellement dessinée (carte peinte, ou tuile affichée).
     try {
       await page.waitForFunction(rendered, { timeout: 15_000, polling: 200 }, query.includes("tile=1"));
@@ -72,7 +73,7 @@ for (const lang of ["fr", "en"]) {
       console.log(`${lang}/${name}`);
     }
   }
+  await browser.close();
 }
-await browser.close();
 server.close();
 process.exit(failed ? 1 : 0);

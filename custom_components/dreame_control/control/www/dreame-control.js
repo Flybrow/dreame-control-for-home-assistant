@@ -1166,7 +1166,6 @@ function vt(t,e){return(e,s,o)=>((t,e,s)=>(s.configurable=!0,s.enumerable=!0,Ref
     border: 1px solid var(--divider-color);
     background: var(--card-background-color, #fff);
     color: var(--primary-text-color);
-    color-scheme: light dark;
   }
   .switch {
     position: relative;

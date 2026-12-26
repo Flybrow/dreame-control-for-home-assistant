@@ -213,10 +213,12 @@ def test_protocol_strings_in_plain_text_and_captcha_timeout():
     from custom_components.dreame_control.dreame import protocol
 
     assert isinstance(protocol.DREAME_STRINGS, tuple) and all(isinstance(s, str) for s in protocol.DREAME_STRINGS)
-    assert len(protocol.DREAME_STRINGS) == 91
+    assert len(protocol.DREAME_STRINGS) == 103
     assert protocol.DREAME_STRINGS[0] == ".iot.dreame.tech"
     assert protocol.DREAME_STRINGS[50] == ".iot.mova-tech.com"
     assert protocol.DREAME_STRINGS[52] == ".iot.trouver-tech.com"
+    # Serveur MQTT de l'appli (v2.0.4) et recherche de son adresse (v2.0.5).
+    assert protocol.DREAME_STRINGS[91:93] == ("app.mt.", "223.6.6.6")
     source = Path(protocol.__file__).read_text(encoding="utf-8")
     assert "b64decode(DREAME_STRINGS)" not in source
     assert "session.get(url, timeout=10)" in source
@@ -270,6 +272,8 @@ def test_mqtt_broker_certificate_must_name_the_server():
 
     broker = leaf("iot.dreame.tech", "*.mt.eu.iot.dreame.tech", "*.mt.us.iot.dreame.tech")
     assert verify(broker, "10000.mt.eu.iot.dreame.tech") is not None
+    # Serveur de l'appli, utilisé depuis la v2.0.4 de l'amont.
+    assert verify(broker, "app.mt.eu.iot.dreame.tech") is not None
     # Autre nom : refusé (le chemin public refuse ensuite cette chaîne privée).
     with pytest.raises(ConnectionError, match="certificate verify failed"):
         verify(broker, "10000.mt.cn.iot.example.com")

@@ -446,7 +446,9 @@ def patch_coordinator() -> None:
 
 
 # Clés publiques (SHA-256 du SPKI) des serveurs MQTT de Dreame, relevées le 2026-12-14 sur
-# 10000.mt.{eu,us,cn,sg,ru,kr}.iot.dreame.tech:19973 (deux certificats, valables jusqu'en 2969).
+# 10000.mt.{eu,us,cn,sg,ru,kr}.iot.dreame.tech:19973 (deux certificats, valables jusqu'en 2969),
+# identiques le 2026-12-26 sur app.mt.<région>, le serveur de l'appli que l'amont utilise
+# depuis la v2.0.4 (leurs certificats portent aussi *.mt.<région>.iot.dreame.tech).
 DREAME_BROKER_KEYS = (
     "d2cc0ec42dce1791e397c6e39b28b710fd5e6e1184fee4b992d38ee48b165f5d",
     "b28016476bd01d8d79be7030be6228f74735342abdcc86bed539664c243a4f52",
@@ -489,6 +491,76 @@ def check_broker_name(t: str) -> str:
     )
 
 
+def broker_address(t: str) -> str:
+    """Adresse du serveur MQTT (v2.0.5) : l'amont la demande au DNS HTTP qu'utilise l'appli
+    Dreamehome (Dreame peut ainsi déplacer son serveur), puis la garde. Deux compléments :
+    - une adresse locale donnée par le DNS du réseau (cloud local, réécriture Pi-hole ou
+      AdGuard, VPN) reste prioritaire, l'amont la contournait (Tasshack/dreame-vacuum#2027) ;
+    - adresse qui ne répond plus (serveur déplacé) : le DNS du réseau prend le relais, au lieu
+      de tentatives sans fin sur la même adresse jusqu'au rechargement de l'intégration.
+    L'identité du serveur ne dépend pas de l'adresse : son certificat est toujours vérifié."""
+    t = replace_once(
+        t,
+        "from .types import RestartableTimer\n",
+        "from .types import RestartableTimer\n"
+        "\n\n"
+        "def _set_by_local_dns(host: str) -> bool:\n"
+        '    """Le DNS du réseau donne à ce nom une adresse non publique (cloud local, réécriture)."""\n'
+        "    try:\n"
+        "        found = {info[4][0].partition(\"%\")[0] for info in socket.getaddrinfo(host, None)}\n"
+        "    except OSError:\n"
+        "        return False\n"
+        "    return bool(found) and not any(ipaddress.ip_address(address).is_global for address in found)\n\n",
+        "protocol.py",
+    )
+    t = replace_once(t, "import hashlib\n", "import hashlib\nimport ipaddress\n", "protocol.py")
+    t = replace_once(
+        t,
+        "                                response = requests.get(\n"
+        '                                    f"https://{s[92]}{s[95]}",\n',
+        "                                response = not _set_by_local_dns(host_name) and requests.get(\n"
+        '                                    f"https://{s[92]}{s[95]}",\n',
+        "protocol.py",
+    )
+    t = replace_once(
+        t,
+        "                                if response.status_code == 200:\n"
+        "                                    for answer in reversed(response.json().get(s[102], [])):\n",
+        "                                if response and response.status_code == 200:\n"
+        "                                    for answer in reversed(response.json().get(s[102], [])):\n",
+        "protocol.py",
+    )
+    return replace_once(
+        t,
+        "            return DreameVacuumDreameHomeCloudProtocol.DreameTLSSocket(\n"
+        '                getattr(self, "_resolved_ip", None) or self._host,\n'
+        "                int(self._port),\n"
+        "                self._host,\n"
+        '                getattr(self, "_connect_timeout", 15) or 15,\n'
+        "                self._userdata._strings,\n"
+        "                private_ca=True,\n"
+        "            ).connect()\n",
+        "            def connect(address):\n"
+        "                return DreameVacuumDreameHomeCloudProtocol.DreameTLSSocket(\n"
+        "                    address,\n"
+        "                    int(self._port),\n"
+        "                    self._host,\n"
+        '                    getattr(self, "_connect_timeout", 15) or 15,\n'
+        "                    self._userdata._strings,\n"
+        "                    private_ca=True,\n"
+        "                ).connect()\n"
+        "\n"
+        '            resolved = getattr(self, "_resolved_ip", None)\n'
+        "            if resolved:\n"
+        "                try:\n"
+        "                    return connect(resolved)\n"
+        "                except OSError as ex:\n"
+        '                    _LOGGER.debug("Device client: no answer from %s (%s), using the system DNS", resolved, ex)\n'
+        "            return connect(self._host)\n",
+        "protocol.py",
+    )
+
+
 def captcha_timeout(t: str) -> str:
     """Image du captcha Xiaomi : un délai, comme les autres requêtes (sans lui, un serveur qui ne
     répond pas bloque un fil de l'exécuteur indéfiniment pendant la configuration)."""
@@ -527,7 +599,7 @@ def plain_strings(t: str) -> str:
 
 
 def patch_protocol() -> None:
-    edit(WORK / "dreame" / "protocol.py", lambda t: plain_strings(captcha_timeout(check_broker_name(t))))
+    edit(WORK / "dreame" / "protocol.py", lambda t: plain_strings(captcha_timeout(broker_address(check_broker_name(t)))))
 
 
 def patch_device() -> None:
@@ -591,6 +663,38 @@ def patch_device() -> None:
             '                    "value": str(schedule_id),\n',
             "dreame/device.py",
         )
+        # Comptes Dreame / Mova, robot au repos : la v2.0.5 relit son état dans le cloud toutes les
+        # 10 s, même endormi à sa base (régression reconnue par l'amont, Tasshack/dreame-vacuum#2029).
+        # Une lecture par minute suffit à rattraper un message perdu. En activité (et une minute
+        # après), pendant une sauvegarde de carte ou après la remise à zéro d'un consommable :
+        # inchangé.
+        t = replace_once(
+            t,
+            "        self._last_active: float = 0  # Last active state change time\n",
+            "        self._last_active: float = 0  # Last active state change time\n"
+            "        self._last_resting_poll: float | None = None  # Last forced read of a resting robot\n",
+            "dreame/device.py",
+        )
+        t = replace_once(
+            t,
+            "            if forced_properties:\n"
+            "                force_request_properties = True\n",
+            "            if not (\n"
+            "                recently_active\n"
+            "                or self._consumable_change\n"
+            "                or self.status.map_backup_status\n"
+            "                or self.status.map_recovery_status\n"
+            "            ):\n"
+            "                tick = time.monotonic()\n"
+            "                if self._last_resting_poll is not None and tick - self._last_resting_poll < 60:\n"
+            "                    forced_properties = []\n"
+            "                elif forced_properties:\n"
+            "                    self._last_resting_poll = tick\n"
+            "\n"
+            "            if forced_properties:\n"
+            "                force_request_properties = True\n",
+            "dreame/device.py",
+        )
         # Restauration sans réponse du robot : l'amont lit response[0] même quand response
         # vaut None (TypeError incompréhensible) ; il lève maintenant son vrai refus.
         return replace_once(
@@ -602,7 +706,93 @@ def patch_device() -> None:
             "dreame/device.py",
         )
 
-    edit(WORK / "dreame" / "device.py", fn)
+    edit(WORK / "dreame" / "device.py", lambda t: end_task_once(fn(t)))
+
+
+def end_task_once(t: str) -> str:
+    """Tâche arrêtée ou robot renvoyé à la base depuis HA : une seule fin.
+
+    Le pilote note tout de suite la tâche comme terminée. Deux relevés la relançaient ensuite
+    (faux départ : surface et durée remises à zéro, puis « Nettoyage terminé » une 2e fois) :
+    - pendant son retour, le robot annonce encore son ancienne tâche jusqu'à son arrivée
+      (D10 Plus, 2026-12-22 : terminé 19:44:17, « nettoyage » 19:44:24, terminé 19:44:50) ;
+    - un relevé demandé avant l'ordre et reçu après décrit l'état d'avant. L'amont écarte déjà
+      ceux qu'un message du robot a dépassés (_push_time) : même règle après un ordre."""
+    t = replace_once(
+        t,
+        '                value = prop["value"]\n'
+        "                dirty = self._dirty_data.get(did)\n",
+        '                value = prop["value"]\n'
+        "                if did == DreameVacuumProperty.TASK_STATUS.value and self._repeats_ended_task(value, properties):\n"
+        "                    continue\n"
+        "                dirty = self._dirty_data.get(did)\n",
+        "dreame/device.py",
+    )
+    t = replace_once(
+        t,
+        "    def _update_status(self, task_status: DreameVacuumTaskStatus, status: DreameVacuumStatus) -> None:\n"
+        '        """Update status properties on memory for map renderer to update the image before action is sent to the device."""\n',
+        "    def _repeats_ended_task(self, value: Any, properties: list) -> bool:\n"
+        '        """Tâche déjà terminée ici, encore annoncée par le robot qui rentre à sa base."""\n'
+        "        if self.data.get(DreameVacuumProperty.TASK_STATUS.value) != DreameVacuumTaskStatus.COMPLETED.value:\n"
+        "            return False\n"
+        "        if value not in ENDED_TASK_REPEATS:\n"
+        "            return False\n"
+        "        status = self.data.get(DreameVacuumProperty.STATUS.value)\n"
+        "        for prop in properties:\n"
+        '            if isinstance(prop, dict) and str(prop.get("did")) == str(DreameVacuumProperty.STATUS.value):\n'
+        '                status = prop.get("value", status)\n'
+        "        return status == DreameVacuumStatus.BACK_HOME.value\n"
+        "\n"
+        "    def _ignore_older_readings(self) -> None:\n"
+        '        """Ordre donné au robot : un relevé demandé avant décrit l\'état d\'avant."""\n'
+        "        now = time.monotonic()\n"
+        "        for prop in (DreameVacuumProperty.STATE, DreameVacuumProperty.STATUS, DreameVacuumProperty.TASK_STATUS):\n"
+        "            self._push_time[prop.value] = now\n"
+        "\n"
+        "    def _update_status(self, task_status: DreameVacuumTaskStatus, status: DreameVacuumStatus) -> None:\n"
+        '        """Update status properties on memory for map renderer to update the image before action is sent to the device."""\n'
+        "        self._ignore_older_readings()\n",
+        "dreame/device.py",
+    )
+    t = replace_once(
+        t,
+        "        if self.status.started or (not self.status.started and self.status.returning_paused):\n"
+        "            self._update_property(DreameVacuumProperty.TASK_STATUS, DreameVacuumTaskStatus.COMPLETED.value)\n",
+        "        self._ignore_older_readings()\n"
+        "        if self.status.started or (not self.status.started and self.status.returning_paused):\n"
+        "            self._update_property(DreameVacuumProperty.TASK_STATUS, DreameVacuumTaskStatus.COMPLETED.value)\n",
+        "dreame/device.py",
+    )
+    return replace_once(
+        t,
+        "\n\nclass DreameVacuumDevice:\n",
+        "\n"
+        "# Tâches qu'un robot renvoyé à sa base peut encore annoncer pendant son retour.\n"
+        "ENDED_TASK_REPEATS = frozenset(\n"
+        "    status.value\n"
+        "    for status in (\n"
+        "        DreameVacuumTaskStatus.AUTO_CLEANING,\n"
+        "        DreameVacuumTaskStatus.ZONE_CLEANING,\n"
+        "        DreameVacuumTaskStatus.SEGMENT_CLEANING,\n"
+        "        DreameVacuumTaskStatus.SPOT_CLEANING,\n"
+        "        DreameVacuumTaskStatus.AUTO_CLEANING_PAUSED,\n"
+        "        DreameVacuumTaskStatus.ZONE_CLEANING_PAUSED,\n"
+        "        DreameVacuumTaskStatus.SEGMENT_CLEANING_PAUSED,\n"
+        "        DreameVacuumTaskStatus.SPOT_CLEANING_PAUSED,\n"
+        "        DreameVacuumTaskStatus.MOPPING_PAUSED,\n"
+        "        DreameVacuumTaskStatus.AUTO_MOPPING_PAUSED,\n"
+        "        DreameVacuumTaskStatus.ZONE_MOPPING_PAUSED,\n"
+        "        DreameVacuumTaskStatus.SEGMENT_MOPPING_PAUSED,\n"
+        "        DreameVacuumTaskStatus.DOCKING_PAUSED,\n"
+        "        DreameVacuumTaskStatus.AUTO_DOCKING_PAUSED,\n"
+        "        DreameVacuumTaskStatus.ZONE_DOCKING_PAUSED,\n"
+        "        DreameVacuumTaskStatus.SEGMENT_DOCKING_PAUSED,\n"
+        "    )\n"
+        ")\n"
+        "\n\nclass DreameVacuumDevice:\n",
+        "dreame/device.py",
+    )
 
 
 def mask_secrets(t: str) -> str:

@@ -1,6 +1,7 @@
 import logging
 import random
 import hashlib
+import ipaddress
 import json
 import base64
 import hmac
@@ -10,7 +11,6 @@ import queue
 import copy
 import os
 import socket
-import ssl
 import struct
 import warnings
 import errno
@@ -38,6 +38,16 @@ import re
 
 from .exceptions import DeviceException
 from .types import RestartableTimer
+
+
+def _set_by_local_dns(host: str) -> bool:
+    """Le DNS du réseau donne à ce nom une adresse non publique (cloud local, réécriture)."""
+    try:
+        found = {info[4][0].partition("%")[0] for info in socket.getaddrinfo(host, None)}
+    except OSError:
+        return False
+    return bool(found) and not any(ipaddress.ip_address(address).is_global for address in found)
+
 
 # Chaînes du protocole cloud (adresses, identifiants client de l'appli, en-têtes), en clair.
 DREAME_STRINGS: Final = (
@@ -132,6 +142,18 @@ DREAME_STRINGS: Final = (
     'accept-encoding',
     'cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c',
     'mqtt',
+    'app.mt.',
+    '223.6.6.6',
+    'name',
+    'ak',
+    '/resolve',
+    '161825',
+    '1618250bea6ac1a5814f3b862be45fa9131517',
+    'key',
+    '161825_28929711599350784',
+    'ts',
+    'uid',
+    'Answer',
 )
 
 DREAME_CLIENT_ROOT_CA: Final = b"""-----BEGIN CERTIFICATE-----
@@ -296,9 +318,11 @@ class DreameVacuumDreameHomeCloudProtocol:
                         certs = []
                         with warnings.catch_warnings():
                             warnings.simplefilter("ignore", CryptographyDeprecationWarning)
-                            for der in ssl.create_default_context(cafile=certifi.where()).get_ca_certs(True):
+                            for pem in re.findall(
+                                r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", certifi.contents(), re.S
+                            ):
                                 try:
-                                    certs.append(x509.load_der_x509_certificate(der))
+                                    certs.append(x509.load_pem_x509_certificate(pem.encode()))
                                 except ValueError:
                                     pass
                         cls._store = Store(certs)
@@ -797,10 +821,23 @@ class DreameVacuumDreameHomeCloudProtocol:
 
     class DreameClient(Client):
         def _create_socket_connection(self):
-            timeout = getattr(self, "_connect_timeout", 15) or 15
-            return DreameVacuumDreameHomeCloudProtocol.DreameTLSSocket(
-                self._host, int(self._port), self._host, timeout, self._userdata._strings, private_ca=True
-            ).connect()
+            def connect(address):
+                return DreameVacuumDreameHomeCloudProtocol.DreameTLSSocket(
+                    address,
+                    int(self._port),
+                    self._host,
+                    getattr(self, "_connect_timeout", 15) or 15,
+                    self._userdata._strings,
+                    private_ca=True,
+                ).connect()
+
+            resolved = getattr(self, "_resolved_ip", None)
+            if resolved:
+                try:
+                    return connect(resolved)
+                except OSError as ex:
+                    _LOGGER.debug("Device client: no answer from %s (%s), using the system DNS", resolved, ex)
+            return connect(self._host)
 
         def _packet_queue(self, command, packet, *args, **kwargs):
             if command == 0x10:
@@ -1138,6 +1175,12 @@ class DreameVacuumDreameHomeCloudProtocol:
             self._client_connected = False
             _LOGGER.warning("Device client reconnect failed! Retrying...")
 
+    def _subscribe_timeout_task(self):
+        self._reconnect_timer_cancel()
+        _LOGGER.warning("Device client subscription timed out")
+        DreameVacuumDreameHomeCloudProtocol._on_client_disconnect(self._client, self, 1)
+        self._client_queue.put((self._client.reconnect, None))
+
     def _set_client_key(self) -> bool:
         if self._client_key != self._key:
             self._client_key = self._key
@@ -1167,16 +1210,11 @@ class DreameVacuumDreameHomeCloudProtocol:
         self._reconnect_timer_cancel()
         if rc == 0:
             self._client_established = True
-            if not self._client_connected:
-                self._client_connected = True
-                _LOGGER.info("Connected to the device client")
-            if (
-                self._country == "kr"
-            ):  ## Devices that are connected to KR server still use SG topic (until Dreame adds KR server to the device firmware)
-                self._client.subscribe(f"/{self._strings[6]}/{self._did}/{self._uid}/{self._model}/sg/")
-            client.subscribe(f"/{self._strings[6]}/{self._did}/{self._uid}/{self._model}/{self._country}/")
-            if self._connected_callback:
-                self._client_queue.put((self._connected_callback, None))
+            client.subscribe(f"/{self._strings[6]}/{self._did}/{self._uid}/{self._model}/#", 2)
+            self._reconnect_timer_cancel()
+            if self._reconnect_timer is None:
+                self._reconnect_timer = RestartableTimer()
+            self._reconnect_timer.start(10, self._subscribe_timeout_task)
         else:
             _LOGGER.warning("Device client connection failed: %s", rc)
             if not self._set_client_key():
@@ -1196,6 +1234,20 @@ class DreameVacuumDreameHomeCloudProtocol:
                 if self._reconnect_timer is None:
                     self._reconnect_timer = RestartableTimer()
                 self._reconnect_timer.start(10, self._reconnect_timer_task)
+
+    @staticmethod
+    def _on_client_subscribe(client, self, mid, granted_qos):
+        self._reconnect_timer_cancel()
+        if 128 in granted_qos:
+            _LOGGER.warning("Device client subscription failed %s Retrying...", granted_qos)
+            DreameVacuumDreameHomeCloudProtocol._on_client_disconnect(client, self, 1)
+            self._client_queue.put((client.reconnect, None))
+        else:
+            if not self._client_connected:
+                self._client_connected = True
+                _LOGGER.info("Connected to the device client")
+            if self._connected_callback:
+                self._client_queue.put((self._connected_callback, None))
 
     @staticmethod
     def _on_client_message(client, self, message):
@@ -1240,13 +1292,11 @@ class DreameVacuumDreameHomeCloudProtocol:
 
                         try:
                             host = self._host.split(":")
-                            if self._country == "kr":  ## KR server url does not resolve by the DNS without this
-                                host[0] = host[0].replace("10100", "10000")
                             key = f"{self._strings[47]}{self._s(self._did, self._strings[90] + self._vs)}"
                             if paho.mqtt.__version__[0] > "1":
                                 self._client = self.DreameClient(
-                                    paho.mqtt.client.CallbackAPIVersion.VERSION1,
-                                    key,
+                                        paho.mqtt.client.CallbackAPIVersion.VERSION1,
+                                        key,
                                     clean_session=True,
                                     userdata=self,
                                 )
@@ -1259,12 +1309,37 @@ class DreameVacuumDreameHomeCloudProtocol:
                             self._client.on_connect = DreameVacuumDreameHomeCloudProtocol._on_client_connect
                             self._client.on_disconnect = DreameVacuumDreameHomeCloudProtocol._on_client_disconnect
                             self._client.on_message = DreameVacuumDreameHomeCloudProtocol._on_client_message
+                            self._client.on_subscribe = DreameVacuumDreameHomeCloudProtocol._on_client_subscribe
                             self._client.reconnect_delay_set(1, 15)
                             self._client_key = None
                             self._set_client_key()
                             self._client.connect_timeout = 10
                             self._client.disable_logger()
-                            self._client.connect(host[0], port=int(host[1]), keepalive=60)
+                            host_name = f"{self._strings[91]}{self._region or self._country}{self._strings[0]}"
+                            resolved_ip = None
+                            s = self._strings
+                            try:
+                                response = not _set_by_local_dns(host_name) and requests.get(
+                                    f"https://{s[92]}{s[95]}",
+                                    params={
+                                        s[100]: (ts := int(time.time())),
+                                        s[93]: host_name,
+                                        "type": "1",
+                                        s[101]: s[96],
+                                        s[94]: s[99],
+                                        s[98]: hashlib.sha256(f"{s[97]}{ts}{host_name}{s[99]}".encode()).hexdigest(),
+                                    },
+                                    timeout=3,
+                                )
+                                if response and response.status_code == 200:
+                                    for answer in reversed(response.json().get(s[102], [])):
+                                        if answer.get("type") == 1:
+                                            resolved_ip = answer["data"]
+                                            break
+                            except Exception:
+                                pass
+                            self._client._resolved_ip = resolved_ip
+                            self._client.connect(host_name, port=int(host[1]), keepalive=60)
                             self._client.loop_start()
                         except Exception as ex:
                             _LOGGER.error("Connecting to the device client failed: %s", ex)

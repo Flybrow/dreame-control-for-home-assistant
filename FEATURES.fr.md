@@ -615,6 +615,11 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
   toutes les ~2,5 à 4 s (comptes Xiaomi), et les points du trajet parcouru
   entre deux ; le robot les suit d'une position à l'autre, avec environ une
   position de retard (~3 s), comme dans l'appli.
+- **Comptes Dreame, Mova et Trouver : adresse du serveur** : l'intégration la
+  demande à un service DNS public (223.6.6.6), comme l'appli. Si votre propre
+  DNS lui donne une adresse locale (cloud local, Pi-hole, AdGuard), c'est elle
+  qui est utilisée, sans demande extérieure. Le certificat du serveur est
+  vérifié dans tous les cas. Les comptes Xiaomi ne sont pas concernés.
 - **Progression avec plusieurs passages** : le robot annonce la surface
   *distincte* nettoyée et fait ses passages pièce par pièce ; pendant les
   passages supplémentaires d'une pièce, la surface ne bouge plus. Dreame

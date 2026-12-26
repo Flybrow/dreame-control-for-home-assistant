@@ -24,7 +24,7 @@ const GROUPS: Group[] = [
   { title: "group_dnd", match: /^dnd/ },
   { title: "group_station", match: /(auto_empty|dust_collect|self_clean|drying|auto_water|auto_add_detergent|auto_mount|station|washing|drainage|hot_water|wash)/ },
   { title: "group_carpet", match: /carpet/ },
-  { title: "group_cleaning", match: /(suction|water_volume|cleaning_mode|cleaning_route|mop|wetness|resume_cleaning|cleangenius|tight_mopping|cleaning_times|side_reach|intensive|edge|collision|obstacle|pet|stain)/ },
+  { title: "group_cleaning", match: /(suction|water_volume|cleaning_mode|cleaning_route|mop|wetness|resume_cleaning|cleangenius|tight_mopping|cleaning_times|side_reach|intensive|edge|collision|obstacle|enhanced_detection|pet|stain|power_saving)/ },
   { title: "group_sound", match: /(volume|voice|sound|audio)/ },
   { title: "group_map", match: /(multi_floor|map_rotation|mapping|map_)/ },
   { title: "group_security", match: /(child_lock|camera|light|led)/ },

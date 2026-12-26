@@ -627,6 +627,15 @@
           "restricted": "Piiratud tsoon"
         }
       },
+      "obstacle_crossing": {
+        "name": "Takistuste ületamise seaded",
+        "state": {
+          "off": "Väljas",
+          "hurdle": "Takistuste ületamine tõkkejooksu stiilis",
+          "synchronized": "Sünkroonitud takistuste ületamine kahe jalaga",
+          "intelligent": "Nutikas takistuste ületamine"
+        }
+      },
       "order": {
         "name": "Järjekord",
         "state": {
@@ -680,6 +689,22 @@
           "by_time": "Aja järgi",
           "by_room": "Tubai järgi",
           "intelligent": "Nutikas"
+        }
+      },
+      "stain_recognition": {
+        "name": "Plekkide tuvastamine",
+        "state": {
+          "off": "Väljas",
+          "clean": "Puhasta",
+          "avoid": "Väldi"
+        }
+      },
+      "streaming_voice_prompt": {
+        "name": "Streaming häljaviisang",
+        "state": {
+          "quiet": "Vaikne",
+          "weak": "Nõrk",
+          "strong": "Tugev"
         }
       },
       "suction_level": {
@@ -1739,6 +1764,9 @@
       }
     },
     "switch": {
+      "active_light_enhanced_detection": {
+        "name": "Aktiivse valgusega täiustatud tuvastus"
+      },
       "active_suspension_crossing": {
         "name": "Aktiivne vedrustus takistuste ületamiseks"
       },
@@ -1814,6 +1842,9 @@
       "cleaning_sequence": {
         "name": "Puhastusjärjekord"
       },
+      "clearance_leg_obstacle_crossing": {
+        "name": "Sissetõmmatav jalg takistuste ületamiseks"
+      },
       "close_roller_cover_on_carpet": {
         "name": "Sulgege rulliku kate vaibal"
       },
@@ -1831,6 +1862,9 @@
       },
       "deep_mop_washing": {
         "name": "Sügav mopi pesemine"
+      },
+      "disable_voice_wake_up": {
+        "name": "Äratussõna pole vaja"
       },
       "dnd": {
         "name": "Mitte segada"
@@ -1886,11 +1920,17 @@
       "lift_chassis_on_carpet": {
         "name": "Tõsta šassii vaibal"
       },
+      "lower_hatch_control": {
+        "name": "Alumise luugi juhtimine (Täielikult avatud)"
+      },
       "map_saving": {
         "name": "Kaardi salvestamine"
       },
       "max_suction_power": {
         "name": "Maksimaalne imemisvõimsus"
+      },
+      "minimal_voice_prompts": {
+        "name": "Minimaalsed häälteated"
       },
       "mop_extend": {
         "name": "Mopi pikendus"
@@ -1924,6 +1964,9 @@
       },
       "pet_picture": {
         "name": "Lemmiklooma foto"
+      },
+      "power_saving": {
+        "name": "Energiasäästlik puhastus"
       },
       "pressurized_cleaning": {
         "name": "Survepesu"
@@ -1968,7 +2011,7 @@
         "name": "Ultrapuhas režiim"
       },
       "uv_sterilization": {
-        "name": "UV-idandite hävitamine"
+        "name": "UV-steriliseerimine"
       },
       "voice_assistant": {
         "name": "Häälassistent"
@@ -2112,6 +2155,9 @@
       "roller_cover_status": {
         "name": "Rullikatte olek"
       },
+      "mechanical_foot_status": {
+        "name": "Sissetõmmatav jalg takistuste ületamiseks"
+      },
       "problem": {
         "name": "Probleem",
         "state_attributes": {
@@ -2166,10 +2212,10 @@
     },
     "time": {
       "dnd_end": {
-        "name": "Mitte_segada lõpuaeg"
+        "name": "Mitte segada lõpuaeg"
       },
       "dnd_start": {
-        "name": "Mitte_segada algusaeg"
+        "name": "Mitte segada algusaeg"
       },
       "off_peak_charging_end": {
         "name": "Tipptunnivälise laadimise lõpuaeg"
@@ -2268,6 +2314,10 @@
         "water_volume": {
           "name": "Veekogus",
           "description": "Veetase igas valitud tubais (kui seda ei alistata kohandatud puhastusparameetriga)."
+        },
+        "water_stain_cleaning": {
+          "name": "Veeplekke puhastamine",
+          "description": "Roboti veepaak ei lase puhastamise ajal vett välja. Tehakse ainult kuiva mopiga puhastamist."
         }
       }
     },
@@ -2290,6 +2340,10 @@
         "water_volume": {
           "name": "Veekogus",
           "description": "Veetase igas valitud alas."
+        },
+        "water_stain_cleaning": {
+          "name": "Veeplekke puhastamine",
+          "description": "Roboti veepaak ei lase puhastamise ajal vett välja. Tehakse ainult kuiva mopiga puhastamist."
         }
       }
     },
@@ -2312,6 +2366,10 @@
         "water_volume": {
           "name": "Veekogus",
           "description": "Veetase igal valitud piirkonnal."
+        },
+        "water_stain_cleaning": {
+          "name": "Veeplekke puhastamine",
+          "description": "Roboti veepaak ei lase puhastamise ajal vett välja. Tehakse ainult kuiva mopiga puhastamist."
         }
       }
     },

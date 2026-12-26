@@ -627,6 +627,15 @@
           "restricted": "Ierobežotā zona"
         }
       },
+      "obstacle_crossing": {
+        "name": "Šķēršļu šķērsošanas iestatījumi",
+        "state": {
+          "off": "Izslēgts",
+          "hurdle": "Barjerveida šķēršļu šķērsošana",
+          "synchronized": "Sinhronizēta šķēršļu šķērsošana",
+          "intelligent": "Inteliģentā šķēršļu pārvarēšana"
+        }
+      },
       "order": {
         "name": "Secība",
         "state": {
@@ -680,6 +689,22 @@
           "by_time": "Pēc laika",
           "by_room": "Pēc ratiem",
           "intelligent": "Inteliģents"
+        }
+      },
+      "stain_recognition": {
+        "name": "Traipu identifikācija",
+        "state": {
+          "off": "Izslēgts",
+          "clean": "Tīrīt",
+          "avoid": "Izvairīties"
+        }
+      },
+      "streaming_voice_prompt": {
+        "name": "Straumēšanas balss uzvedne",
+        "state": {
+          "quiet": "Klusa",
+          "weak": "Vājš",
+          "strong": "Stiprs"
         }
       },
       "suction_level": {
@@ -1739,6 +1764,9 @@
       }
     },
     "switch": {
+      "active_light_enhanced_detection": {
+        "name": "Aktīvās gaismas uzlabotā noteikšana"
+      },
       "active_suspension_crossing": {
         "name": "Aktīvās balstiekārtas šķērsošana"
       },
@@ -1814,6 +1842,9 @@
       "cleaning_sequence": {
         "name": "Uzkopšanas secība"
       },
+      "clearance_leg_obstacle_crossing": {
+        "name": "Izvelkamā kājiņa šķēršļu pārvarēšanai"
+      },
       "close_roller_cover_on_carpet": {
         "name": "Aizvērt rullīšu vāku uz paklāja"
       },
@@ -1831,6 +1862,9 @@
       },
       "deep_mop_washing": {
         "name": "Dziļā mopa mazgāšana"
+      },
+      "disable_voice_wake_up": {
+        "name": "Pamodināšanas vārds nav nepieciešams"
       },
       "dnd": {
         "name": "DnD"
@@ -1886,11 +1920,17 @@
       "lift_chassis_on_carpet": {
         "name": "Pacelt šasiju uz paklāja"
       },
+      "lower_hatch_control": {
+        "name": "Apakšējā pārsega vadība (Pilnībā atvērts)"
+      },
       "map_saving": {
         "name": "Kartes saglabāšana"
       },
       "max_suction_power": {
         "name": "Maksimālā sūkšanas jauda"
+      },
+      "minimal_voice_prompts": {
+        "name": "Minimāli balss paziņojumi"
       },
       "mop_extend": {
         "name": "Mopa pagarināšana"
@@ -1924,6 +1964,9 @@
       },
       "pet_picture": {
         "name": "Mājdzīvnieka attēls"
+      },
+      "power_saving": {
+        "name": "Enerģiju taupoša tīrīšana"
       },
       "pressurized_cleaning": {
         "name": "Tīrīšana ar spiedienu"
@@ -2112,6 +2155,9 @@
       "roller_cover_status": {
         "name": "Veltņa vāka statuss"
       },
+      "mechanical_foot_status": {
+        "name": "Ievelkamā kāja šķēršļu šķērsošanai"
+      },
       "problem": {
         "name": "Problēma",
         "state_attributes": {
@@ -2268,6 +2314,10 @@
         "water_volume": {
           "name": "Ūdens padeve",
           "description": "Ūdens līmenis katrai izvēlētajai istabai."
+        },
+        "water_stain_cleaning": {
+          "name": "Ūdens traipu tīrīšana",
+          "description": "Robota ūdens tvertne neizdalīs ūdeni tīrīšanas laikā. Tiks veikta tikai sausā mazgāšana."
         }
       }
     },
@@ -2290,6 +2340,10 @@
         "water_volume": {
           "name": "Ūdens padeve",
           "description": "Ūdens līmenis katrai izvēlētajai zonai."
+        },
+        "water_stain_cleaning": {
+          "name": "Ūdens traipu tīrīšana",
+          "description": "Robota ūdens tvertne neizdalīs ūdeni tīrīšanas laikā. Tiks veikta tikai sausā mazgāšana."
         }
       }
     },
@@ -2312,6 +2366,10 @@
         "water_volume": {
           "name": "Ūdens padeve",
           "description": "Ūdens līmenis katrai izvēlētajai zonai."
+        },
+        "water_stain_cleaning": {
+          "name": "Ūdens traipu tīrīšana",
+          "description": "Robota ūdens tvertne neizdalīs ūdeni tīrīšanas laikā. Tiks veikta tikai sausā mazgāšana."
         }
       }
     },

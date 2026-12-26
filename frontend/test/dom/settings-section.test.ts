@@ -96,6 +96,32 @@ describe("réglages : regroupement", () => {
     expect(titles(el)).not.toContain(fr("group_security"));
   });
 
+  it("détection par lumière active et économie d'énergie : avec le nettoyage, pas avec les voyants", async () => {
+    const fake = fakeHass({
+      states: [
+        entity("switch.robot_light_detection", "on", { friendly_name: "Robot détection renforcée" }),
+        entity("switch.robot_power_saving", "off", { friendly_name: "Robot économie d'énergie" }),
+        entity("switch.robot_ring_light", "off", { friendly_name: "Robot anneau lumineux" }),
+      ],
+      ws: WS,
+    });
+    const el = document.createElement("dc-settings-section") as Section;
+    const device = fakeDevice({
+      switch: {
+        active_light_enhanced_detection: "switch.robot_light_detection",
+        power_saving: "switch.robot_power_saving",
+        ring_light_always_on: "switch.robot_ring_light",
+      },
+    });
+    Object.assign(el, { hass: fake.hass, device });
+    document.body.append(el);
+    await settle(el);
+    expect(titles(el).slice(0, 2)).toEqual([fr("group_cleaning"), fr("group_security")]);
+    const cleaning = root(el).querySelector("h3.block-title")!.parentElement!.textContent!;
+    expect(cleaning).toContain("Détection renforcée");
+    expect(cleaning).toContain("Économie d'énergie");
+  });
+
   it("fiche de l'appareil (modèle, micrologiciel) affichée hors recherche", async () => {
     const { el } = await mount();
     expect(titles(el)).toContain(fr("device"));

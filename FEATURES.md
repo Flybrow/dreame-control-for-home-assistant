@@ -574,6 +574,11 @@ In *Settings → Devices & services → Dreame Control → Configure*:
   (Xiaomi accounts), with the points of the path travelled in between; the
   robot follows them from one position to the next, about one position behind
   reality (~3 s), like the app.
+- **Dreame, Mova and Trouver accounts: server address**: the integration asks
+  a public DNS service for it (223.6.6.6), like the app. If your own DNS gives
+  it a local address (local cloud, Pi-hole, AdGuard), that one is used, with no
+  outside request. The server certificate is checked in every case. Xiaomi
+  accounts are not concerned.
 - **Progress with several passes**: the robot reports the *distinct* area
   cleaned and does its passes room by room; during a room's extra passes, the
   area no longer grows. Dreame Control keeps the number of passes requested

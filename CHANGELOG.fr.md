@@ -1,5 +1,17 @@
 # Journal des modifications
 
+## Non publié
+
+- **Correction — « Nettoyage terminé » en double après « Arrêter » ou « Retour à la base »** : pendant son retour, le robot annonce encore la tâche que Home Assistant vient d'arrêter, et un relevé demandé juste avant l'ordre pouvait arriver après lui. Dans les deux cas, le nettoyage semblait repartir (surface et durée remises à zéro), puis finir une deuxième fois. Il n'y a plus qu'une fin ; un vrai départ pendant le retour est toujours vu.
+- **Pilote du robot : Dreame Vacuum 2.0.5** (2.0.3 avant) :
+  - **Comptes Dreame, Mova et Trouver** : départ, surface et carte de nouveau mis à jour en direct (l'intégration se connecte maintenant au même serveur que l'appli).
+  - **5 modèles de plus**, dont MOVA P50 Pro Ultra et Aqua20 Pro Ultra Roller X.
+  - **Nouveaux réglages** selon le modèle, dans l'onglet Réglages : nettoyage à économie d'énergie, détection renforcée par lumière active, identification des taches, franchissement d'obstacles et pied rétractable, alertes vocales réduites, sans mot d'activation, trappe inférieure.
+  - **Taches d'eau** : option `water_stain_cleaning` des actions `vacuum_clean_segment`, `vacuum_clean_zone` et `vacuum_clean_spot` (modèles qui la gèrent).
+- **Comptes Dreame, Mova et Trouver, en complément de ce pilote** :
+  - Adresse du serveur : le pilote la demande à un service DNS public, comme l'appli. Une adresse locale donnée par votre propre DNS (cloud local, Pi-hole, AdGuard) reste maintenant prioritaire, et si l'adresse obtenue ne répond plus, celle de votre DNS prend le relais. Le certificat du serveur est toujours vérifié.
+  - Robot au repos : son état est relu dans le cloud une fois par minute, au lieu de toutes les 10 secondes.
+
 ## 1.6.7 — 2026-12-22
 
 - Cloche de Home Assistant : plus de notification « Nettoyage terminé » en double quand le robot annonce son retour en charge et la fin de la tâche dans le même relevé. Dans ce cas, l'événement `dreame_control_task_status` de fin n'est plus envoyé deux fois non plus.

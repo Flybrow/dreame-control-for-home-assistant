@@ -627,6 +627,15 @@
           "restricted": "Zabranjena zona"
         }
       },
+      "obstacle_crossing": {
+        "name": "Postavke prelaženja prepreka",
+        "state": {
+          "off": "Isključeno",
+          "hurdle": "Prelaženje prepreka u stilu utrke s preponama",
+          "synchronized": "Sinkronizirano prelaženje prepreka s obje noge",
+          "intelligent": "Inteligentno prelaženje prepreka"
+        }
+      },
       "order": {
         "name": "Redoslijed",
         "state": {
@@ -680,6 +689,22 @@
           "by_time": "Po vremenu",
           "by_room": "Po sobi",
           "intelligent": "Inteligentno"
+        }
+      },
+      "stain_recognition": {
+        "name": "Prepoznavanje mrlja",
+        "state": {
+          "off": "Isključeno",
+          "clean": "Čišćenje",
+          "avoid": "Izbjegavanje"
+        }
+      },
+      "streaming_voice_prompt": {
+        "name": "Glasovni odzivi (Streaming Voice Prompt)",
+        "state": {
+          "quiet": "Tiho",
+          "weak": "Slabo",
+          "strong": "Snažno"
         }
       },
       "suction_level": {
@@ -1091,7 +1116,7 @@
               "turn_suffocate": "Robot je zaglavljen ili se ne može okrenuti\nRobot je možda blokiran ili zaglavljen.",
               "forward_suffocate": "Robot je zaglavljen ili ne može ići naprijed\nRobot je možda blokiran ili zaglavljen.",
               "charger_get": "Ne može pronaći postaju\nProvjerite je li kabel za napajanje ispravno priključen.",
-              "battery_low": "Baterija je prazna\nRazina baterije je preniska. Molimo naplatite.",
+              "battery_low": "Baterija je prazna\nRazina baterije je preniska. Molimo napunite.",
               "charge_fault": "Greška pri punjenju\nKoristite suhu krpu za brisanje kontakata za punjenje robota i baze za automatsko pražnjenje.",
               "battery_percentage": "Greška razine baterije",
               "heart": "Unutarnja greška\nPokušajte ponovno pokrenuti robota.",
@@ -1739,6 +1764,9 @@
       }
     },
     "switch": {
+      "active_light_enhanced_detection": {
+        "name": "Poboljšano otkrivanje aktivnim svjetlom"
+      },
       "active_suspension_crossing": {
         "name": "Aktivno ovjesno prelaženje"
       },
@@ -1814,6 +1842,9 @@
       "cleaning_sequence": {
         "name": "Redoslijed čišćenja"
       },
+      "clearance_leg_obstacle_crossing": {
+        "name": "Uvlačiva noga za prelaženje prepreka"
+      },
       "close_roller_cover_on_carpet": {
         "name": "Zatvori poklopac valjka na tepihu"
       },
@@ -1831,6 +1862,9 @@
       },
       "deep_mop_washing": {
         "name": "Dubinsko pranje krpe"
+      },
+      "disable_voice_wake_up": {
+        "name": "Riječ za buđenje nije potrebna"
       },
       "dnd": {
         "name": "Ne ometaj (DnD)"
@@ -1886,11 +1920,17 @@
       "lift_chassis_on_carpet": {
         "name": "Podizanje podvozja na tepihu"
       },
+      "lower_hatch_control": {
+        "name": "Upravljanje donjim poklopcem (Potpuno otvoren)"
+      },
       "map_saving": {
         "name": "Spremanje karte"
       },
       "max_suction_power": {
         "name": "Maksimalna snaga usisavanja"
+      },
+      "minimal_voice_prompts": {
+        "name": "Minimalni glasovni odzivi"
       },
       "mop_extend": {
         "name": "Produženje krpe"
@@ -1924,6 +1964,9 @@
       },
       "pet_picture": {
         "name": "Slika kućnog ljubimca"
+      },
+      "power_saving": {
+        "name": "Čišćenje uz uštedu energije"
       },
       "pressurized_cleaning": {
         "name": "Čišćenje pod pritiskom"
@@ -2112,6 +2155,9 @@
       "roller_cover_status": {
         "name": "Status poklopca valjka"
       },
+      "mechanical_foot_status": {
+        "name": "Uvlačiva noga za prelaženje prepreka"
+      },
       "problem": {
         "name": "Problem",
         "state_attributes": {
@@ -2268,6 +2314,10 @@
         "water_volume": {
           "name": "Količina vode",
           "description": "Razina vode za svaku odabranu sobu (osim ako je prebrisana parametrom prilagođenog čišćenja)."
+        },
+        "water_stain_cleaning": {
+          "name": "Čišćenje mrlja od vode",
+          "description": "Spremnik za vodu robota neće ispuštati vodu tijekom čišćenja. Izvodit će se samo suho brisanje."
         }
       }
     },
@@ -2290,6 +2340,10 @@
         "water_volume": {
           "name": "Količina vode",
           "description": "Razina vode za svaku odabranu zonu."
+        },
+        "water_stain_cleaning": {
+          "name": "Čišćenje mrlja od vode",
+          "description": "Spremnik za vodu robota neće ispuštati vodu tijekom čišćenja. Izvodit će se samo suho brisanje."
         }
       }
     },
@@ -2312,6 +2366,10 @@
         "water_volume": {
           "name": "Količina vode",
           "description": "Razina vode za svaku odabranu točku."
+        },
+        "water_stain_cleaning": {
+          "name": "Čišćenje mrlja od vode",
+          "description": "Spremnik za vodu robota neće ispuštati vodu tijekom čišćenja. Izvodit će se samo suho brisanje."
         }
       }
     },

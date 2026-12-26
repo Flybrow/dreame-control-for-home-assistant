@@ -340,10 +340,6 @@ ENDED_TASK_REPEATS = frozenset(
         DreameVacuumTaskStatus.AUTO_MOPPING_PAUSED,
         DreameVacuumTaskStatus.ZONE_MOPPING_PAUSED,
         DreameVacuumTaskStatus.SEGMENT_MOPPING_PAUSED,
-        DreameVacuumTaskStatus.DOCKING_PAUSED,
-        DreameVacuumTaskStatus.AUTO_DOCKING_PAUSED,
-        DreameVacuumTaskStatus.ZONE_DOCKING_PAUSED,
-        DreameVacuumTaskStatus.SEGMENT_DOCKING_PAUSED,
     )
 )
 
@@ -940,15 +936,22 @@ class DreameVacuumDevice:
         if DreameVacuumProperty.CLEANING_PROGRESS_INFO in properties and (
             not self._ready or DreameVacuumProperty.CLEANING_PROGRESS_INFO.value in self.data
         ):
-            result = self._protocol.get_properties(
-                [
-                    {
-                        "did": str(DreameVacuumProperty.CLEANING_PROGRESS_INFO.value),
-                        **self.property_mapping[DreameVacuumProperty.CLEANING_PROGRESS_INFO],
-                    }
-                ],
-                timeout=10,
-            )
+            try:
+                result = self._protocol.get_properties(
+                    [
+                        {
+                            "did": str(DreameVacuumProperty.CLEANING_PROGRESS_INFO.value),
+                            **self.property_mapping[DreameVacuumProperty.CLEANING_PROGRESS_INFO],
+                        }
+                    ],
+                    timeout=10,
+                )
+            except Exception as ex:
+                if not results:
+                    raise
+                _LOGGER.debug("Cleaning progress not available: %s", ex)
+                self._protocol._connected = True  # The other properties were answered
+                result = None
             if result is not None:
                 results.extend(result)
 
@@ -976,15 +979,20 @@ class DreameVacuumDevice:
                 status = prop.get("value", status)
         return status == DreameVacuumStatus.BACK_HOME.value
 
-    def _ignore_older_readings(self) -> None:
-        """Ordre donné au robot : un relevé demandé avant décrit l'état d'avant."""
-        now = time.monotonic()
-        for prop in (DreameVacuumProperty.STATE, DreameVacuumProperty.STATUS, DreameVacuumProperty.TASK_STATUS):
-            self._push_time[prop.value] = now
+    def _ignore_older_readings(self, sending: bool = False) -> None:
+        """Un relevé demandé avant que le robot ait reçu l'ordre décrit l'état d'avant.
 
-    def _update_status(self, task_status: DreameVacuumTaskStatus, status: DreameVacuumStatus) -> None:
+        `sending` : l'ordre part, aucun relevé ne compte jusqu'à sa réponse (call_action),
+        30 s au plus si elle ne vient jamais."""
+        until = time.monotonic() + (30 if sending else 0)
+        for prop in (DreameVacuumProperty.STATE, DreameVacuumProperty.STATUS, DreameVacuumProperty.TASK_STATUS):
+            self._push_time[prop.value] = until
+
+    def _update_status(
+        self, task_status: DreameVacuumTaskStatus, status: DreameVacuumStatus, sending: bool = True
+    ) -> None:
         """Update status properties on memory for map renderer to update the image before action is sent to the device."""
-        self._ignore_older_readings()
+        self._ignore_older_readings(sending)
         if task_status is not DreameVacuumTaskStatus.COMPLETED:
             new_state = DreameVacuumState.SWEEPING
             if self.status.cleaning_mode is DreameVacuumCleaningMode.MOPPING:
@@ -2459,7 +2467,7 @@ class DreameVacuumDevice:
                         self._update_water_level(water_level)
 
                     if stop and self.status.started:
-                        self._update_status(DreameVacuumTaskStatus.COMPLETED, DreameVacuumStatus.STANDBY)
+                        self._update_status(DreameVacuumTaskStatus.COMPLETED, DreameVacuumStatus.STANDBY, False)
                 except:
                     pass
 
@@ -3788,7 +3796,7 @@ class DreameVacuumDevice:
             self._last_map_list_request = time.time()
 
         active = bool(
-            self.status.active
+            self.status.running
             or self.status.started
             or self.status.paused
             or self.status.washing
@@ -3876,8 +3884,8 @@ class DreameVacuumDevice:
             if not (
                 recently_active
                 or self._consumable_change
-                or self.status.map_backup_status
-                or self.status.map_recovery_status
+                or self.status.map_backup_status == DreameVacuumMapBackupStatus.RUNNING.value
+                or self.status.map_recovery_status == DreameVacuumMapRecoveryStatus.RUNNING.value
             ):
                 tick = time.monotonic()
                 if self._last_resting_poll is not None and tick - self._last_resting_poll < 60:
@@ -4310,6 +4318,9 @@ class DreameVacuumDevice:
             if self._map_manager and (action is DreameVacuumAction.START or action is DreameVacuumAction.START_CUSTOM):
                 self._map_manager.request_next_map(True, 1)
             return
+        finally:
+            if cleaning_action:
+                self._ignore_older_readings()
 
         # Schedule update for retrieving new properties after action sent
         self.schedule_update(6, bool(not map_action and self._protocol.dreame_cloud))
@@ -5017,6 +5028,7 @@ class DreameVacuumDevice:
 
         properties = self.get_status_properties()
         returning = self.status.returning
+        self._ignore_older_readings(True)
         if not self.status.paused:
             if self.status.started:
                 if self.status.cruising and not self.capability.cruising:
@@ -5067,7 +5079,8 @@ class DreameVacuumDevice:
         if current_map:
             self._map_manager.editor.set_cruise_points([])
 
-        self._ignore_older_readings()
+        self.schedule_update(10, True)
+        self._ignore_older_readings(True)
         if self.status.started or (not self.status.started and self.status.returning_paused):
             self._update_property(DreameVacuumProperty.TASK_STATUS, DreameVacuumTaskStatus.COMPLETED.value)
             # Clear active segments on current map data

@@ -16,6 +16,27 @@ def _coordinator(not_performed: bool):
     )
 
 
+async def test_end_of_task_follows_the_task_and_the_status(hass):
+    # Vrai coordinateur : les annonces de fin et de départ écoutent la tâche et le statut du robot.
+    from unittest.mock import patch
+
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.dreame_control.const import DOMAIN
+    from custom_components.dreame_control.dreame.types import DreameVacuumProperty
+
+    entry = MockConfigEntry(domain=DOMAIN, data={"name": "Robot", "host": "", "token": ""})
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.dreame_control.coordinator.DreameVacuumDevice") as device,
+        patch("homeassistant.helpers.frame.report_usage"),  # créé ici hors d'une intégration
+    ):
+        coordinator = DreameVacuumDataUpdateCoordinator(hass, entry=entry)
+    listeners = [call.args for call in device.return_value.listen.call_args_list]
+    assert (coordinator._task_status_changed, DreameVacuumProperty.TASK_STATUS) in listeners
+    assert (coordinator._cleaning_again, DreameVacuumProperty.STATUS) in listeners
+
+
 def test_dust_notification_not_recreated_at_startup():
     # Démarrage (valeur précédente inconnue) avec un vidage sauté la veille : rien.
     fake = _coordinator(True)

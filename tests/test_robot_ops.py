@@ -73,6 +73,9 @@ class _Device:
     def backup_map(self, map_id):
         self.status.map_backup_status = RUNNING
 
+    def _request_properties(self, properties):
+        """Relecture demandée : l'état est ici déjà celui du robot."""
+
     def step(self):
         if not self._steps:
             return
@@ -150,6 +153,42 @@ async def test_stale_success_needs_a_real_cycle(fast_sleep, monkeypatch):
 async def test_real_cycle_after_stale_success_is_proof(fast_sleep):
     device = _Device([(SUCCESS, None), (RUNNING, None), (SUCCESS, None)], initial=SUCCESS)
     assert await _run(device, fast_sleep) == "status"
+
+
+async def test_cycle_is_seen_when_the_driver_no_longer_reads(fast_sleep):
+    # Compte Dreame sans message du robot : au repos, le pilote ne relit l'état qu'une fois par
+    # minute. Une sauvegarde réussie peu après une autre était donnée pour « non confirmée ».
+    device = _Device([(SUCCESS, None)] * 3 + [(RUNNING, None)] * 5 + [(SUCCESS, None)] * 5, initial=SUCCESS)
+    device.status = SimpleNamespace(**vars(device.status), robot=SUCCESS)
+    asked = []
+
+    def step():
+        if device._steps:
+            device.status.robot = device._steps.pop(0)[0]
+
+    def read(properties):
+        asked.append([prop.name for prop in properties])
+        device.status.map_backup_status = device.status.robot
+
+    device.step, device._request_properties = step, read
+    assert await _run(device, fast_sleep) == "status"
+    assert asked and set(map(tuple, asked)) == {("MAP_BACKUP_STATUS",)}
+
+
+async def test_unanswered_readings_do_not_make_the_wait_longer(fast_sleep, monkeypatch):
+    # Robot perdu pendant la sauvegarde : chaque relecture attend sa réponse 20 s.
+    clock = [1000.0]
+    monkeypatch.setattr(robot_ops, "time", SimpleNamespace(time=time.time, monotonic=lambda: clock[0]))
+    device = _Device([], initial=IDLE)
+
+    def read(_):
+        clock[0] += 20
+        raise OSError("pas de réponse")
+
+    device._request_properties = read
+    with pytest.raises(RobotError, match="did not confirm"):
+        await _run(device, fast_sleep)
+    assert clock[0] - 1000 <= robot_ops.BACKUP_TIMEOUT + 20
 
 
 async def test_unknown_initial_status_needs_a_real_cycle(fast_sleep, monkeypatch):

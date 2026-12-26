@@ -159,6 +159,7 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
         self._device.listen(self._dust_collection_changed, DreameVacuumProperty.DUST_COLLECTION)
         self._device.listen(self._error_changed, DreameVacuumProperty.ERROR)
         self._device.listen(self._task_status_changed, DreameVacuumProperty.TASK_STATUS)
+        self._device.listen(self._cleaning_again, DreameVacuumProperty.STATUS)
         self._device.listen(self._cleaning_paused_changed, DreameVacuumProperty.CLEANING_PAUSED)
         self._device.listen(self._low_water_warning_changed, DreameVacuumProperty.LOW_WATER_WARNING)
         self._device.listen(self._drainage_status_changed, DreameVacuumProperty.DRAINAGE_STATUS)
@@ -334,7 +335,8 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
     def _task_status_changed(self, previous_value=None) -> None:
         if previous_value is not None:
             completed = self._device.status.cleanup_completed
-            if completed and self._completion_announced:
+            announced = self._completion_announced
+            if announced and (completed or self._device.status.status.name in ("BACK_HOME", "PAUSED")):
                 return
             self._completion_announced = completed
             if completed:
@@ -352,8 +354,17 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
                     )
                 self._fire_event("task_status", self._device.status.job)
 
-            elif previous_value == 0 and not self._device.status.fast_mapping and not self._device.status.cruising:
+            elif (
+                (announced or previous_value == 0)
+                and not self._device.status.fast_mapping
+                and not self._device.status.cruising
+            ):
                 self._fire_event("task_status", self._device.status.job)
+
+    def _cleaning_again(self, previous_value=None) -> None:
+        status = self._device.status
+        if self._completion_announced and not status.cleanup_completed and status.running and not status.returning:
+            self._task_status_changed(previous_value)
 
     def _error_changed(self, previous_value=None) -> None:
         has_warning = self._device.status.has_warning

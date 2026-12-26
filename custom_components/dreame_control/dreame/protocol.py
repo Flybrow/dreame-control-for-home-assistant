@@ -39,6 +39,9 @@ import re
 from .exceptions import DeviceException
 from .types import RestartableTimer
 
+# Adresses d'un relais du réseau vers le vrai serveur (proxy « fake-ip », NAT64 local).
+RELAYED = [ipaddress.ip_network(network) for network in ("198.18.0.0/15", "64:ff9b:1::/48")]
+
 
 def _set_by_local_dns(host: str) -> bool:
     """Le DNS du réseau donne à ce nom une adresse non publique (cloud local, réécriture)."""
@@ -46,7 +49,10 @@ def _set_by_local_dns(host: str) -> bool:
         found = {info[4][0].partition("%")[0] for info in socket.getaddrinfo(host, None)}
     except OSError:
         return False
-    return bool(found) and not any(ipaddress.ip_address(address).is_global for address in found)
+    found = [ipaddress.ip_address(address) for address in found]
+    return bool(found) and not any(
+        address.is_global or any(address in network for network in RELAYED) for address in found
+    )
 
 
 # Chaînes du protocole cloud (adresses, identifiants client de l'appli, en-têtes), en clair.
@@ -1316,6 +1322,8 @@ class DreameVacuumDreameHomeCloudProtocol:
                             self._client.connect_timeout = 10
                             self._client.disable_logger()
                             host_name = f"{self._strings[91]}{self._region or self._country}{self._strings[0]}"
+                            if _set_by_local_dns(host[0]):
+                                host_name = host[0]
                             resolved_ip = None
                             s = self._strings
                             try:

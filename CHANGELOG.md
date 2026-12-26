@@ -2,15 +2,17 @@
 
 ## Unreleased
 
-- **Fix — duplicate "Cleaning finished" after "Stop" or "Return to base"**: on its way back, the robot still reports the task Home Assistant has just ended, and a reading requested right before the order could arrive after it. In both cases the cleaning seemed to start again (area and duration reset), then to finish a second time. There is now a single end; a real start on the way back is still seen.
+- **Fix — duplicate "Cleaning finished" after "Stop" or "Return to base"**: on its way back, the robot still reports the task Home Assistant has just ended, and a reading requested right before the order could arrive after it. In both cases the cleaning seemed to start again (area and duration reset), then to finish a second time. There is now a single end, even if the return is paused and then resumed; a real start on the way back is still seen.
 - **Robot driver: Dreame Vacuum 2.0.5** (was 2.0.3):
   - **Dreame, Mova and Trouver accounts**: start, area and map are updated live again (the integration now connects to the same server as the app).
   - **5 more models**, including MOVA P50 Pro Ultra and Aqua20 Pro Ultra Roller X.
   - **New settings** depending on the model, in the Settings tab: power-saving cleaning, active-light enhanced detection, stain recognition, obstacle crossing and clearance leg, minimal voice prompts, no wake word, lower hatch.
+  - **Default room names** with a single capital letter in several languages (French, Spanish, Italian…): "Salle à manger" instead of "Salle À Manger". An automation or template comparing the old text needs updating; names you have chosen do not change.
   - **Water stains**: `water_stain_cleaning` option of the `vacuum_clean_segment`, `vacuum_clean_zone` and `vacuum_clean_spot` actions (models that support it).
 - **Dreame, Mova and Trouver accounts, on top of this driver**:
   - Server address: the driver asks a public DNS service for it, like the app. A local address given by your own DNS (local cloud, Pi-hole, AdGuard) now takes precedence, and if the address obtained stops answering, the one from your DNS takes over. The server certificate is always checked.
   - Robot at rest: its state is read from the cloud once a minute, instead of every 10 seconds.
+  - Map backup: no more wrong "not confirmed" when the robot does not send its live messages (its state is read every 3 seconds during the backup).
 
 ## 1.6.7 — 2026-12-22
 

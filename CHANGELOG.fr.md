@@ -1,6 +1,6 @@
 # Journal des modifications
 
-## Non publié
+## 1.7.0 — 2026-12-26
 
 - **Correction — « Nettoyage terminé » en double après « Arrêter » ou « Retour à la base »** : pendant son retour, le robot annonce encore la tâche que Home Assistant vient d'arrêter, et un relevé demandé juste avant l'ordre pouvait arriver après lui. Dans les deux cas, le nettoyage semblait repartir (surface et durée remises à zéro), puis finir une deuxième fois. Il n'y a plus qu'une fin, même si le retour est mis en pause, ou le robot bloqué en chemin, puis repris ; un vrai départ pendant le retour est toujours vu.
 - **Pilote du robot : Dreame Vacuum 2.0.5** (2.0.3 avant) :

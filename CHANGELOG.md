@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.0 — 2026-12-26
 
 - **Fix — duplicate "Cleaning finished" after "Stop" or "Return to base"**: on its way back, the robot still reports the task Home Assistant has just ended, and a reading requested right before the order could arrive after it. In both cases the cleaning seemed to start again (area and duration reset), then to finish a second time. There is now a single end, even if the return is paused, or the robot gets stuck on the way, and then resumed; a real start on the way back is still seen.
 - **Robot driver: Dreame Vacuum 2.0.5** (was 2.0.3):

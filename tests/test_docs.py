@@ -5,7 +5,6 @@ GitHub."""
 import json
 import re
 from collections import Counter
-from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree
@@ -18,12 +17,15 @@ PACKAGE = ROOT / "custom_components" / "dreame_control"
 REPOSITORY = "Flybrow/dreame-control-for-home-assistant"
 PAGES = ("README", "FEATURES", "CONTRIBUTING", "CHANGELOG")
 FILES = [f"{page}{suffix}" for page in PAGES for suffix in (".md", ".fr.md")]
+READMES = {"README.md": "en", "README.fr.md": "fr"}
 # Images gardées sans être dans ces pages : l'aperçu du dépôt, envoyé à la main dans les réglages GitHub, et
 # celles du README des versions déjà publiées, que HACS affiche tant qu'elles sont installées.
 KEPT = {"assets/social-preview.png"} | {
     f"assets/{folder}{name}" for folder in ("", "en/") for name in ("demo.gif", "clean-dark.png", "phone-light.png", "tile-light.png")
 }
 SVG = "{http://www.w3.org/2000/svg}"
+# Balises des images dessinées : ni script, ni police, ni lien.
+DRAWN = set("svg title style defs g path rect circle ellipse polygon image mask clipPath linearGradient radialGradient stop".split())
 
 
 def _read(name: str) -> str:
@@ -42,31 +44,37 @@ def _links(text: str) -> list[str]:
 
 
 class _Tags(HTMLParser):
-    """Balises d'une page, dans l'ordre, et celles mal fermées."""
+    """Balises d'une page, dans l'ordre ; `wrong` : mal fermées, image sans texte ou lien sans adresse."""
+
+    NEEDED = {"img": "alt", "a": "href"}
 
     def __init__(self, text: str) -> None:
         super().__init__()
         self.names: list[str] = []
-        self.images: list[dict[str, str | None]] = []
-        self.opened: list[str] = []
         self.wrong: list[str] = []
-        # Le code entre accents graves n'est pas du HTML.
-        self.feed(re.sub(r"`[^`\n]*`", "", re.sub(r"^```.*?^```", "", text, flags=re.M | re.S)))
-        self.wrong += self.opened
+        self.opened: list[tuple[str, str]] = []
+        # Le code entre accents graves n'est pas du HTML ; ses retours à la ligne restent, pour les numéros.
+        self.feed(re.sub(r"^```.*?^```|`[^`\n]*`", lambda code: "\n" * code[0].count("\n"), text, flags=re.M | re.S))
+        self.wrong += [place for _, place in self.opened]
 
     def handle_starttag(self, tag, attrs) -> None:
         self.names.append(tag)
-        if tag == "img":
-            self.images.append(dict(attrs))
-        elif tag != "br":
-            self.opened.append(tag)
+        place = f"<{tag}> ligne {self.getpos()[0]}"
+        needed = self.NEEDED.get(tag)
+        if needed and not dict(attrs).get(needed):
+            self.wrong.append(f"{place} : {needed} manquant")
+        if tag not in ("img", "br"):
+            self.opened.append((tag, place))
 
     def handle_startendtag(self, tag, attrs) -> None:
         self.handle_starttag(tag, attrs)
 
     def handle_endtag(self, tag) -> None:
-        if not self.opened or self.opened.pop() != tag:
-            self.wrong.append(f"/{tag}")
+        if tag not in dict(self.opened):
+            self.wrong.append(f"</{tag}> ligne {self.getpos()[0]}")
+            return
+        while (last := self.opened.pop())[0] != tag:
+            self.wrong.append(last[1])
 
 
 def _headings(text: str) -> list[tuple[int, str]]:
@@ -80,36 +88,58 @@ def _anchors(name: str) -> set[str]:
     seen: Counter[str] = Counter()
     anchors = set()
     for _, title in _headings(_read(name)):
-        title = unescape(re.sub(r"<[^>]+>", "", title))
         slug = re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
         anchors.add(f"{slug}-{seen[slug]}" if seen[slug] else slug)
         seen[slug] += 1
     return anchors
 
 
-@pytest.mark.parametrize("name", ["README.md", "README.fr.md"])
-def test_readme_gives_the_minimum_home_assistant(name):
+@pytest.mark.parametrize("name", [*READMES, "FEATURES.md", "FEATURES.fr.md"])
+def test_minimum_home_assistant(name):
     minimum = json.loads(_read("hacs.json"))["homeassistant"].removesuffix(".0")
-    assert set(re.findall(r"\b20\d\d\.\d+\b", _read(name))) == {minimum}
-
-
-@pytest.mark.parametrize("name", ["README.md", "README.fr.md"])
-def test_readme_layout(name):
-    """Le README est surtout en HTML : une balise oubliée décale toute la suite de la page."""
     text = _read(name)
-    tags = _Tags(text)
-    assert not tags.wrong
-    assert all(image.get("alt") for image in tags.images)
+    assert set(re.findall(r"\b20\d\d\.\d+\b", text)) == {minimum}
+    assert name not in READMES or f"Home Assistant **{minimum}**" in text
+
+
+@pytest.mark.parametrize("name", FILES)
+def test_html_is_well_formed(name):
+    """Une balise oubliée décale toute la suite ; un mot entre chevrons (« <nom> ») disparaît de la page."""
+    assert not _Tags(_read(name)).wrong
+
+
+@pytest.mark.parametrize("name", READMES)
+def test_readme_layout(name):
+    text = _read(name)
+    tags = _Tags(text).names
     # GitHub grise une ligne de tableau sur deux dans un même <tbody>.
-    assert tags.names.count("tr") == tags.names.count("tbody")
-    # HACS prend « #12 » pour un numéro de ticket, même dans un lien ; hors de GitHub, un lien relatif en HTML
-    # ne mène nulle part.
-    assert not re.search(r"#\d", text)
-    assert not re.search(r'(?:href|src)="(?!https://)', text)
-    # Sans ligne vide après du HTML, GitHub montre le Markdown tel quel (« - **… »).
-    assert not re.search(r">\n(?:- |\*\*|\||#|!?\[)", text)
-    # Parties cachées dans le Marketplace de Home Assistant : une marque de fin oubliée cacherait toute la suite.
-    assert re.findall(r"<!-- ha-marketplace:exclude-(\w+) -->", text) == ["start", "end"] * 2
+    assert tags.count("tr") == tags.count("tbody")
+    # HACS prend « #12 » pour un numéro de ticket, même dans un lien, et ne complète pas les adresses en HTML.
+    assert not re.findall(r".*#\d.*", text)
+    assert not re.findall(r'(?:href|src)="(?!https://)[^"]*', text)
+    # Collé à du HTML, sans ligne vide, le Markdown s'affiche tel quel (« **… »).
+    markdown = re.compile(r"\*\*|\]\(|`|(?<!\w)\*\w|^(?:[-*+>|#]|\d+\.) ", flags=re.M)
+    assert not [block for block in re.split(r"\n\s*\n", text) if block.startswith("<") and markdown.search(block)]
+
+
+@pytest.mark.parametrize("name", READMES)
+def test_readme_in_the_marketplace(name):
+    """Le Marketplace de Home Assistant propose déjà l'installation : le README la lui fait sauter, et rien d'autre."""
+    text = _read(name)
+    shown = re.sub(r"<!-- ha-marketplace:exclude-start -->.*?<!-- ha-marketplace:exclude-end -->", "", text, flags=re.S)
+    assert "ha-marketplace" not in shown
+    assert "redirect/hacs_repository" not in shown
+    titles = [title for _, title in _headings(shown)]
+    assert [title for _, title in _headings(text) if not title.endswith("Installation")] == titles
+    assert not _Tags(shown).wrong
+    # Une ligne vide couperait le paragraphe des boutons.
+    assert not re.findall(r"<p\b[^>]*>(?:(?!</p>).)*\n\s*\n", shown, flags=re.S)
+
+
+@pytest.mark.parametrize("name", READMES)
+def test_readme_names_the_right_part_of_the_guide(name):
+    part = re.search(r"\((?:part|partie) (\d+) ", _read(name))[1]
+    assert re.search(rf"^## {part}\. Actions ", _read(name.replace("README", "FEATURES")), flags=re.M)
 
 
 @pytest.mark.parametrize("name", FILES)
@@ -152,11 +182,14 @@ def test_both_readmes_have_the_same_layout_and_links():
     assert [common(link) for link in _links(english)] == [common(link) for link in _links(french)]
 
 
-@pytest.mark.parametrize(("name", "lang", "other"), [("README.md", "en", "README.fr.md"), ("README.fr.md", "fr", "README.md")])
-def test_readme_stays_in_its_language(name, lang, other):
+@pytest.mark.parametrize(("name", "lang"), READMES.items())
+def test_readme_stays_in_its_language(name, lang):
     text = _read(name)
     links = _links(text)
-    assert {found for link in links for found in re.findall(r"[?&]lang=(\w+)", link)} == {lang}
+    # Sans langue dans l'adresse, la démo s'ouvre en français.
+    assert not [link for link in links if "github.io/" in link and f"/?lang={lang}" not in link]
+    assert {"/fr/" in link for link in links if "tasshack.com/" in link} == {lang == "fr"}
+    (other,) = set(READMES) - {name}
     pages = [link for link in links if link.endswith(".md")]
     assert pages.count(other) == 1
     assert {page.endswith(".fr.md") for page in pages if page != other} == {lang == "fr"}
@@ -172,26 +205,30 @@ def test_documented_actions_are_the_real_ones(name):
     assert set(re.findall(r"`(?:dreame_control\.)?(vacuum_\w+)`", _read(name))) == actions
 
 
+def _drawing(path: Path, largest: int) -> tuple[ElementTree.Element, Counter[str]]:
+    """Image dessinée et ses balises. GitHub n'y accepte ni script, ni ressource extérieure ; elle est chargée à
+    chaque visite du dépôt."""
+    text = path.read_text(encoding="utf-8")
+    assert len(text) < largest
+    root = ElementTree.fromstring(text)
+    assert root.tag == f"{SVG}svg"
+    tags = Counter(element.tag.removeprefix(SVG) for element in root.iter())
+    assert tags["path"]
+    assert tags.keys() <= DRAWN
+    assert not [key for element in root.iter() for key in element.attrib if key.startswith("on")]
+    links = [value[:30] for element in root.iter() for key, value in element.attrib.items() if key.endswith("href")]
+    assert len(links) == tags["image"]
+    assert not [link for link in links if not link.startswith("data:image/webp;base64,")]
+    assert not re.search(r"@import|@font-face", text)
+    assert set(re.findall(r"url\(([^)]*)\)", text)) <= {f"#{element.get('id')}" for element in root.iter()}
+    return root, tags
+
+
 @pytest.mark.parametrize("name", ["header.svg", "en/header.svg"])
 def test_header_is_a_self_contained_image(name):
-    """GitHub affiche l'en-tête comme une image : ni script, ni ressource extérieure, ni police à charger."""
-    path = ROOT / "assets" / name
-    # Chargée à chaque visite du dépôt.
-    assert path.stat().st_size < 600_000
-    text = path.read_text(encoding="utf-8")
-    root = ElementTree.fromstring(text)
-    tags = Counter(element.tag.removeprefix(SVG) for element in root.iter())
-    assert not {"script", "foreignObject", "text", "a", "use"} & set(tags)
-    attributes = [(key, value) for element in root.iter() for key, value in element.attrib.items()]
-    assert not [key for key, _ in attributes if key.startswith("on")]
-    links = [value for key, value in attributes if key.endswith("href")]
-    assert len(links) == tags["image"] > 0
-    assert all(link.startswith("data:image/webp;base64,") for link in links)
+    root, tags = _drawing(ROOT / "assets" / name, 600_000)
+    assert tags["image"]
     style = root.find(f"{SVG}style").text
-    assert not re.search(r"@import|@font-face", style)
-    assert set(re.findall(r"url\(([^)]*)\)", style + "".join(value for key, value in attributes if not key.endswith("href")))) <= {
-        f"#{element.get('id')}" for element in root.iter() if element.get("id")
-    }
     # Chaque animation existe, et s'arrête si le système demande moins d'animations.
     assert set(re.findall(r"animation-name:(\w+)", style)) == set(re.findall(r"@keyframes (\w+)", style))
     assert "@media (prefers-reduced-motion:reduce){*{animation:none!important}" in style
@@ -199,9 +236,4 @@ def test_header_is_a_self_contained_image(name):
 
 @pytest.mark.parametrize("path", sorted((ROOT / "assets").glob("**/buttons/*.svg")) + sorted((ROOT / "assets/icons").glob("*.svg")), ids=lambda path: path.stem)
 def test_icon_is_a_self_contained_image(path):
-    text = path.read_text(encoding="utf-8")
-    assert len(text) < 6_000
-    root = ElementTree.fromstring(text)
-    assert {element.tag.removeprefix(SVG) for element in root.iter()} <= {"svg", "rect", "path", "linearGradient", "stop"}
-    assert set(re.findall(r"url\(([^)]*)\)", text)) <= {"#a"}
-    assert "href" not in text
+    _drawing(path, 6_000)

@@ -203,7 +203,7 @@ are collapsed, the map shows what the robot has, with nothing editable.
   resized on the map. The tool's list lets you rename each zone and, with the
   **eye**, show its name on the map (hidden by default). Kept in Home Assistant,
   shown on all your screens; the robot does not know about them. A zone is
-  started by tapping it (Zone mode), from its **button** "Clean <name>" (one
+  started by tapping it (Zone mode), from its **button** "Clean `<name>`" (one
   entity per zone, created, renamed and removed with it; unavailable when the
   zone is on another floor than the robot's), a **schedule** ("Named zones"),
   **Assist** ("Clean the sofa zone") or the

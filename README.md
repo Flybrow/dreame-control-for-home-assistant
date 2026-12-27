@@ -184,7 +184,7 @@ Does one of these work for you, or not? [Tell us](https://github.com/Flybrow/dre
 <summary><b>Other ways to install and connect</b></summary>
 <p></p>
 
-- **Without the link**: *Settings → Marketplace → Add from link*, paste `https://github.com/Flybrow/dreame-control-for-home-assistant`. In HACS: *Custom repositories*, same address, type *Integration*.
+- **By hand**: *Settings → Marketplace → Add from link*, paste `https://github.com/Flybrow/dreame-control-for-home-assistant`. In HACS: *Custom repositories*, same address, type *Integration*.
 - **With a local connection** (robots of the Xiaomi Home app only): with the robot's IP address and token. Without an account, the map is not available.
 - **On a dashboard, in YAML**: `custom:dreame-control-card` for the card, `custom:dreame-control-tile-card` for the tile.
 

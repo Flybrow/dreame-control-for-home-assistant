@@ -1,4 +1,7 @@
-"""Petits outils SVG."""
+"""Petits outils SVG, et couleurs communes aux images du README."""
+
+# Bleu de Home Assistant, et sa version claire pour les dessins sur fond sombre.
+BLUE, LIGHT = "#03a9f4", "#4fc3f7"
 
 
 def num(value: float, digits: int = 2) -> str:

@@ -1,9 +1,14 @@
 # Journal des modifications
 
+## 1.7.2 — 2026-12-27
+
+- **README repensé** : textes plus courts, une icône par fonction (dans le style de l'en-tête), installation en trois étapes (un lien direct ouvre chacune des deux premières dans Home Assistant), marques et modèles en un coup d'œil. Le détail (déjà équipé de Dreame Vacuum, ce qui est testé, limites, désinstallation, captures) se déplie à la demande.
+- **Installation par le Marketplace** expliquée dans la documentation : depuis Home Assistant 2026.11, il remplace HACS et rien n'est à installer avant.
+
 ## 1.7.1 — 2026-12-27
 
 - **Champs d'heure et listes de choix** (Planning, Réglages) : clairs ou sombres comme le thème affiché, et non plus comme le réglage de l'ordinateur. Quand les deux étaient différents, l'icône d'horloge était noire sur fond noir, ou blanche sur fond blanc.
-- **Carte avec un thème personnalisé** : ses couleurs suivent aussi un thème sombre qui ne déclare pas de variante sombre, ou le thème propre à une vue du tableau de bord. Les pièces restaient claires sur fond sombre (trajet presque invisible), ou sombres sur fond clair (murs presque invisibles).
+- **Carte avec un thème personnalisé** : ses couleurs suivent aussi un thème sombre qui ne déclare pas de variante sombre, ou le thème propre à une vue du tableau de bord. Les pièces restaient claires sur fond sombre (trajet presque invisible), ou sombres sur fond clair (murs extérieurs presque invisibles).
 - **Démo en ligne** : les onglets Réglages et Entretien s'affichent en entier (un message d'erreur prenait la place d'une partie des Réglages ; les consommables et le graphique d'activité manquaient dans Entretien).
 - **Documentation** : en-tête animé du README (à la place du GIF), captures d'écran à jour ; README complété : séries de robots prises en charge, connexion locale réservée aux robots de l'appli Xiaomi Home, sauvegarde dans un fichier, entités et actions, ce qui est testé ou non, limites.
 
@@ -159,7 +164,7 @@
 
 - **Image de fond de la carte** (Carte & zones › Image de fond) : un plan de votre logement affiché sur la carte, par étage, sur tous vos écrans. Faites glisser sa poignée centrale pour la placer, tirez un coin pour la taille ; quart de tour, rotation fine, opacité, « Ajuster à la carte ». Gardée dans Home Assistant : le robot ne la voit pas.
 - **Toucher un meuble ou un tapis en mode Zone** : la zone de nettoyage qui l'entoure est créée (toucher de nouveau la retire). Meubles du robot ou de Home Assistant, tapis dessinés ou détectés.
-- **Zones de nettoyage nommées** (Carte & zones › Zone de nettoyage, tous les robots) : un nom est demandé à l'ajout, chaque zone se renomme dans la liste de l'outil et son nom peut s'afficher sur la carte (œil, masqué par défaut). Gardées dans Home Assistant (le robot ne les connaît pas), elles se lancent en les touchant en mode Zone, par leur **bouton** « Nettoyer <nom> » (une entité par zone), une **programmation** (« Zones nommées »), **Assist** (« Nettoie la zone canapé ») ou l'action `dreame_control.vacuum_clean_named_zone`. Les meubles déjà gardés dans Home Assistant deviennent des zones nommées d'après leur type. L'outil **Meubles** (type de meuble, enregistré dans le robot) reste proposé aux robots qui en gèrent.
+- **Zones de nettoyage nommées** (Carte & zones › Zone de nettoyage, tous les robots) : un nom est demandé à l'ajout, chaque zone se renomme dans la liste de l'outil et son nom peut s'afficher sur la carte (œil, masqué par défaut). Gardées dans Home Assistant (le robot ne les connaît pas), elles se lancent en les touchant en mode Zone, par leur **bouton** « Nettoyer `<nom>` » (une entité par zone), une **programmation** (« Zones nommées »), **Assist** (« Nettoie la zone canapé ») ou l'action `dreame_control.vacuum_clean_named_zone`. Les meubles déjà gardés dans Home Assistant deviennent des zones nommées d'après leur type. L'outil **Meubles** (type de meuble, enregistré dans le robot) reste proposé aux robots qui en gèrent.
 - **Planning : plus d'options** : nombre de passages aussi pour un nettoyage complet (toutes les pièces de l'étage), et **réglages du robot** appliqués juste avant le nettoyage, selon le modèle (mode de nettoyage, eau, CleanGenius, trajet, renfort sur tapis, réglages personnalisés par pièce, ordre de nettoyage, serpillière…).
 - **Zone : liste des meubles et tapis** sous « Ajouter une zone », à cocher pour créer leur zone, en plus du toucher sur la carte.
 - **Planning : plus de déclencheurs et de conditions** pour les programmations Home Assistant. Déclencheurs : autres heures, quand tout le monde part, quand une entité change d'état (l'heure fixe devient facultative). Conditions : état d'une entité, valeur numérique, plage horaire, jour ouvré, calendrier libre. Les automatisations personnalisées affichent leurs déclencheurs et conditions en clair.

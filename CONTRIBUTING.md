@@ -65,10 +65,11 @@ Build, tests and checks. For the features, see the [README](README.md) and
   greys every other row); an empty `<p></p>` to balance the bottom of a cell;
   `width="2000"` to make a table take the full width; `&nbsp;`s after the longest
   title of a column, whose width does not count the icon on a phone.
-  Home Assistant shows this page too, in its Marketplace: full addresses for
-  links and images; the parts between `<!-- ha-marketplace:exclude-start -->` and
-  `<!-- ha-marketplace:exclude-end -->` are left out there; icons sit higher than
-  the text up to version 2026.12, which ignores `align` on images.
+  The Home Assistant Marketplace shows this page too: the parts between
+  `<!-- ha-marketplace:exclude-start -->` and `<!-- ha-marketplace:exclude-end -->`
+  are left out there, and icons sit higher than the text up to version 2026.12,
+  which ignores `align` on images. Full addresses for links and images: HACS does
+  not complete those written in HTML.
 - `scripts/smoke_ha.py`: **read-only** check of a Home Assistant after an
   update (map, floor, conditions and last traces of every schedule of the
   Schedules tab, log); the map

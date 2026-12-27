@@ -1,9 +1,8 @@
 """Image complète : fond, colonne de gauche (titre, texte défilant, avancement) et fenêtre de l'interface."""
 
 from .outlines import Style, Typeface
-from .robot import BLUE
 from .screens import SLIDE, Window
-from .svg import num, rounded
+from .svg import BLUE, LIGHT, num, rounded
 from .texts import Texts
 
 WIDTH, HEIGHT = 1280, 600
@@ -14,7 +13,7 @@ SCALE, LEFT, TOP = 0.9162, 401.72, 24.44
 CORNER = 15
 # Colonne de gauche : marge, haut du texte défilant et hauteur d'un de ses blocs.
 MARGIN, TICKER, STEP = 48, 334, 124
-WHITE, LIGHT, GREY = "#f1f5f7", "#4fc3f7", "#a9bac4"
+WHITE, GREY = "#f1f5f7", "#a9bac4"
 
 # Icône de l'intégration (scripts/make_brand.py), dans un carré de 100.
 LOGO = (

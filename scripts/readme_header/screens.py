@@ -2,8 +2,8 @@
 
 from .captures import Captures
 from .motion import Ease, Motion
-from .robot import BLUE, live
-from .svg import num
+from .robot import live
+from .svg import BLUE, LIGHT, num
 
 SLIDE = Ease(0.65, 0, 0.35, 1, fluid=True)
 SCROLL = Ease(0.5, 0, 0.3, 1, fluid=True)
@@ -185,5 +185,5 @@ class Window:
         pressed = self.motion.track(scale, 1, sorted(presses, key=lambda change: change[0]))
         waves = [change for at in clicks for change in ((at, 0, (0.7, 0.2), None), (at, 0.5, (0, 1), OUT), (at + 0.5, 0, (0, 0.2), None))]
         wave = self.motion.track(lambda v: f"opacity:{num(v[0])};{scale(v[1])}", (0, 0.2), waves)
-        ripple = f'<circle class="{wave}" r="26" fill="#4fc3f7" fill-opacity=".35" stroke="#4fc3f7" stroke-width="2"/>'
+        ripple = f'<circle class="{wave}" r="26" fill="{LIGHT}" fill-opacity=".35" stroke="{LIGHT}" stroke-width="2"/>'
         return group(f"{moving} live", ripple, group(pressed, CURSOR))

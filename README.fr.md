@@ -184,7 +184,7 @@ Chez vous, l'une de ces fonctions marche, ou pas ? [Dites-le](https://github.co
 <summary><b>Autres façons d'installer et de connecter</b></summary>
 <p></p>
 
-- **Sans le lien** : *Paramètres → Marketplace → Ajouter grâce à un lien*, coller `https://github.com/Flybrow/dreame-control-for-home-assistant`. Dans HACS : *Dépôts personnalisés*, même adresse, type *Intégration*.
+- **À la main** : *Paramètres → Marketplace → Ajouter grâce à un lien*, coller `https://github.com/Flybrow/dreame-control-for-home-assistant`. Dans HACS : *Dépôts personnalisés*, même adresse, type *Intégration*.
 - **En connexion locale** (robots de l'appli Xiaomi Home seulement) : avec l'adresse IP et le jeton du robot. Sans compte, la carte n'est pas disponible.
 - **Sur un tableau de bord, en YAML** : `custom:dreame-control-card` pour la carte, `custom:dreame-control-tile-card` pour la tuile.
 

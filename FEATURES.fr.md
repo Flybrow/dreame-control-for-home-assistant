@@ -216,7 +216,7 @@ la carte montre ce qu'a le robot sans rien de modifiable.
   permet de renommer chaque zone et, avec l'**œil**, d'afficher son nom sur la
   carte (masqué par défaut). Gardées dans Home Assistant, affichées sur tous vos
   écrans ; le robot ne les connaît pas. Une zone se lance en la touchant (mode
-  Zone), par son **bouton** « Nettoyer <nom> » (une entité par zone, créée,
+  Zone), par son **bouton** « Nettoyer `<nom>` » (une entité par zone, créée,
   renommée et retirée avec elle ; indisponible si la zone est sur un autre étage
   que celui du robot), une **programmation** (« Zones nommées »), **Assist**
   (« Nettoie la zone canapé ») ou l'action

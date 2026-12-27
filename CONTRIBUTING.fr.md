@@ -67,11 +67,11 @@ sont les bienvenus dans les [issues](https://github.com/Flybrow/dreame-control-f
   `<p></p>` vide pour équilibrer le bas d'une case ; `width="2000"` pour qu'un
   tableau prenne toute la largeur ; des `&nbsp;` après le titre le plus long
   d'une colonne, dont la largeur ne compte pas l'icône sur téléphone.
-  Home Assistant affiche aussi cette page, dans son Marketplace : adresses
-  complètes pour les liens et les images ; les parties entre
+  Le Marketplace de Home Assistant affiche aussi cette page : les parties entre
   `<!-- ha-marketplace:exclude-start -->` et `<!-- ha-marketplace:exclude-end -->`
-  n'y sont pas montrées ; les icônes y sont plus hautes que le texte jusqu'à la
-  version 2026.12, qui ignore `align` sur les images.
+  n'y sont pas montrées, et les icônes y sont plus hautes que le texte jusqu'à la
+  version 2026.12, qui ignore `align` sur les images. Adresses complètes pour les
+  liens et les images : HACS ne complète pas celles écrites en HTML.
 - `scripts/smoke_ha.py` : contrôle **en lecture seule** d'un Home Assistant
   après une mise à jour (carte, étage, conditions et dernières traces de toutes
   les programmations du Planning, journal) ; l'abonnement à la carte demande une carte au

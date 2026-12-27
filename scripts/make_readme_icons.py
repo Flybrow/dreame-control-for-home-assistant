@@ -12,9 +12,9 @@ import re
 
 from readme_header.outlines import Style, Typeface
 from readme_header.project import ASSETS, FRONTEND, download_typeface, load_typeface
-from readme_header.svg import num
+from readme_header.svg import BLUE, LIGHT, num
 
-BLUE, LIGHT, WHITE = "#03a9f4", "#4fc3f7", "#fff"
+WHITE = "#fff"
 
 # Boutons sous l'en-tête : dessin, texte dans chaque langue. Le premier est le principal.
 BUTTONS = {

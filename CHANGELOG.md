@@ -1,9 +1,14 @@
 # Changelog
 
+## 1.7.2 — 2026-12-27
+
+- **README redesigned**: shorter texts, one icon per feature (in the style of the header), installation in three steps (a direct link opens each of the first two in Home Assistant), brands and models at a glance. The details (already using Dreame Vacuum, what is tested, limitations, uninstalling, screenshots) unfold on demand.
+- **Installing from the Marketplace** is now explained in the documentation: since Home Assistant 2026.11, it replaces HACS and there is nothing to install first.
+
 ## 1.7.1 — 2026-12-27
 
 - **Time fields and drop-down lists** (Schedules, Settings): light or dark like the theme on screen, no longer like the computer's own setting. When the two differed, the clock icon was black on black, or white on white.
-- **Map with a custom theme**: its colours now also follow a dark theme that declares no dark variant, or a theme set on a single dashboard view. Rooms stayed light on a dark background (path almost invisible), or dark on a light one (walls almost invisible).
+- **Map with a custom theme**: its colours now also follow a dark theme that declares no dark variant, or a theme set on a single dashboard view. Rooms stayed light on a dark background (path almost invisible), or dark on a light one (outer walls almost invisible).
 - **Live demo**: the Settings and Care tabs are complete (an error message replaced part of Settings; the consumables and the activity chart were missing in Care).
 - **Documentation**: animated README header (instead of the GIF), up-to-date screenshots; README completed: supported robot series, local connection only for robots of the Xiaomi Home app, backup to a file, entities and actions, what is tested or not, limitations.
 
@@ -159,7 +164,7 @@
 
 - **Map background image** (Map & zones › Background image): a plan of your home shown on the map, per floor, on all your screens. Drag its centre handle to place it, pull a corner to resize it; quarter turn, fine rotation, opacity, "Fit to map". Kept in Home Assistant: the robot does not see it.
 - **Tap a piece of furniture or a rug in Zone mode**: the cleaning zone around it is created (tap again to remove it). Robot or Home Assistant furniture, drawn or detected rugs.
-- **Named cleaning zones** (Map & zones › Cleaning zone, all robots): a name is asked when adding one, each zone can be renamed in the tool's list and its name shown on the map (eye, hidden by default). Kept in Home Assistant (the robot does not know them), they are started by tapping them in Zone mode, from their **button** "Clean <name>" (one entity per zone), a **schedule** ("Named zones"), **Assist** ("Clean the sofa zone") or the `dreame_control.vacuum_clean_named_zone` action. Furniture already kept in Home Assistant becomes named zones after its type. The **Furniture** tool (furniture type, saved in the robot) is still offered to robots that handle it.
+- **Named cleaning zones** (Map & zones › Cleaning zone, all robots): a name is asked when adding one, each zone can be renamed in the tool's list and its name shown on the map (eye, hidden by default). Kept in Home Assistant (the robot does not know them), they are started by tapping them in Zone mode, from their **button** "Clean `<name>`" (one entity per zone), a **schedule** ("Named zones"), **Assist** ("Clean the sofa zone") or the `dreame_control.vacuum_clean_named_zone` action. Furniture already kept in Home Assistant becomes named zones after its type. The **Furniture** tool (furniture type, saved in the robot) is still offered to robots that handle it.
 - **Schedules: more options**: number of passes for a full cleaning too (all the rooms of the floor), and **robot settings** applied just before cleaning, depending on the model (cleaning mode, water, CleanGenius, route, carpet boost, customised per-room settings, cleaning sequence, mop…).
 - **Zone: list of furniture and rugs** below "Add zone", to tick to create their zone, besides tapping the map.
 - **Schedules: more triggers and conditions** for Home Assistant schedules. Triggers: other times, when everyone leaves, when an entity changes state (the set time becomes optional). Conditions: entity state, numeric value, time range, workday, calendar free. Custom automations show their triggers and conditions in plain words.

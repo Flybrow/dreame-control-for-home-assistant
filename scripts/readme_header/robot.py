@@ -1,9 +1,8 @@
 """Robot et trajet animés, dessinés par-dessus les captures (comme la carte de l'interface)."""
 
 from .motion import Motion
-from .svg import num
+from .svg import BLUE, num
 
-BLUE = "#03a9f4"
 ROBOT = (
     f'<circle r="11.5" fill="#1c1c1c" stroke="{BLUE}" stroke-width="2"/>'
     f'<circle r="4" fill="{BLUE}"/><path d="M6-4 10.5 0 6 4Z" fill="{BLUE}"/>'

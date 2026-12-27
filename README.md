@@ -132,7 +132,7 @@ Your model is not listed? Here is [the full list, including unsupported models](
 ## <a href="https://github.com/Flybrow/dreame-control-for-home-assistant/blob/main/FEATURES.md"><img src="https://raw.githubusercontent.com/Flybrow/dreame-control-for-home-assistant/main/assets/icons/more.svg" width="35" align="absmiddle" alt="Full guide"></a>&nbsp;Good to know
 
 <table>
-<tbody><tr><td width="2000" height="34">
+<tbody><tr><td width="2000" height="47">
 
 <details>
 <summary><b>I already use Dreame Vacuum</b></summary>
@@ -145,7 +145,7 @@ Your model is not listed? Here is [the full list, including unsupported models](
 </details>
 
 </td></tr></tbody>
-<tbody><tr><td width="2000" height="34">
+<tbody><tr><td width="2000" height="47">
 
 <details>
 <summary><b>What is tested, and what is still to be confirmed</b></summary>
@@ -160,7 +160,7 @@ Does one of these work for you, or not? [Tell us](https://github.com/Flybrow/dre
 </details>
 
 </td></tr></tbody>
-<tbody><tr><td width="2000" height="34">
+<tbody><tr><td width="2000" height="47">
 
 <details>
 <summary><b>Known limitations</b></summary>
@@ -178,7 +178,7 @@ Does one of these work for you, or not? [Tell us](https://github.com/Flybrow/dre
 </details>
 
 </td></tr></tbody>
-<tbody><tr><td width="2000" height="34">
+<tbody><tr><td width="2000" height="47">
 
 <details>
 <summary><b>Other ways to install and connect</b></summary>
@@ -191,7 +191,7 @@ Does one of these work for you, or not? [Tell us](https://github.com/Flybrow/dre
 </details>
 
 </td></tr></tbody>
-<tbody><tr><td width="2000" height="34">
+<tbody><tr><td width="2000" height="47">
 
 <details>
 <summary><b>Uninstall</b></summary>
@@ -203,7 +203,7 @@ Does one of these work for you, or not? [Tell us](https://github.com/Flybrow/dre
 </details>
 
 </td></tr></tbody>
-<tbody><tr><td width="2000" height="34">
+<tbody><tr><td width="2000" height="47">
 
 <details>
 <summary><b>Screenshots</b></summary>

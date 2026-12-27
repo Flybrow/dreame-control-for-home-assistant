@@ -35,8 +35,8 @@ Build, tests and checks. For the features, see the [README](README.md) and
   added. A stuck Python test fails after 60 s (`pytest.ini`). A contract test
   checks that every command and action called by the interface exists on the
   server, another that the CI workflow files are valid, and a third that the
-  documentation follows the code (version, actions, images, links, same parts
-  in French and English).
+  documentation follows the code (minimum Home Assistant version, actions,
+  images, links, same parts in French and English).
 - **Visual comparison** (CI, `visual` job): 13 demo-mode scenes
   (`frontend/demo/visual.mjs`) compared with the reference images in
   `frontend/visual/baseline/`; CI fails above 0.1 % of differing pixels, or above
@@ -58,6 +58,17 @@ Build, tests and checks. For the features, see the [README](README.md) and
   animated header and `assets/social-preview.png`, the repository preview, to be
   uploaded by hand in its GitHub settings. A windowless Chrome and the fonts are
   downloaded the first time; `BROWSER=<path>` to use another browser.
+  `python scripts/make_readme_icons.py` (with uharfbuzz) regenerates the buttons
+  and the icons.
+- **README layout**: in HTML, so that texts, icons and tables line up on GitHub
+  (light or dark theme, phone). One `<tbody>` per table row (otherwise GitHub
+  greys every other row); an empty `<p></p>` to balance the bottom of a cell;
+  `width="2000"` to make a table take the full width; `&nbsp;`s after the longest
+  title of a column, whose width does not count the icon on a phone.
+  Home Assistant shows this page too, in its Marketplace: full addresses for
+  links and images; the parts between `<!-- ha-marketplace:exclude-start -->` and
+  `<!-- ha-marketplace:exclude-end -->` are left out there; icons sit higher than
+  the text up to version 2026.12, which ignores `align` on images.
 - `scripts/smoke_ha.py`: **read-only** check of a Home Assistant after an
   update (map, floor, conditions and last traces of every schedule of the
   Schedules tab, log); the map

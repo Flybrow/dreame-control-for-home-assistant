@@ -36,8 +36,8 @@ sont les bienvenus dans les [issues](https://github.com/Flybrow/dreame-control-f
   60 s (`pytest.ini`). Un test de contrat vérifie que
   chaque commande et action appelée par l'interface existe côté serveur, un
   autre que les fichiers de workflow du CI sont valides, et un troisième que la
-  documentation suit le code (version, actions, images, liens, mêmes parties en
-  français et en anglais).
+  documentation suit le code (version minimale de Home Assistant, actions,
+  images, liens, mêmes parties en français et en anglais).
 - **Comparaison visuelle** (CI, job `visual`) : 13 scènes du mode démo
   (`frontend/demo/visual.mjs`) comparées aux images de référence de
   `frontend/visual/baseline/` ; le CI échoue au-delà de 0,1 % de pixels
@@ -59,7 +59,19 @@ sont les bienvenus dans les [issues](https://github.com/Flybrow/dreame-control-f
   animé et `assets/social-preview.png`, l'aperçu du dépôt, à envoyer à la main
   dans ses réglages GitHub. Un Chrome sans fenêtre et les polices sont
   téléchargés la première fois ; `BROWSER=<chemin>` pour utiliser un autre
-  navigateur.
+  navigateur. `python scripts/make_readme_icons.py` (avec uharfbuzz) régénère
+  les boutons et les icônes.
+- **Mise en page des README** : en HTML, pour que textes, icônes et tableaux
+  tombent sur les mêmes lignes sur GitHub (thème clair ou sombre, téléphone).
+  Un `<tbody>` par ligne de tableau (sinon GitHub grise une ligne sur deux) ; un
+  `<p></p>` vide pour équilibrer le bas d'une case ; `width="2000"` pour qu'un
+  tableau prenne toute la largeur ; des `&nbsp;` après le titre le plus long
+  d'une colonne, dont la largeur ne compte pas l'icône sur téléphone.
+  Home Assistant affiche aussi cette page, dans son Marketplace : adresses
+  complètes pour les liens et les images ; les parties entre
+  `<!-- ha-marketplace:exclude-start -->` et `<!-- ha-marketplace:exclude-end -->`
+  n'y sont pas montrées ; les icônes y sont plus hautes que le texte jusqu'à la
+  version 2026.12, qui ignore `align` sur les images.
 - `scripts/smoke_ha.py` : contrôle **en lecture seule** d'un Home Assistant
   après une mise à jour (carte, étage, conditions et dernières traces de toutes
   les programmations du Planning, journal) ; l'abonnement à la carte demande une carte au

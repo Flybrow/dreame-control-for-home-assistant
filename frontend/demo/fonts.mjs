@@ -1,6 +1,6 @@
 // Polices des images du README (licence OFL), téléchargées une fois dans .cache/fonts à une version fixe
-// et vérifiée : Roboto, celle de Home Assistant, pour l'interface ; Inter pour les textes de l'en-tête, que
-// scripts/make_header.py convertit en tracés. Aucune n'est versionnée ni jointe aux images.
+// et vérifiée : Roboto, celle de Home Assistant, pour l'interface ; Inter pour les textes de l'en-tête et des
+// boutons, convertis en tracés (scripts/readme_header/outlines.py). Aucune n'est versionnée ni jointe aux images.
 
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";

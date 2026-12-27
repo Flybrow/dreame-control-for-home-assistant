@@ -74,10 +74,23 @@ class Typeface:
     def __init__(self, path: Path) -> None:
         self.face = hb.Face(hb.Blob.from_file_path(str(path)))
 
-    def outline(self, text: str, style: Style) -> Outline:
+    def _font(self, style: Style) -> hb.Font:
         font = hb.Font(self.face)
         # Dessin des lettres adapté à la taille (axe « opsz » d'Inter, de 14 à 32).
         font.set_variations({"wght": style.weight, "opsz": max(14, min(32, style.size))})
+        return font
+
+    def centred(self, character: str, style: Style, x: float, y: float, fill: str) -> str:
+        """Caractère seul, centré sur un point d'après son dessin (et non son avance, qui compte ses marges)."""
+        font = self._font(style)
+        box = font.get_glyph_extents(font.get_nominal_glyph(ord(character)))
+        scale = style.size / self.face.upem
+        # y_bearing : haut du caractère, mesuré vers le haut ; height est négatif.
+        left, middle = box.x_bearing + box.width / 2, box.y_bearing + box.height / 2
+        return self.outline(character, style).at(x - left * scale, y + middle * scale, fill)
+
+    def outline(self, text: str, style: Style) -> Outline:
+        font = self._font(style)
         buffer = hb.Buffer()
         buffer.add_str(text)
         buffer.guess_segment_properties()

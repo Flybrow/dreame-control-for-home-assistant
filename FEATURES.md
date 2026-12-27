@@ -36,8 +36,8 @@ limits, see the [README](README.md).
 
 ## 1. Installation and connection
 
-- **All-in-one**: a single integration to install (through HACS); the robot
-  driver is included.
+- **All-in-one**: a single integration to install (through the Home Assistant
+  Marketplace, or HACS on version 2026.10); the robot driver is included.
 - **Accounts**: Dreamehome, Xiaomi Home, MOVAhome, TROUVER, or **local
   connection** (robots of the Xiaomi Home app only: IP address and token;
   without an account, the map is not available).

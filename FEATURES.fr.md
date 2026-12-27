@@ -37,8 +37,8 @@ l'installation et les limites connues, voir le [README](README.fr.md).
 
 ## 1. Installation et connexion
 
-- **Tout-en-un** : une seule intégration à installer (via HACS), le
-  pilote du robot est inclus.
+- **Tout-en-un** : une seule intégration à installer (par le Marketplace de
+  Home Assistant, ou HACS sur la version 2026.10), le pilote du robot est inclus.
 - **Comptes acceptés** : Dreamehome, Xiaomi Home, MOVAhome, TROUVER, ou
   **connexion locale** (robots de l'appli Xiaomi Home seulement : adresse IP et
   jeton ; sans compte, la carte n'est pas disponible).

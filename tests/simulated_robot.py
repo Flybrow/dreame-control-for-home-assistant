@@ -11,11 +11,11 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import numpy as np
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry, mock_component
 
 from custom_components.dreame_control import coordinator as coordinator_module
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.dreame import DeviceException, DreameVacuumDevice
+from custom_components.dreame_control.dreame.protocol import _run_callback
 from custom_components.dreame_control.dreame.types import (
     PIID,
     CleaningHistory,
@@ -28,6 +28,8 @@ from custom_components.dreame_control.dreame.types import (
     Point,
     Segment,
 )
+
+from .ha_tools import MockConfigEntry, mock_component
 
 MAC = "AA:BB:CC:DD:EE:01"
 # Propriétés auxquelles un vrai robot ne répond pas (code d'erreur).
@@ -46,7 +48,7 @@ VALUES = {
         "AutoDry", "CleanType", "FillinLight", "LessColl", "StainIdentify", "CleanRoute", "SmartHost", "SuctionMax",
         "MeticulousTwist", "MaterialDirectionClean", "PetPartClean", "BackWashType", "CarpetFineClean", "SmartAutoWash",
         "LacuneMopScalable", "MopScalable2", "MopExtrSwitch", "ExtrFreq", "HotWash", "SmartDrying", "SmartAutoMop",
-        "SbrushExtrSwitch", "StreamVoicePrompt", "MonitorPromptLevel",
+        "SbrushExtrSwitch", "StreamVoicePrompt", "MonitorPromptLevel", "UVLight",
     )]),
     P.AI_OBSTACLE_DETECTION: 255, P.DND_START: "22:00", P.DND_END: "08:00", P.FIRST_CLEANING_DATE: 1700000000,
     P.CLEANING_COUNT: 200, P.VOLUME: 50, P.VOICE_ASSISTANT_LANGUAGE: "EN",
@@ -57,9 +59,13 @@ class Transport:
     """À la place de DreameVacuumProtocol : répond de mémoire, compte connexions et fermetures."""
 
     device = device_cloud = None
+    # Réponse aux ordres : 0 accepté, un autre code refusé, None pas de réponse.
+    answer = 0
+    # Réglages refusés (siid, piid) : le robot répond à chacun de ceux envoyés ensemble.
+    refused = ()
 
     def __init__(self, model="r2205", *, prefer_cloud=True, dreame_cloud=True, reachable=True, refused=False):
-        self.model, self.reachable = model, reachable
+        self.model, self.reachable, self.orders = model, reachable, []
         self.prefer_cloud, self.dreame_cloud = prefer_cloud, dreame_cloud
         self.connected, self.opened, self.closed = False, 0, 0
         self.cloud = SimpleNamespace(
@@ -90,22 +96,41 @@ class Transport:
             for item, prop in asked
         ]
 
-    def set_properties(self, *_args, **_kwargs):
-        return [{"code": 0}]
+    def _ordered(self, order):
+        """Ordre reçu par le robot : code de sa réponse, ou erreur s'il n'en donne pas."""
+        self.orders.append(order)
+        if self.answer is None:
+            raise DeviceException(key="cloud_unreachable")
+        return self.answer
 
-    set_property = set_properties
+    def set_property(self, siid, piid, value, *_args, **_kwargs):
+        return self.set_properties([(siid, piid, value)])
 
-    def action(self, *_args, **_kwargs):
-        return {"code": 0, "out": []}
+    def set_properties(self, values, **_kwargs):
+        code = self._ordered(values)
+        return [{"siid": s, "piid": p, "code": -1 if (s, p) in self.refused else code} for s, p, _value in values]
 
-    def action_async(self, callback, *_args, **_kwargs):
-        callback({"code": 0, "out": []})
+    def action(self, *args, **_kwargs):
+        # Modifier un raccourci : le robot répond aussi « 0 » dans sa sortie.
+        out = [{"piid": 1, "value": "0"}] if "EDIT_COMMAND" in str(args) and self.answer == 0 else []
+        return {"code": self._ordered(args), "out": out}
+
+    def _later(self, order, callback, args):
+        """Envoi sans attendre : la réponse arrive au rappel, vide si le robot n'en donne pas."""
+        try:
+            response = order(*args)
+        except DeviceException:
+            response = None
+        _run_callback(callback, response)
+
+    def action_async(self, callback, *args, **_kwargs):
+        self._later(self.action, callback, args)
 
 
-def floor(map_id, rooms, *, saved=True, obstacles=0, side=100):
+def floor(map_id, rooms, *, saved=True, obstacles=0, side=100, version=1):
     """Carte d'un étage : pièces rangées par cinq (enregistrée, ou en direct)."""
     data = MapData()
-    data.version = data.frame_id = 1
+    data.version, data.frame_id = version, 1
     data.map_id, data.saved_map_id = map_id if saved else 900 + map_id, map_id
     data.dimensions = MapImageDimensions(0, 0, side, side, 50)
     data.pixel_type = np.zeros((side, side), np.uint8)
@@ -122,6 +147,8 @@ def floor(map_id, rooms, *, saved=True, obstacles=0, side=100):
         )
         room.set_name()
         data.segments[i] = room
+    # Réglages par pièce : puissance, eau + 1, passages, ordre, mode, trajet.
+    data.cleanset = {str(i): [1, 3, 1, i, 2, 33] for i in range(1, rooms + 1)}
     data.rotation, data.empty_map, data.saved_map, data.saved_map_status = 0, False, saved, 2
     data.map_index, data.map_name, data.custom_name = map_id, f"Map {map_id}", f"Étage {map_id}"
     data.no_go_areas, data.no_mopping_areas, data.virtual_walls = [], [], []
@@ -154,9 +181,9 @@ def past_cleanings(count, mapping):
 
 
 @contextmanager
-def simulated(hass, *, floors=1, rooms=3, obstacles=2, timers=False, **transport):
+def simulated(hass, *, floors=1, rooms=3, obstacles=2, version=1, timers=False, **transport):
     """Dans ce bloc, le pilote parle à un robot simulé ; rend la liste des appareils créés (un par
-    chargement). `timers` : laisse tourner les relevés périodiques de la carte."""
+    chargement). `version` : format de ses cartes. `timers` : laisse tourner leurs relevés périodiques."""
     made = []
 
     def make(*args, **kwargs):
@@ -165,10 +192,10 @@ def simulated(hass, *, floors=1, rooms=3, obstacles=2, timers=False, **transport
         device._protocol = maps._protocol = Transport(**transport)
         if not timers:
             maps.schedule_update = lambda *_a, **_k: None
-        maps._saved_map_data = {i: floor(i, rooms) for i in range(1, floors + 1)}
+        maps._saved_map_data = {i: floor(i, rooms, version=version) for i in range(1, floors + 1)}
         maps._map_list = list(maps._saved_map_data)
         maps._selected_map_id = 1
-        maps._map_data = floor(1, rooms, saved=False, obstacles=obstacles)
+        maps._map_data = floor(1, rooms, saved=False, obstacles=obstacles, version=version)
         maps._ready = True
         device.status._cleaning_history = past_cleanings(3, device.property_mapping)
         device.data[P.MULTI_FLOOR_MAP.value] = 1

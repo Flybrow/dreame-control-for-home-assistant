@@ -120,6 +120,47 @@ describe("Planning : liste des programmations", () => {
     expect(title).toBe(fr("ha_schedules"));
   });
 
+  it("automatisation illisible sur le moment : dit (pas « personnalisée »), puis relue au retour de la liaison", async () => {
+    const { el, callApi } = await setup({ autos: [simple("automation.matin", "matin", "Matin")] });
+    await openList(el);
+    const said = () => el.shadowRoot.querySelector(".item .sub")!.textContent!.trim();
+    const read = callApi.getMockImplementation()!;
+    callApi.mockImplementation(async () => Promise.reject({ status_code: 503, body: null }));
+    notifySchedulesChanged();
+    await settle(el);
+    expect(said()).toBe(fr("schedule_unread"));
+    callApi.mockImplementation(read);
+    for (const connected of [false, true]) {
+      el.hass = { ...el.hass, connection: { connected } } as unknown as HomeAssistant;
+      await settle(el);
+    }
+    expect(said()).toContain(fr("mode_all"));
+  });
+
+  it("onglet ouvert pendant le démarrage de Home Assistant : liste relue une fois démarré, son erreur retirée", async () => {
+    let starting = true;
+    const { el } = await setup({
+      autos: [simple("automation.matin", "matin", "Matin")],
+      related: async () => (starting ? Promise.reject({ code: "unknown_command", message: "Unknown command." }) : { automation: ["automation.matin"] }),
+      state: "STARTING",
+    });
+    expect(message(el)).toBe(fr("error_prefix", { error: "Unknown command." }));
+    starting = false;
+    el.hass = { ...el.hass, config: { state: "RUNNING" } } as unknown as HomeAssistant;
+    await settle(el);
+    expect(message(el)).toBeUndefined();
+    expect(el.shadowRoot.querySelector("button.fold")!.textContent!.trim()).toBe(`${fr("ha_schedules")} (1)`);
+  });
+
+  it("autre message affiché : la relecture de la liste ne l'efface pas", async () => {
+    const { el } = await setup({ autos: [simple("automation.matin", "matin", "Matin")] });
+    await openList(el);
+    await click(el, byLabel(el, itemLabel("run_now", "Matin")));
+    notifySchedulesChanged();
+    await settle(el);
+    expect(message(el)).toBe(fr("schedule_started"));
+  });
+
   it("échec d'une ancienne relecture arrivé après une plus récente : ignoré (liste et pas d'erreur)", async () => {
     let fail: (e: unknown) => void = () => undefined;
     let call = 0;

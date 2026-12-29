@@ -7,6 +7,7 @@ les états précédents (par appareil) pour pouvoir revenir en arrière.
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 import uuid
 from typing import Any
@@ -30,9 +31,15 @@ ANGLED = "angled"
 
 
 def _rect(area) -> list[int]:
+    """Rectangle droit qui contient la zone. En biais, elle a ses coins d'avant la rotation et un angle."""
     xs = [area.x0, area.x1, area.x2, area.x3]
     ys = [area.y0, area.y1, area.y2, area.y3]
-    return [round(min(xs)), round(min(ys)), round(max(xs)), round(max(ys))]
+    x, y = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    width, height = max(xs) - min(xs), max(ys) - min(ys)
+    angle = math.radians(area.angle or 0)
+    cos, sin = abs(math.cos(angle)), abs(math.sin(angle))
+    dx, dy = (width * cos + height * sin) / 2, (width * sin + height * cos) / 2
+    return [round(x - dx), round(y - dy), round(x + dx), round(y + dy)]
 
 
 def current_restrictions(device) -> Restrictions | None:

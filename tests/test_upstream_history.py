@@ -2,6 +2,7 @@
 
 import json
 import time
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -13,8 +14,12 @@ from custom_components.dreame_control.dreame.types import (
     DreameVacuumStatus as S,
     DreameVacuumTaskStatus as T,
 )
+from custom_components.dreame_control.sensor import SENSORS
+
+from .map_robot import MapRobot, floor
 
 NOON = int(time.mktime((2026, 12, 20, 12, 0, 0, 0, 0, -1)))
+SUMMER, WINTER = 1752478200, 1736843400  # 14 juillet et 14 janvier 2025, 9 h 30 à Paris
 
 
 def _event(second, minutes, area, status=S.CLEANING):
@@ -65,3 +70,42 @@ def test_end_of_a_task_only_reads_the_names_of_the_kept_maps(device):
     device.status._history_map_data = {"log/40.txt": Map(), "log/1.txt": Map()}
     device._request_cleaning_history()
     assert list(device.status._history_map_data) == ["log/40.txt"]
+
+
+@pytest.fixture
+def paris(monkeypatch):
+    """Fuseau à heure d'été (Windows ne sait pas en changer : il garde celui de la machine)."""
+    with monkeypatch.context() as patched:
+        patched.setenv("TZ", "Europe/Paris")
+        getattr(time, "tzset", lambda: None)()
+        yield
+    getattr(time, "tzset", lambda: None)()
+
+
+@pytest.mark.usefixtures("paris")
+@pytest.mark.parametrize("start", [SUMMER, WINTER], ids=["été", "hiver"])
+def test_past_dates_keep_the_time_they_had(device, monkeypatch, start):
+    """Premier et dernier nettoyages, dernière ronde : avec le décalage horaire de leur jour. L'amont leur
+    donnait celui d'aujourd'hui : une date d'été, vue en hiver, avait une heure de trop."""
+    monkeypatch.setattr(type(device.capability), "cruising", True)
+    device._protocol.cloud.get_device_event.return_value = [_event(start - NOON, 35, 28)]
+    device._request_cleaning_history()
+    first = next(sensor for sensor in SENSORS if sensor.property_key is P.FIRST_CLEANING_DATE)
+    assert first.value_fn(start, None).timestamp() == start
+    assert device.status.last_cleaning_time.timestamp() == start
+    assert device.status.last_cruising_time.timestamp() == start
+
+
+@pytest.mark.usefixtures("paris")
+@pytest.mark.parametrize("known", [{"last_updated": SUMMER + 0.5}, {"last_updated": None, "timestamp_ms": SUMMER * 1000}], ids=["heure", "millisecondes"])
+def test_dates_of_the_maps_carry_their_time_zone(monkeypatch, known):
+    """Attributs `updated_at` (caméra) et `maps` (aspirateur) : sans fuseau, Home Assistant et le navigateur les
+    lisaient chacun à leur heure. Et une date connue en millisecondes seulement arrêtait la lecture des attributs."""
+    device = MapRobot(monkeypatch, [floor(3)], 3).device
+    device.info = SimpleNamespace(version="4.3.9_1234", ap=None)
+    saved = device.status.map_data_list[3]
+    vars(saved).update(known)
+    dates = [device.status.attributes["maps"][0]["date"]]
+    if saved.last_updated:
+        dates.append(saved.as_dict()["updated_at"])
+    assert [(date.tzinfo is not None, int(date.timestamp())) for date in dates] == [(True, SUMMER)] * len(dates)

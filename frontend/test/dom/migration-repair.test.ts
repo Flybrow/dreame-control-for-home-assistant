@@ -44,10 +44,14 @@ interface Options {
   /** Réponse à la relecture d'une automatisation avant sa correction. */
   get?: (id: string) => unknown;
   registry?: unknown;
+  /** Entité encore fournie par Dreame Vacuum. */
+  source?: boolean;
 }
 
 const mount = async (opts: Options = {}) => {
   const ids = opts.automations ?? ["dreame_control_cuisine", "manuelle"];
+  /** Fichier de l'éditeur de HA : garde ce qui y est écrit (les configurations chargées, elles, suivent plus tard). */
+  const file = structuredClone(CONFIGS);
   const fake = fakeHass({
     admin: opts.admin,
     states: [entity("vacuum.robot", "docked"), ...ids.map((id) => entity(`automation.${id}`, "on", { id, friendly_name: CONFIGS[id].alias as string }))],
@@ -57,13 +61,15 @@ const mount = async (opts: Options = {}) => {
       "automation/config": (m: Record<string, unknown>) => ({ config: structuredClone(CONFIGS[String(m.entity_id).slice("automation.".length)]) }),
       "config/entity_registry/list": opts.registry ?? [],
     },
-    callApi: async (method: string, path: string) => {
+    callApi: async (method: string, path: string, data?: Record<string, unknown>) => {
       const id = decodeURIComponent(path.split("/").pop()!);
-      if (method !== "GET") return null;
-      return opts.get ? opts.get(id) : structuredClone(CONFIGS[id]);
+      if (method === "GET") return opts.get ? opts.get(id) : structuredClone(file[id]);
+      file[id] = structuredClone(data!);
+      return null;
     },
   });
   (fake.hass as { services?: unknown }).services = { dreame_control: { vacuum_clean_segment: {} } };
+  if (opts.source) fake.hass.entities = { "vacuum.dv": { entity_id: "vacuum.dv", platform: "dreame_vacuum" } };
   const el = document.createElement("dc-migration-card") as Card;
   Object.assign(el, { hass: fake.hass, device: fakeDevice({ vacuum: { vacuum: "vacuum.robot" } }, { device_ids: ["d1"] }) });
   document.body.append(el);
@@ -88,9 +94,9 @@ describe("bascule : rien à proposer", () => {
     expect(root(el).textContent!.trim()).toBe("");
   });
 
-  it("plan illisible : dit, avec sa raison (pas confondu avec « pas de Dreame Vacuum ») ; relu au retour sur l'onglet", async () => {
+  it("plan illisible, Dreame Vacuum présent : dit, avec sa raison ; relu au retour sur l'onglet", async () => {
     let fail = true;
-    const { el } = await mount({ plan: () => (fail ? Promise.reject(new Error("registre verrouillé")) : { available: false }), automations: [] });
+    const { el } = await mount({ plan: () => (fail ? Promise.reject(new Error("registre verrouillé")) : { available: false }), automations: [], source: true });
     expect(el.hasAttribute("hidden")).toBe(false);
     expect(root(el).querySelector("h3")!.textContent).toBe(fr("migration_title"));
     expect(root(el).querySelector(".message")!.textContent).toBe(fr("error_prefix", { error: "registre verrouillé" }));
@@ -162,7 +168,7 @@ describe("bascule faite : reprise de la correction", () => {
   it("automatisations à corriger et à reprendre à la main : nommées, deux choix", async () => {
     const { el } = await mount();
     expect(root(el).querySelector("h3")!.textContent).toBe(fr("migration_repair_title"));
-    expect(root(el).textContent).toContain(fr("migration_automations", { count: 1 }));
+    expect(root(el).textContent).toContain(fr("migration_repair_schedules", { count: 1 }));
     expect(root(el).textContent).toContain(fr("migration_automations_manual", { count: 1 }));
     expect(root(el).textContent).toContain("Cuisine");
     expect(root(el).textContent).toContain("Manuelle");
@@ -186,6 +192,21 @@ describe("bascule faite : reprise de la correction", () => {
     expect(status.textContent).toBe(fr("migration_automations_done", { count: 1, failed: 0, manual: 1 }));
     expect(status.classList.contains("error")).toBe(true);
     expect(buttonText(root(el), fr("migration_repair_run"))).toBeUndefined();
+    // Celle qui reste à la main est toujours nommée.
+    expect(root(el).textContent).toContain("Manuelle");
+  });
+
+  it("corrigée entre-temps dans Home Assistant : plus rien à corriger, rien écrit", async () => {
+    let done = false;
+    const rewritten = { ...FIXABLE, actions: [{ ...FIXABLE.actions[0], action: "dreame_control.vacuum_clean_segment" }] };
+    const { el, callApi } = await mount({ automations: ["dreame_control_cuisine"], get: () => structuredClone(done ? rewritten : FIXABLE) });
+    done = true;
+    buttonText(root(el), fr("migration_repair_run"))!.click();
+    await settle(el, 10);
+    expect(posts(callApi)).toEqual([]);
+    const status = root(el).querySelector('[role="status"]')!;
+    expect(status.textContent).toBe(fr("migration_repair_nothing"));
+    expect(status.classList.contains("error")).toBe(false);
   });
 
   it("relecture juste avant la correction impossible : rien écrit, échec compté", async () => {

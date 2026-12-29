@@ -17,7 +17,8 @@
       "no_devices": "V tem računu v izbrani državi ni bilo najdenih podprtih naprav.{devices}",
       "2fa_send_failed": "Pošiljanje potrditvene kode ni uspelo. Poskusite znova.",
       "2fa_limit_reached": "Dosežena je dnevna omejitev za pošiljanje potrditvenih kod. Prosimo, poskusite znova jutri.",
-      "2fa_cooldown_active": "Preveč zaporednih zahtev. Prosimo, počakajte na nekaj minut, preden poskusite znova."
+      "2fa_cooldown_active": "Preveč zaporednih zahtev. Prosimo, počakajte na nekaj minut, preden poskusite znova.",
+      "unknown": "Unexpected error: the details are in the Home Assistant log."
     },
     "step": {
       "user": {
@@ -3021,7 +3022,7 @@
       "message": "The rooms to clean are on another floor than the one selected on the robot."
     },
     "rooms_floor_unknown": {
-      "message": "The robot's floor is not known (map not received yet, or a new map is waiting for a decision): no room was started."
+      "message": "The robot's floor is not known (map of a floor not received yet, or a new map is waiting for a decision): no room was started."
     }
   }
 }

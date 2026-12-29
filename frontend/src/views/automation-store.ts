@@ -1,6 +1,6 @@
 // Programmations : accès à Home Assistant (liste, lecture, enregistrement, rangement).
 
-import { entityRegistry, isAdmin, type DeviceInfo } from "../api";
+import { entityRegistry, errorCode, errorText, isAdmin, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { isSafeId, LABEL_NAME, OWN_ID, type RobotAutomation, type SimpleSchedule } from "./automation-model";
 import { parseConfig, parseEditable } from "./automation-parse";
@@ -15,18 +15,22 @@ const sortTime = (s?: SimpleSchedule) => (s?.timeEnabled ? [s.time, ...s.extraTi
 
 type Config = Record<string, any>;
 
+/** Lecture d'une configuration : `unread` si elle est illisible sur le moment ; ni l'un ni l'autre si elle n'existe plus. */
+type Reading = Pick<RobotAutomation, "config" | "unread">;
+
 /** Identifiant et nom d'une automatisation, d'après son entité et sa configuration. */
-const refOf = (hass: HomeAssistant, entityId: string, config?: Config): { id?: string; name: string; config?: Config } => {
+const refOf = (hass: HomeAssistant, entityId: string, reading: Reading): Pick<RobotAutomation, "id" | "name"> & Reading => {
   const attributes = hass.states[entityId]?.attributes;
-  return { id: config?.id ?? attributes?.id, name: attributes?.friendly_name ?? config?.alias ?? entityId, config };
+  const { config } = reading;
+  return { id: config?.id ?? attributes?.id, name: attributes?.friendly_name ?? config?.alias ?? entityId, ...reading };
 };
 
-/** Configuration chargée par l'entité (gardée en mémoire par HA : aucun fichier lu) ; undefined si illisible. */
-const loadedConfig = (hass: HomeAssistant, entityId: string): Promise<Config | undefined> =>
+/** Configuration chargée par l'entité (gardée en mémoire par HA : aucun fichier lu). */
+const loadedConfig = (hass: HomeAssistant, entityId: string): Promise<Reading> =>
   hass
     .callWS<{ config: Config }>({ type: "automation/config", entity_id: entityId })
-    .then((r) => r.config)
-    .catch(() => undefined);
+    .then(({ config }): Reading => ({ config }))
+    .catch((err): Reading => (errorCode(err) === "not_found" ? {} : { unread: true }));
 
 /** Toutes les automatisations liées au robot (appareils Dreame Control et Dreame Vacuum). */
 export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceInfo): Promise<RobotAutomation[]> => {
@@ -58,17 +62,16 @@ export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceIn
  * (YAML), il en créerait un double : modifiable dans HA seulement.
  */
 const readRobotAutomation = async (hass: HomeAssistant, entityId: string): Promise<Omit<RobotAutomation, "entityId" | "enabled">> => {
-  const read = (config: Config) => ({ ...refOf(hass, entityId, config), simple: parseConfig(config), editable: parseEditable(config) });
-  const loaded = await loadedConfig(hass, entityId);
-  const listed = refOf(hass, entityId, loaded);
-  const known = loaded && read(loaded);
+  const read = (config: Config) => ({ ...refOf(hass, entityId, { config }), simple: parseConfig(config), editable: parseEditable(config) });
+  const listed = refOf(hass, entityId, await loadedConfig(hass, entityId));
+  const known = listed.config && read(listed.config);
   if (!isSafeId(listed.id) || (known && !known.simple && !known.editable)) return listed;
   try {
     const file = await readAutomationFile(hass, listed.id);
     return file ? read(file) : listed;
   } catch {
     // Fichier illisible sur le moment (HA occupé, coupure) : il est relu avant tout enregistrement.
-    return known ?? listed;
+    return known ?? { ...listed, unread: true };
   }
 };
 
@@ -162,7 +165,7 @@ const organise = async (hass: HomeAssistant, id: string, current?: () => HomeAss
     }
     return undefined;
   } catch (err) {
-    return (err as { message?: string })?.message ?? String(err);
+    return errorText(err, hass);
   }
 };
 

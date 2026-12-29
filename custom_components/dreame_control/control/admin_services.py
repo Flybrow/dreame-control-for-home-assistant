@@ -9,22 +9,16 @@ utilisateur les appelle ; les automatisations (contexte sans utilisateur) resten
 actions de tous les jours (nettoyer, pièces, aller à un point, réglages de nettoyage) ne changent
 pas.
 
-Branché dans `vacuum.py` (généré) par `scripts/sync_upstream.py` : chaque action y est
-enregistrée avec `guarded(nom, méthode)`, et `vacuum.send_command` (commande brute, équivalent
-de `vacuum_set_property` / `vacuum_call_action`) passe par `check_admin`.
+Le contrôle est celui de Home Assistant (`admin_only`, demandé par `services.py`, généré). Pour
+`vacuum.send_command` (action de HA, commande brute comme `vacuum_set_property`), c'est `check_admin`.
 
 Les entités (listes de choix, boutons) restent commandables par tous, comme toute entité.
 """
 
 from __future__ import annotations
 
-import inspect
-from collections.abc import Callable
-from typing import Any
-
-from homeassistant.core import Context, HomeAssistant, ServiceCall
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import Unauthorized, UnknownUser
-from homeassistant.helpers.service import remove_entity_service_fields
 
 ADMIN_SERVICES = frozenset(
     {
@@ -72,22 +66,3 @@ async def check_admin(hass: HomeAssistant, context: Context | None) -> None:
         raise UnknownUser(context=context, user_id=context.user_id)
     if not user.is_admin:
         raise Unauthorized(context=context, user_id=user.id)
-
-
-def admin_only(method: str) -> Callable[[Any, ServiceCall], Any]:
-    """Appelle la méthode `method` de l'entité, après avoir vérifié que l'utilisateur qui
-    appelle (s'il y en a un) est administrateur."""
-
-    async def handler(entity: Any, call: ServiceCall) -> Any:
-        await check_admin(entity.hass, call.context)
-        result = getattr(entity, method)(**remove_entity_service_fields(call))
-        return await result if inspect.isawaitable(result) else result
-
-    handler.__name__ = method
-    return handler
-
-
-def guarded(service: str, method: str) -> str | Callable[[Any, ServiceCall], Any]:
-    """Méthode à enregistrer pour l'action `service` : telle quelle, ou réservée aux
-    administrateurs si l'action est dans ADMIN_SERVICES."""
-    return admin_only(method) if service in ADMIN_SERVICES else method

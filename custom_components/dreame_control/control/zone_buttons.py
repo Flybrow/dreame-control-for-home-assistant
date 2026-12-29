@@ -100,6 +100,6 @@ async def async_setup_zone_buttons(hass: HomeAssistant, entry: ConfigEntry, coor
     try:
         sync(await local.async_floors())
     except Exception:  # noqa: BLE001 - les autres boutons du robot restent
-        LOGGER.exception("Dreame Control : boutons des zones de nettoyage non créés")
+        LOGGER.exception("Cleaning zone buttons not created")
         return
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_UPDATED.format(entry.entry_id), sync))

@@ -48,6 +48,8 @@ const mount = async (opts: Options = {}) => {
     user: { is_admin: true },
     language: "fr",
     locale: { language: "fr" },
+    config: { state: "RUNNING" },
+    connection: {},
     services: { dreame_control: { vacuum_clean_segment: {} } },
     states: {
       "vacuum.robot_2": { entity_id: "vacuum.robot_2", state: "docked", attributes: {} },

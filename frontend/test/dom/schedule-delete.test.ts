@@ -20,6 +20,8 @@ const mount = async (remove: () => Promise<unknown> = async () => null) => {
     user: { is_admin: true },
     language: "fr",
     locale: { language: "fr" },
+    config: { state: "RUNNING" },
+    connection: {},
     states: {
       "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes: {} },
       "automation.matin": { entity_id: "automation.matin", state: "on", attributes: { id: "dreame_control_matin", friendly_name: "Matin" } },

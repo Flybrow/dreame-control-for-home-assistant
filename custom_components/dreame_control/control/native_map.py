@@ -201,13 +201,13 @@ class NativeStream(MapStream):
             return build_native(self._renderer, device, map_data, self._hidden)
         except RenderFailed:
             # Déjà journalisé par le moteur de rendu.
-            LOGGER.debug("Dreame Control : image native non rendue, nouvel essai plus tard")
+            LOGGER.debug("Native map not drawn, trying again later")
         except Exception:  # noqa: BLE001 - carte modifiée pendant la lecture… : nouvel essai
             if not self._traced:
                 self._traced = True
-                LOGGER.exception("Dreame Control : échec de l'image native, nouvel essai plus tard")
+                LOGGER.exception("Native map failed, trying again later")
             else:
-                LOGGER.debug("Dreame Control : échec de l'image native (répété)", exc_info=True)
+                LOGGER.debug("Native map failed (again)", exc_info=True)
         self._failed = True
         return None
 

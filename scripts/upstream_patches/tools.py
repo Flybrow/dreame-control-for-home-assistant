@@ -29,10 +29,11 @@ def replace_once(text: str, old: str, new: str, where: str) -> str:
     return text.replace(old, new)
 
 
-def regex_sub(text: str, pattern: str, repl: str, where: str, min_count: int = 1) -> str:
+def regex_sub(text: str, pattern: str, repl: str, where: str, min_count: int = 1, *, exact: bool = False) -> str:
+    """`exact` : ni plus ni moins de fois (un passage nouveau de l'amont est à lire avant d'être changé)."""
     new, count = re.subn(pattern, repl, text, flags=re.S)
-    if count < min_count:
-        fail(f"motif {pattern!r} absent de {where}")
+    if count < min_count or (exact and count > min_count):
+        fail(f"motif {pattern!r} trouvé {count} fois dans {where}, attendu {min_count}")
     return new
 
 

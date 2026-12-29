@@ -26,7 +26,8 @@ export interface HomeAssistant {
   language: string;
   locale?: { language: string; time_zone?: "local" | "server"; time_format?: "language" | "system" | "12" | "24" };
   user?: { is_admin: boolean; id?: string; name?: string };
-  config?: { time_zone?: string };
+  /** `state` : « RUNNING » une fois Home Assistant démarré. */
+  config?: { time_zone?: string; state?: string };
   /** Actions enregistrées, par domaine (`services.dreame_control.vacuum_clean_segment`). */
   services?: Record<string, Record<string, unknown>>;
   themes?: { darkMode?: boolean };

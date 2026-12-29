@@ -177,7 +177,8 @@ class NextCleaningSensor(SensorEntity):
         watched = TrackStates(False, set(), {"automation", "vacuum"})
         self.async_on_remove(async_track_state_change_filtered(self.hass, watched, self._on_state).async_remove)
         self.async_on_remove(self.hass.bus.async_listen(EVENT_AUTOMATION_RELOADED, self._on_change))
-        # Fuseau de Home Assistant changé : ses programmations partent à une autre heure.
+        # Fuseau de Home Assistant changé : ses programmations partent à une autre heure (sauf la
+        # prochaine : HA garde la minuterie déjà armée).
         self.async_on_remove(self.hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, self._on_change))
         self.async_on_remove(self._cancel_timer)
         self.async_on_remove(self._cancel_tz_task)

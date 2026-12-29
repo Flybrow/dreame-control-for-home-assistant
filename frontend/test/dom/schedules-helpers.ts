@@ -73,6 +73,8 @@ interface Options {
   /** Rangement (étiquette) refusé par HA après l'enregistrement. */
   organiseFails?: boolean;
   noVacuum?: boolean;
+  /** État de Home Assistant (démarré, sauf mention contraire). */
+  state?: string;
 }
 
 export const setup = async (opts: Options = {}) => {
@@ -118,6 +120,8 @@ export const setup = async (opts: Options = {}) => {
     user: { is_admin: opts.admin ?? true },
     language: "fr",
     locale: { language: "fr" },
+    config: { state: opts.state ?? "RUNNING" },
+    connection: {},
     states,
     callApi,
     callWS,

@@ -7,6 +7,7 @@ import {
   doneRenames,
   isDismissedRepair,
   loadPendingFix,
+  mergeFixes,
   migrateConfig,
   migrationContext,
   migrationState,
@@ -324,6 +325,14 @@ describe("correction rejouable après la bascule", () => {
     expect(loadPendingFix("e1")).toBeUndefined();
   });
 
+  it("bascule reprise : ce qu'on savait avant l'interruption est gardé, complété par ce qu'on lit ensuite", () => {
+    const before = { renames: [renames[0]], deviceIds: ["dv_device"], registryIds: ["dv_reg_vacuum"], otherRobots: false };
+    const now = { renames: [...renames], deviceIds: [], registryIds: ["dv_reg_sensor"], otherRobots: true };
+    expect(mergeFixes(before, now)).toEqual({ renames, deviceIds: ["dv_device"], registryIds: ["dv_reg_vacuum", "dv_reg_sensor"], otherRobots: false });
+    // Enregistrée par une version qui ne notait pas s'il y a d'autres robots.
+    expect(mergeFixes({ ...before, otherRobots: undefined }, now).otherRobots).toBe(true);
+  });
+
   it("contenu invalide : ignoré sans erreur", () => {
     data.set("dreame_control.migration_fix.e1", "{pas du json");
     expect(loadPendingFix("e1")).toBeUndefined();
@@ -332,14 +341,12 @@ describe("correction rejouable après la bascule", () => {
   });
 
   it("seuls les renommages faits (ancien identifiant disparu de HA) sont rejoués", () => {
-    expect(renamesDone(renames, new Set(["sensor.robot_cleaning_history_2"]))).toEqual([renames[0]]);
+    expect(renamesDone(renames, [{ entity_id: "sensor.robot_cleaning_history_2" }])).toEqual([renames[0]]);
   });
 
   it("entité désactivée (sans état, encore au registre) : renommage pas pris pour fait", () => {
-    // Les identifiants viennent du registre ET des états : une entité désactivée dont le
-    // renommage a échoué garde son ancien identifiant au registre.
-    const fromRegistry = new Set([renames[0].from]);
-    expect(renamesDone(renames, fromRegistry)).toEqual([renames[1]]);
+    // Une entité désactivée dont le renommage a échoué garde son ancien identifiant au registre.
+    expect(renamesDone(renames, [{ entity_id: renames[0].from }])).toEqual([renames[1]]);
   });
 
   it("carte de reprise ignorée : retenue par automatisation, revient seulement pour une nouvelle", () => {

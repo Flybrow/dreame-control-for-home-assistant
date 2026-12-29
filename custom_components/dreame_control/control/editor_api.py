@@ -3,14 +3,12 @@
 - Zones et murs : instantané de l'état actuel dans l'historique, puis envoi.
 - Pièces (fusion, division) : sauvegarde de la carte par le robot quand le
   modèle le permet ; le robot garde aussi ses propres cartes de récupération.
-- Robot hors ligne refusé, une modification à la fois, réponse du robot vérifiée
-  (voir robot_ops) ; modifications de structure refusées pendant un nettoyage.
-- Zones : confirmées seulement si le robot accuse réception (rappel de l'envoi amont).
+- Robot hors ligne refusé, une modification à la fois, réponse du robot attendue et
+  vérifiée (voir robot_ops) ; modifications de structure refusées pendant un nettoyage.
+- Pas encore de réponse au bout de 15 s : `confirmed: false`, l'interface le dit.
 - Tapis, seuils, meubles, rideaux (map_objects/save) : verrou, étage vérifié, refus
   pendant un nettoyage s'il y a des tapis, sauvegarde du robot avant (modèles
-  compatibles), application dans l'ordre. « appliqué » veut dire envoyé : l'amont les
-  envoie sans accusé de réception, et l'écriture partielle ne couvre que les erreurs
-  levées avant l'envoi, pas un refus du robot.
+  compatibles), application dans l'ordre, arrêtée au premier refus.
 """
 
 from __future__ import annotations
@@ -24,7 +22,17 @@ from homeassistant.core import HomeAssistant
 
 from .devices import floor_changing, floor_id, floor_key, get_coordinator, same_floor, shows_saved
 from .history import ANGLED, FLOOR_KEY, Restrictions, current_restrictions, get_history, has_angled_zones
-from .robot_ops import NAME, RUNNING_TEXT, RobotError, backup_map, check_response, ensure_current, map_change, send_acknowledged
+from .robot_ops import (
+    CONFIRM_TIMEOUT,
+    NAME,
+    RUNNING_TEXT,
+    RobotError,
+    answered,
+    backup_map,
+    check_response,
+    ensure_current,
+    map_change,
+)
 from .ws_util import error_text, ws_guard
 
 RECT = vol.All([vol.Coerce(int)], vol.Length(min=4, max=4))
@@ -48,18 +56,13 @@ def register(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, handler)
 
 
-# Attente de l'accusé de réception du robot après l'envoi des zones ou d'un nom (s).
-CONFIRM_TIMEOUT = 15
-
-
 async def _apply(
     hass: HomeAssistant, entry_id: str, data: Restrictions, reason: str, map_id: int | None, *, legacy: bool = False
 ) -> bool:
     """Sauvegarde l'état actuel puis envoie le nouvel état au robot.
 
-    Renvoie True si le robot a accusé réception. L'éditeur amont applique les zones
-    localement AVANT l'envoi : relire la carte ne prouverait rien. Seul le rappel de
-    l'envoi asynchrone (appelé par l'amont uniquement sur une réponse « code 0 ») le prouve.
+    Renvoie True si le robot les a acceptées, False s'il n'a pas encore répondu. L'éditeur
+    amont applique les zones localement AVANT l'envoi : relire la carte ne prouverait rien.
     Sous le verrou : étage revérifié (il a pu changer avant la prise du verrou), jamais
     d'écriture sans instantané (zones actuelles inconnues), étage revérifié après
     l'enregistrement de l'instantané (attente du stockage).
@@ -77,11 +80,9 @@ async def _apply(
             raise RobotError("other_map", OTHER_MAP)
         # Rechargement pendant l'enregistrement de l'instantané : rien n'est envoyé.
         ensure_current(device)
-        return await send_acknowledged(
+        return await answered(
             hass, device.set_restricted_zone, data["walls"], data["zones"], data["no_mops"], wait=CONFIRM_TIMEOUT
         )
-
-
 
 
 OTHER_MAP = "The map changed while editing: reload it and try again."
@@ -265,8 +266,6 @@ async def ws_rooms_edit(hass, connection, msg) -> None:
             await backup_map(hass, device, map_id)
             _recheck(device, key)
 
-        # Fusion et division attendent la réponse du robot ; le nom part en envoi asynchrone
-        # côté amont : confirmé seulement par l'accusé de réception du robot.
         result = None
         if op == "merge":
             response = await hass.async_add_executor_job(device.merge_segments, map_id, msg["segments"])
@@ -281,17 +280,10 @@ async def ws_rooms_edit(hass, connection, msg) -> None:
             segment = segments.get(msg["segment"])
             if segment is None:
                 # Pièce absente de la carte (fusionnée dans l'appli, carte pas encore reçue) :
-                # l'amont n'enverrait rien et le rappel ne viendrait jamais.
+                # l'amont n'enverrait rien, sans le dire.
                 raise RobotError("not_found", "Room not found on the current map")
-            if segment.type == 0 and segment.custom_name == msg["name"]:
-                # Nom inchangé : l'amont n'envoie rien (ni accusé de réception) ; ne pas
-                # garder le verrou 15 s pour répondre « non confirmé ».
-                result = {"confirmed": True}
-            else:
-                confirmed = await send_acknowledged(
-                    hass, device.set_segment_name, msg["segment"], 0, msg["name"], wait=CONFIRM_TIMEOUT
-                )
-                result = {"confirmed": confirmed}
+            confirmed = await answered(hass, device.set_segment_name, msg["segment"], 0, msg["name"], wait=CONFIRM_TIMEOUT)
+            result = {"confirmed": confirmed}
     connection.send_result(msg["id"], result)
 
 
@@ -331,8 +323,8 @@ async def ws_room_settings(hass, connection, msg) -> None:
     Comme les autres modifications de carte : robot joignable, une à la fois, étage vérifié
     (les actions amont visent l'étage sélectionné ; un autre map_id ferait changer le robot
     d'étage). Pas de sauvegarde du robot : réglages réversibles d'un clic, et une sauvegarde
-    (jusqu'à 90 s) prendrait une place de version de récupération à chaque clic. Envoi
-    asynchrone côté amont : « envoyé », la carte reflète ensuite le réglage.
+    (jusqu'à 90 s) prendrait une place de version de récupération à chaque clic. Pas encore de
+    réponse : l'interface dit « envoyé » dans les deux cas, la carte reflète ensuite le réglage.
     """
     device = get_coordinator(hass, msg["entry_id"]).device
     method, required, with_floor = ROOM_SETTINGS[msg["setting"]]
@@ -346,7 +338,7 @@ async def ws_room_settings(hass, connection, msg) -> None:
         args = [msg[k] for k in required]
         if with_floor:
             args.append(floor_id(device.status.current_map, device))
-        await hass.async_add_executor_job(getattr(device, method), *args)
+        await answered(hass, getattr(device, method), *args, wait=CONFIRM_TIMEOUT)
     connection.send_result(msg["id"])
 
 
@@ -435,6 +427,7 @@ async def ws_map_objects_save(hass, connection, msg) -> None:
     replaced = [key for key, _, _ in steps]
     _check_floor(device, msg.get("map_id"), replaced=replaced)
     applied: list[str] = []
+    confirmed = True
     async with map_change(hass, msg["entry_id"], device):
         _check_floor(device, msg.get("map_id"), replaced=replaced)
         if device.capability.backup_map and not msg["skip_backup"]:
@@ -450,7 +443,7 @@ async def ws_map_objects_save(hass, connection, msg) -> None:
             try:
                 # Rechargement entre deux étapes : la suite n'est pas envoyée (« partial »).
                 ensure_current(device)
-                await hass.async_add_executor_job(getattr(device, method), *args)
+                confirmed = await answered(hass, getattr(device, method), *args, wait=CONFIRM_TIMEOUT) and confirmed
             except Exception as err:
                 if not applied:
                     raise
@@ -459,4 +452,4 @@ async def ws_map_objects_save(hass, connection, msg) -> None:
                     "partial", f"Applied: {', '.join(applied)}. Failed: {label} ({error_text(err)})"
                 ) from err
             applied.append(label)
-    connection.send_result(msg["id"], {"applied": applied})
+    connection.send_result(msg["id"], {"applied": applied, "confirmed": confirmed})

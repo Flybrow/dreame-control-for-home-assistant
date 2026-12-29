@@ -19,7 +19,7 @@ vi.mock("../../src/views/console-view", () => {
   return {};
 });
 
-import { DEVICES_CHANGED, type DeviceInfo } from "../../src/api";
+import { notifyDevicesChanged, type DeviceInfo } from "../../src/api";
 import { DreameControlTileCard } from "../../src/card/tile-card";
 import { openPopup, type DcPopup } from "../../src/card/popup";
 import type { TileConfig } from "../../src/card/tile-config";
@@ -321,16 +321,27 @@ describe("fenêtre", () => {
     const fresh = { ...device, entities: { vacuum: { vacuum: "vacuum.nouveau" } } };
     const { hass, callWS } = fakeHass({ ws: { "dreame_control/devices": [{ ...device, entry_id: "autre" }, fresh] } });
     const { popup } = await open(hass);
-    pr(popup).querySelector("dc-console-view")!.dispatchEvent(new CustomEvent(DEVICES_CHANGED, { bubbles: true, composed: true }));
+    notifyDevicesChanged();
     await settle(popup);
     expect(callWS).toHaveBeenCalledWith({ type: "dreame_control/devices" });
+    expect(popup.device).toEqual(fresh);
+  });
+
+  it("liaison perdue pendant la bascule : robot relu au retour, sinon la fenêtre viserait les anciens identifiants", async () => {
+    const fresh = { ...device, entities: { vacuum: { vacuum: "vacuum.nouveau" } } };
+    let renamed = false;
+    const { hass, reconnect } = fakeHass({ ws: { "dreame_control/devices": () => [renamed ? fresh : device] } });
+    const { popup } = await open(hass);
+    renamed = true;
+    reconnect();
+    await settle(popup);
     expect(popup.device).toEqual(fresh);
   });
 
   it("robot disparu de la liste relue : la fenêtre garde le sien", async () => {
     const { hass } = fakeHass({ ws: { "dreame_control/devices": [] } });
     const { popup } = await open(hass);
-    popup.dispatchEvent(new CustomEvent(DEVICES_CHANGED));
+    notifyDevicesChanged();
     await settle(popup);
     expect(popup.device).toBe(device);
   });

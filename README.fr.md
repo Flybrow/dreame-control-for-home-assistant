@@ -172,6 +172,7 @@ Chez vous, l'une de ces fonctions marche, ou pas ? [Dites-le](https://github.co
 - **Zones en biais** (dessinées dans l'appli Dreame, modèles récents) : affichées avec leur angle, mais redressées si vous enregistrez les zones depuis Dreame Control. Un avertissement le rappelle avant.
 - **Meubles du robot et rideaux** (modèles qui en gèrent) : modification expérimentale, pas encore essayée sur un vrai robot. Une confirmation est demandée avant l'envoi.
 - **Commandes vocales et notifications sur téléphone** : en français et en anglais seulement.
+- **Compte de l'appli** : Dreame Control s'y connecte comme le fait l'appli, sans accès officiel des fabricants. Un changement de leur côté peut l'interrompre jusqu'à une mise à jour.
 - **Comptes non administrateurs** : ils pilotent le robot, mais le Planning et les modifications de la carte sont réservés aux administrateurs.
 - **Packs de voix, patrouilles et points prédéfinis** : absents de l'interface, mais des [actions](https://github.com/Flybrow/dreame-control-for-home-assistant/blob/main/FEATURES.fr.md) existent (partie 16 du guide).
 

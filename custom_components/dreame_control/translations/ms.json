@@ -17,7 +17,8 @@
       "no_devices": "Tiada peranti yang disokong ditemui dalam akaun ini pada negara yang dipilih.{devices}",
       "2fa_send_failed": "Gagal menghantar kod pengesahan. Sila cuba lagi.",
       "2fa_limit_reached": "Had harian untuk menghantar kod pengesahan telah dicapai. Sila cuba lagi esok.",
-      "2fa_cooldown_active": "Terlalu banyak permintaan berturut-turut. Sila tunggu beberapa minit sebelum mencuba lagi."
+      "2fa_cooldown_active": "Terlalu banyak permintaan berturut-turut. Sila tunggu beberapa minit sebelum mencuba lagi.",
+      "unknown": "Unexpected error: the details are in the Home Assistant log."
     },
     "step": {
       "user": {
@@ -3021,7 +3022,7 @@
       "message": "The rooms to clean are on another floor than the one selected on the robot."
     },
     "rooms_floor_unknown": {
-      "message": "The robot's floor is not known (map not received yet, or a new map is waiting for a decision): no room was started."
+      "message": "The robot's floor is not known (map of a floor not received yet, or a new map is waiting for a decision): no room was started."
     }
   }
 }

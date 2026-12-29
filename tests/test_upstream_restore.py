@@ -108,6 +108,17 @@ def test_a_version_that_cannot_be_read_is_still_restored(monkeypatch, content):
     assert robot.maps._need_map_list_request
 
 
+def test_a_robot_without_an_account_is_restored_from_a_file(monkeypatch):
+    """Sans compte, pas de gestionnaire de cartes : acceptée par le robot, la restauration finissait en erreur."""
+    device = MapRobot(monkeypatch, [floor(1)], 1).device
+    device.data[STATUS.value], device._map_manager = IDLE, None
+    device._protocol.set_property = lambda *_a, **_k: [{"code": 0}]
+    try:
+        assert device.restore_map_from_file("https://files.example/x", 1) == [{"code": 0}]
+    finally:
+        device.disconnect()
+
+
 def test_a_version_never_shown_is_displayed_once_restored(monkeypatch, caplog):
     """Restaurée sans aperçu : son fichier est lu à ce moment-là, et sa carte affichée aussitôt."""
     robot = MapRobot(monkeypatch, [floor(1)], 1)

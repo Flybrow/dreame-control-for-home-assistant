@@ -1,9 +1,5 @@
-"""Accusés de réception : les vraies méthodes amont (patchées par la synchro) transmettent
-le rappel à update_map_data_async, seul appelé sur une réponse « code 0 » du robot.
-
-Sans ce rappel, renommer une pièce ou une carte serait annoncé « confirmé » ou jamais :
-un faux appareil du test de l'API ne le prouverait pas (il accepte n'importe quel format).
-"""
+"""Commandes que le pilote envoie sans attendre : elles rendent la réponse du robot à venir (`control/` l'attend,
+voir robot_ops.answered), pour le bon contenu. Avec le vrai transport : test_refused_commands."""
 
 from types import SimpleNamespace
 
@@ -11,9 +7,6 @@ from custom_components.dreame_control.dreame.device import DreameVacuumDevice
 
 
 def _fake(sent):
-    def update_map_data_async(parameters, cb=None):
-        sent.append((parameters, cb))
-
     return SimpleNamespace(
         status=SimpleNamespace(
             has_temporary_map=False,
@@ -26,22 +19,28 @@ def _fake(sent):
                 set_map_name=lambda map_id, name: None,
             )
         ),
-        update_map_data_async=update_map_data_async,
+        update_map_data_async=lambda parameters: sent.append(parameters) or "réponse à venir",
     )
 
 
-def test_segment_name_forwards_the_acknowledgement_callback():
+def test_segment_name_gives_the_answer_to_come():
     sent = []
-    cb = object()
-    DreameVacuumDevice.set_segment_name(_fake(sent), 4, 0, "Bureau", cb=cb)
-    assert sent == [({"nsr": {4: {"name": "Bureau", "type": 0}}, "mapid": 17}, cb)]
+    assert DreameVacuumDevice.set_segment_name(_fake(sent), 4, 0, "Bureau") == "réponse à venir"
+    assert sent == [{"nsr": {4: {"name": "Bureau", "type": 0}}, "mapid": 17}]
 
 
-def test_map_name_forwards_the_acknowledgement_callback():
+def test_map_name_gives_the_answer_to_come():
     sent = []
-    cb = object()
-    DreameVacuumDevice.rename_map(_fake(sent), 3, "Étage", cb=cb)
-    assert sent == [({"nrism": {3: {"name": "Étage"}}}, cb)]
+    assert DreameVacuumDevice.rename_map(_fake(sent), 3, "Étage") == "réponse à venir"
+    assert sent == [{"nrism": {3: {"name": "Étage"}}}]
+
+
+def test_restricted_zone_gives_the_answer_to_come():
+    sent = []
+    fake = _fake(sent)
+    fake._map_manager = fake.status.current_map = None
+    assert DreameVacuumDevice.set_restricted_zone(fake, [], [[0, 0, 1, 1]], []) == "réponse à venir"
+    assert sent == [{"vw": {"line": [], "rect": [[0, 0, 1, 1]], "mop": []}}]
 
 
 def test_cleaning_history_attribute_still_exists_upstream():

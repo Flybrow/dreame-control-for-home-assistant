@@ -175,6 +175,8 @@ export interface AutomationRef {
   id?: string;
   name: string;
   config?: Record<string, any>;
+  /** Configuration illisible sur le moment : on ne sait pas s'il y a quelque chose à corriger. */
+  unread?: true;
 }
 type OwnSchedule = AutomationRef & { id: string };
 
@@ -337,13 +339,22 @@ export const loadPendingFix = (entryId: string): PendingFix | undefined => {
 
 export const clearPendingFix = (entryId: string): void => removeStored(fixKey(entryId));
 
+/** Bascule interrompue puis reprise : correction d'avant l'interruption, complétée par celle de la reprise. */
+export const mergeFixes = (before: PendingFix, now: PendingFix): PendingFix => ({
+  renames: [...new Map([...before.renames, ...now.renames].map((r) => [r.from, r])).values()],
+  deviceIds: [...new Set([...before.deviceIds, ...now.deviceIds])],
+  registryIds: [...new Set([...before.registryIds, ...now.registryIds])],
+  otherRobots: before.otherRobots ?? now.otherRobots,
+});
+
 /**
- * Renommages faits : l'ancien identifiant n'existe plus dans Home Assistant. `existing` :
- * identifiants du registre des entités (une entité désactivée n'a pas d'état, mais son
- * renommage raté la laisse au registre) plus ceux des états.
+ * Renommages faits : l'ancien identifiant n'est plus au registre des entités (les états, eux,
+ * peuvent dater d'avant la bascule, et une entité désactivée n'en a pas).
  */
-export const renamesDone = (renames: readonly Rename[], existing: ReadonlySet<string>): Rename[] =>
-  renames.filter((r) => !existing.has(r.from));
+export const renamesDone = (renames: readonly Rename[], registry: ReadonlyArray<Pick<RegistryEntity, "entity_id">>): Rename[] => {
+  const existing = new Set(registry.map((e) => e.entity_id));
+  return renames.filter((r) => !existing.has(r.from));
+};
 
 /**
  * Automatisations ignorées dans la carte de reprise (par robot) : la carte ne revient que

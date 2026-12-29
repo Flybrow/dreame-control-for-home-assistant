@@ -259,6 +259,12 @@ describe("image de fond : échecs de l'envoi", () => {
     expect(message(refused)!.textContent).toBe(fr("bg_too_large"));
   });
 
+  it("Home Assistant injoignable pendant l'envoi : dit en clair (le navigateur ne donne que « Failed to fetch »)", async () => {
+    const { el } = await mount({ upload: async () => Promise.reject(new TypeError("Failed to fetch")) });
+    await choose(el);
+    expect(message(el)!.textContent).toBe(fr("error_prefix", { error: fr("error_connection_lost") }));
+  });
+
   it("envoyée mais pas enregistrée : erreur, image supprimée de HA", async () => {
     const { el, callWS } = await mount({ ws: { "dreame_control/local_map/background": () => Promise.reject({ code: "offline", message: "x" }) } });
     await choose(el);

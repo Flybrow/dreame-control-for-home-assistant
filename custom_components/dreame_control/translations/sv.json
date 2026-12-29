@@ -17,7 +17,8 @@
       "no_devices": "Hittade inga enheter som stöds på detta Xiaomi Miio Cloud konto under valt land.{devices}",
       "2fa_send_failed": "Det gick inte att skicka verifieringskoden. Försök igen.",
       "2fa_limit_reached": "Den dagliga gränsen för att skicka verifieringskoder har uppnåtts. Försök igen i morgon.",
-      "2fa_cooldown_active": "För många på varandra följande begäranden. Vänta några minuter innan du försöker igen."
+      "2fa_cooldown_active": "För många på varandra följande begäranden. Vänta några minuter innan du försöker igen.",
+      "unknown": "Unexpected error: the details are in the Home Assistant log."
     },
     "step": {
       "user": {
@@ -3021,7 +3022,7 @@
       "message": "The rooms to clean are on another floor than the one selected on the robot."
     },
     "rooms_floor_unknown": {
-      "message": "The robot's floor is not known (map not received yet, or a new map is waiting for a decision): no room was started."
+      "message": "The robot's floor is not known (map of a floor not received yet, or a new map is waiting for a decision): no room was started."
     }
   }
 }

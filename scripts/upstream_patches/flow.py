@@ -1,5 +1,5 @@
 """Configuration amont (flow_base.py) : secrets masqués, reconnexion en attente gardée, liste des modèles lue
-hors de la boucle."""
+hors de la boucle, échec de la connexion expliqué."""
 
 from __future__ import annotations
 
@@ -130,6 +130,39 @@ def models_read_in_a_thread(t: str) -> str:
     )
 
 
+def why_it_failed(t: str) -> str:
+    """Connexion au robot pendant la configuration. Robot injoignable, ou erreur imprévue : l'amont disait
+    « impossible de se connecter » dans les deux cas, sans rien écrire au journal. Jeton qui n'en est pas un
+    (longueur, caractères) : c'est lui que nomme le message ; l'amont ne le vérifiait pas sans compte."""
+    where = "flow_base.py"
+    t = replace_once(
+        t,
+        "        if self.prefer_cloud or (self.token and len(self.token) == 32):\n",
+        '        if (self.prefer_cloud and self.username) or re.fullmatch("[0-9a-fA-F]{32}", self.token or ""):\n',
+        where,
+    )
+    t = replace_once(
+        t,
+        '            except:\n                error = "cannot_connect"\n',
+        "            except (DeviceException, OSError) as ex:\n"
+        '                LOGGER.debug("Connection failed: %s", ex)\n'
+        '                error = "cannot_connect"\n'
+        "            except Exception:\n"
+        '                LOGGER.exception("Unexpected error while connecting")\n'
+        '                error = "unknown"\n',
+        where,
+    )
+    # Copié avec une espace ou un retour à la ligne : python-miio les acceptait.
+    t = replace_once(
+        t,
+        "            self.token = user_input[CONF_TOKEN]\n",
+        "            self.token = user_input[CONF_TOKEN].strip()\n",
+        where,
+    )
+    t = replace_once(t, "    MAP_OBJECTS,\n    NOTIFICATION,\n)\n", "    MAP_OBJECTS,\n    NOTIFICATION,\n    LOGGER,\n)\n", where)
+    return replace_once(t, "from .const import (\n", "from .dreame.exceptions import DeviceException\nfrom .const import (\n", where)
+
+
 def write_flow_base(upstream_src: Path) -> None:
     """Le flux amont devient une base ; notre config_flow.py l'étend (import Tasshack)."""
     shutil.copy2(upstream_src / "config_flow.py", WORK / "flow_base.py")
@@ -137,7 +170,7 @@ def write_flow_base(upstream_src: Path) -> None:
 
 def patch_flow_base() -> None:
     def fn(t: str) -> str:
-        for change in (mask_secrets, keep_pending_reauth, reload_once, models_read_in_a_thread):
+        for change in (mask_secrets, keep_pending_reauth, reload_once, models_read_in_a_thread, why_it_failed):
             t = change(t)
         return t
 

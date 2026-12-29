@@ -17,7 +17,8 @@
       "no_devices": "선택한 지역의 해당 계정에서 지원되는 기기를 찾을 수 없습니다.{devices}",
       "2fa_send_failed": "인증 코드 전송 실패. 다시 시도하십시오.",
       "2fa_limit_reached": "인증 코드 일일 전송 한도에 도달했습니다. 내일 다시 시도해 주세요.",
-      "2fa_cooldown_active": "연속 요청이 너무 많습니다. 다시 시도하기 전에 몇 분 동안 기다려 주십시오."
+      "2fa_cooldown_active": "연속 요청이 너무 많습니다. 다시 시도하기 전에 몇 분 동안 기다려 주십시오.",
+      "unknown": "Unexpected error: the details are in the Home Assistant log."
     },
     "step": {
       "user": {
@@ -3021,7 +3022,7 @@
       "message": "The rooms to clean are on another floor than the one selected on the robot."
     },
     "rooms_floor_unknown": {
-      "message": "The robot's floor is not known (map not received yet, or a new map is waiting for a decision): no room was started."
+      "message": "The robot's floor is not known (map of a floor not received yet, or a new map is waiting for a decision): no room was started."
     }
   }
 }

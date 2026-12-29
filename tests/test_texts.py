@@ -25,13 +25,14 @@ async def test_vacuum_attributes_are_translated(hass):
         await async_get_translations(hass, "fr", "entity", [DOMAIN])
         state = hass.states.get("vacuum.robot")
         entry = er.async_get(hass).async_get("vacuum.robot")
+        device_class = state.attributes.get("device_class")
         for attribute, value, text in (
             ("fan_speed", state.attributes["fan_speed"], "Classique"),
             ("fan_speed", "silent", "Silencieux"),
             ("status", "sleeping", "En veille"),
         ):
             shown = async_translate_state_attr(
-                hass, value, "vacuum", entry.platform, entry.translation_key, state.attributes["device_class"], attribute
+                hass, value, "vacuum", entry.platform, entry.translation_key, device_class, attribute
             )
             assert shown == text
 

@@ -235,6 +235,7 @@ const hass: HomeAssistant = {
   user: { is_admin: true, name: "Demo" },
   language: lang,
   locale: { language: lang },
+  config: { state: "RUNNING" },
   themes: { darkMode: dark },
   connection: {
     addEventListener: () => undefined,

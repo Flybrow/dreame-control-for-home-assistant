@@ -1,9 +1,9 @@
 """Réglages par pièce (select.py, number.py) : une seule copie des pièces pour toutes les entités,
-et des bornes propres à chaque robot."""
+des bornes propres à chaque robot, une icône juste dès le chargement."""
 
 from __future__ import annotations
 
-from .tools import WORK, edit, regex_sub, replace_once
+from .tools import WORK, edit, replace_once
 
 
 def shared_copy(t: str) -> str:
@@ -39,6 +39,8 @@ def shared_copy(t: str) -> str:
         "    def async_update_listeners(self) -> None:\n"
         '        """Update the entities, with the rooms as they are now."""\n'
         "        self._rooms_checked.clear()\n"
+        "        if self._device is None:  # Entry unloaded during an update: no robot, so nothing to remove\n"
+        "            return\n"
         "        super().async_update_listeners()\n"
         "\n"
         "    async def _async_disconnect(self, device: DreameVacuumDevice) -> None:\n",
@@ -183,17 +185,18 @@ def limits_of_this_robot(t: str) -> str:
     )
 
 
+def icon_of_the_first_value(t: str) -> str:
+    """Icône qui suit la valeur (volume) : choisie avant que la valeur soit lue, elle montrait « muet »
+    jusqu'au premier message du robot, des heures plus tard s'il est à sa base."""
+    return replace_once(
+        t,
+        "        self._set_limits()\n        self._attr_native_value = super().native_value\n",
+        "        self._set_limits()\n        self._attr_native_value = super().native_value\n        self._set_id()\n",
+        "number.py",
+    )
+
+
 def patch_rooms() -> None:
     edit(WORK / "coordinator.py", shared_copy)
-    edit(WORK / "number.py", lambda t: limits_of_this_robot(use_the_shared_copy(t, "number.py")))
-    # @callback est pour les fonctions ordinaires : posé sur une coroutine, il ne fait rien.
-    edit(
-        WORK / "select.py",
-        lambda t: regex_sub(
-            available_read_once(use_the_shared_copy(t, "select.py")),
-            r"    @callback\n(?=    async def )",
-            "",
-            "select.py",
-            12,
-        ),
-    )
+    edit(WORK / "number.py", lambda t: icon_of_the_first_value(limits_of_this_robot(use_the_shared_copy(t, "number.py"))))
+    edit(WORK / "select.py", lambda t: available_read_once(use_the_shared_copy(t, "select.py")))

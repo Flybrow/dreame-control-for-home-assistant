@@ -1,4 +1,5 @@
-pytest-homeassistant-custom-component
+# Ce dont les tests ont besoin en plus de l'outil de test de Home Assistant, qui suit la version à tester
+# (voir .github/workflows/validate.yml) : pytest-homeassistant pour la dernière.
 pytest-cov
 pytest-timeout
 numpy
@@ -7,5 +8,3 @@ python-miio
 paho-mqtt
 mini-racer
 PyTurboJPEG
-# habluetooth 10 a retiré util.recover_adapter, que l'outil de test de HA (pytest-homeassistant-custom-component 0.13.375) remplace encore : tous les tests échouent à la préparation.
-habluetooth<10

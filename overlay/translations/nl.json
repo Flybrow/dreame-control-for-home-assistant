@@ -17,6 +17,9 @@
         }
       }
     },
+    "error": {
+      "unknown": "Onverwachte fout: de details staan in het logboek van Home Assistant."
+    },
     "abort": {
       "nothing_to_import": "Geen Dreame Vacuum-apparaat meer om te importeren."
     }
@@ -378,7 +381,7 @@
       "message": "De te reinigen ruimtes liggen op een andere verdieping dan die op de robot is geselecteerd."
     },
     "rooms_floor_unknown": {
-      "message": "De verdieping van de robot is niet bekend (kaart nog niet ontvangen, of een nieuwe kaart wacht op een beslissing): er is geen ruimte gestart."
+      "message": "De verdieping van de robot is niet bekend (kaart van een verdieping nog niet ontvangen, of een nieuwe kaart wacht op een beslissing): er is geen ruimte gestart."
     }
   }
 }

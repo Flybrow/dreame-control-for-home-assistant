@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 from enum import IntEnum
+import re
 import time
 import asyncio
 import traceback
 from typing import Any, Dict, Final
 from dataclasses import dataclass
-from datetime import datetime
 from functools import partial
 from aiohttp import web
 
@@ -19,11 +19,12 @@ from homeassistant.components.camera import (
     DEFAULT_CONTENT_TYPE,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import MATCH_ALL, STATE_UNAVAILABLE, CONTENT_TYPE_MULTIPART
+from homeassistant.const import MATCH_ALL, CONTENT_TYPE_MULTIPART
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory, async_generate_entity_id
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers import entity_platform, entity_registry
+from homeassistant.helpers import entity_registry
+from homeassistant.util import dt as dt_util
 
 from .const import (
     DOMAIN,
@@ -115,6 +116,14 @@ class MapCameraView(CameraView):
         return await self.serve(request, camera)
 
 
+def asked_number(request: web.Request) -> int:
+    """Number of a cleaning, or of a version of the map: 1 is the first. Anything else does not exist."""
+    number = request.query.get("index", "1")
+    if not re.fullmatch("[1-9][0-9]{0,5}", number):
+        raise web.HTTPNotFound()
+    return int(number)
+
+
 class CameraObstacleView(MapCameraView):
     """Camera view to serve the map data obstacle image."""
 
@@ -163,7 +172,7 @@ class CameraHistoryView(MapCameraView):
             wifi = request.query.get("wifi")
             info = request.query.get("info")
             result = await camera.history_map_image(
-                request.query.get("index", 1),
+                asked_number(request),
                 not info or (info and (info == True or info == "true" or info == "1")),
                 cruising and (cruising == True or cruising == "true" or cruising == "1"),
                 cleaning and (cleaning == True or cleaning == "true" or cleaning == "1"),
@@ -187,11 +196,11 @@ class CameraRecoveryView(MapCameraView):
 
     async def serve(self, request: web.Request, camera: Camera) -> web.Response:
         """Serve camera recovery map data."""
-        index = request.query.get("index", 1)
+        index = asked_number(request)
         file = request.query.get("file")
         file = file and (file == True or file == "true" or file == "1")
         if file:
-            result, map_url, object_name = await camera.recovery_map_file(index)
+            result, file_name = await camera.recovery_map_file(index)
         else:
             info = request.query.get("info")
             result = await camera.recovery_map(
@@ -204,9 +213,7 @@ class CameraRecoveryView(MapCameraView):
                 content_type="application/x-tar+gzip" if file else PNG_CONTENT_TYPE,
             )
             if file:
-                response.headers["Content-Disposition"] = (
-                    f'attachment; filename={object_name.replace("/", "-").replace(".mb.tbz2", "")}.mb.tbz2'
-                )
+                response.headers["Content-Disposition"] = f"attachment; filename={file_name}"
             return response
         raise web.HTTPNotFound()
 
@@ -268,8 +275,6 @@ async def async_setup_entry(
             low_resolution,
             square,
         )
-        platform = entity_platform.current_platform.get()
-        platform.async_register_entity_service("update", {}, DreameVacuumCameraEntity.async_update.__name__)
         entry.async_on_unload(coordinator.async_add_listener(update_map_cameras))
         update_map_cameras()
 
@@ -281,10 +286,6 @@ async def async_setup_entry(
         hass.http.register_view(CameraHistoryView(camera))
         hass.http.register_view(CameraRecoveryView(camera))
         hass.http.register_view(CameraWifiView(camera))
-
-
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    return True
 
 
 @callback
@@ -359,6 +360,9 @@ def async_remove_map_cameras(
     current: dict[str, list[DreameVacuumCameraEntity]],
     new_ids: set,
 ) -> None:
+    if not coordinator.maps_read:
+        return
+
     registry = entity_registry.async_get(coordinator.hass)
 
     current_ids = set(k for k in current if k != "init")
@@ -411,7 +415,6 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
         self._frame_id = -1
         self._last_map_request = 0
         self._last_rendered = -1
-        self._attr_is_streaming = True
         self._calibration_points = None
         self._device_active = None
         self._error = None
@@ -462,7 +465,6 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
         self._proxy_render_lock = asyncio.Lock()
         self._render_task = None
         self.map_index = map_index
-        self._state = STATE_UNAVAILABLE
         map_data = self._map_data
         self._map_id = map_data.map_id if map_data else None
 
@@ -542,13 +544,6 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
         self._last_map_request = 0
         map_data = self._map_data
         if map_data and self.device.cloud_connected and (self.map_index > 0 or self.device.status.located):
-            if map_data.last_updated:
-                self._state = datetime.fromtimestamp(int(map_data.last_updated))
-            elif map_data.timestamp_ms:
-                self._state = datetime.fromtimestamp(int(map_data.timestamp_ms / 1000))
-            else:
-                self._state = datetime.now()
-
             if self.map_index > 0:
                 if self._map_name != map_data.custom_name:
                     self._map_name = map_data.custom_name
@@ -579,7 +574,6 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
             self._error = self.device.status.error
         else:
             self.update()
-            self._state = STATE_UNAVAILABLE
         self.async_write_ha_state()
 
     async def async_camera_image(self, width: int | None = None, height: int | None = None) -> bytes | None:
@@ -596,7 +590,7 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
                         self._last_updated
                         and self._last_rendered != self._last_updated
                         and self._renderer.render_complete
-                    ) or (self._default_map != False and self._state != STATE_UNAVAILABLE):
+                    ) or (self._default_map != False and self.available):
                         self._default_map = False
                         if self._render_task is None or self._render_task.done():
                             self._render_task = self.coordinator.hass.async_create_task(
@@ -653,16 +647,10 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
         map_data = self._map_data
         if map_data and self.device.cloud_connected and (self.map_index > 0 or self.device.status.located):
             self._device_active = self.device.status.active
-            if map_data.last_updated:
-                self._state = datetime.fromtimestamp(int(map_data.last_updated))
-            elif map_data.timestamp_ms:
-                self._state = datetime.fromtimestamp(int(map_data.timestamp_ms / 1000))
-
             if map_data.last_updated != self._last_updated:
                 self._last_updated = map_data.last_updated
                 self._frame_id = map_data.frame_id
         elif not self._default_map:
-            self._state = STATE_UNAVAILABLE
             self._image = None  # Drawn on demand (async_camera_image)
             self._default_map = True
             self._frame_id = -1
@@ -713,9 +701,14 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
                 map_id = selected_map.map_id if selected_map else None
             else:
                 map_id = self._map_id
-            if map_id:
-                return await self._try_call(self.device.recovery_map_file, map_id, index)
-        return (None, None, None)
+            saved_map = (self.device.status.map_data_list or {}).get(map_id)
+            if saved_map and len(saved_map.recovery_map_list or []) >= index:
+                ## Its name in the cloud carries the identifiers of the account and of the robot
+                date = saved_map.recovery_map_list[index - 1].date
+                file_name = f"map{saved_map.map_index}-{f'{date:%Y-%m-%d_%H-%M}' if date else index}.mb.tbz2"
+                file, _, _ = await self._try_call(self.device.recovery_map_file, map_id, index)
+                return file, file_name
+        return None, None
 
     async def recovery_map(self, index, info_text):
         if not self.map_data_json and not self.wifi_map:
@@ -916,14 +909,10 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
         return 0.25
 
     @property
-    def state(self) -> str:
-        """Return the status of the map."""
-        return self._state
-
-    @property
     def available(self) -> bool:
-        """Return True if entity is available."""
-        return True
+        """The map of the robot is known, and up to date."""
+        map_data = self._map_data
+        return bool(map_data and self.device.cloud_connected and (self.map_index > 0 or self.device.status.located))
 
     @property
     def entity_picture(self) -> str:
@@ -1015,7 +1004,7 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
                 attributes[ATTR_COLOR_SCHEME] = self._color_scheme
 
                 def get_key(index, history):
-                    return f"{index}: {time.strftime("%m/%d/%y %H:%M" if datetime.now().year != history.date.year else "%m/%d %H:%M", time.localtime(history.date.timestamp()))} - {'Second ' if history.second_cleaning else ''}{STATUS_CODE_TO_NAME.get(history.status, STATE_UNKNOWN).replace('_', ' ').title()} {'(Completed)' if history.completed else '(Interrupted)'}"
+                    return f"{index}: {history.date.strftime("%m/%d/%y %H:%M" if dt_util.now().year != history.date.year else "%m/%d %H:%M")} - {'Second ' if history.second_cleaning else ''}{STATUS_CODE_TO_NAME.get(history.status, STATE_UNKNOWN).replace('_', ' ').title()} {'(Completed)' if history.completed else '(Interrupted)'}"
 
                 if self.device.status._cleaning_history is not None:
                     cleaning_history = {}
@@ -1094,7 +1083,7 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
                     recovery_file = {}
                     index = len(recovery_map_list)
                     for map in reversed(recovery_map_list):
-                        key = f"{time.strftime('%x %X', time.localtime(map.date.timestamp()))}: Map{index} ({self._localize_entity_state("sensor", "recovery_map_type", map.map_type.name.lower(), map.map_type.name.replace("_", " ").title())})"
+                        key = f"{map.date.strftime('%x %X')}: Map{index} ({self._localize_entity_state("sensor", "recovery_map_type", map.map_type.name.lower(), map.map_type.name.replace("_", " ").title())})"
                         recovery_map[key] = RECOVERY_MAP_IMAGE_URL.format(
                             self.entity_id, token, index, int(map.date.timestamp())
                         )

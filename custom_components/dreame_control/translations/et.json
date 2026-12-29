@@ -17,7 +17,8 @@
       "no_devices": "Sellel kontol pole valitud riigis toetatud seadmeid leitud.{devices}",
       "2fa_send_failed": "Kinnituskoodi saatmine ebaõnnestus. Palun proovi uuesti.",
       "2fa_limit_reached": "Kinnituskoodide saatmise päevalimiit on täis. Palun proovi homme uuesti.",
-      "2fa_cooldown_active": "Liiga palju järjestikuseid päringuid. Palun oota enne uuesti proovimist mõni minut."
+      "2fa_cooldown_active": "Liiga palju järjestikuseid päringuid. Palun oota enne uuesti proovimist mõni minut.",
+      "unknown": "Unexpected error: the details are in the Home Assistant log."
     },
     "step": {
       "user": {
@@ -3021,7 +3022,7 @@
       "message": "The rooms to clean are on another floor than the one selected on the robot."
     },
     "rooms_floor_unknown": {
-      "message": "The robot's floor is not known (map not received yet, or a new map is waiting for a decision): no room was started."
+      "message": "The robot's floor is not known (map of a floor not received yet, or a new map is waiting for a decision): no room was started."
     }
   }
 }

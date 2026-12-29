@@ -17,7 +17,8 @@
       "no_devices": "لم يتم العثور على أجهزة مدعومة في هذا الحساب في الدولة المحددة.{devices}",
       "2fa_send_failed": "فشل إرسال رمز التحقق. يرجى المحاولة مرة أخرى.",
       "2fa_limit_reached": "تم الوصول إلى الحد اليومي لإرسال رموز التحقق. يرجى المحاولة مرة أخرى غداً.",
-      "2fa_cooldown_active": "طلبات متتالية كثيرة جداً. يرجى الانتظار بضع دقائق قبل المحاولة مرة أخرى."
+      "2fa_cooldown_active": "طلبات متتالية كثيرة جداً. يرجى الانتظار بضع دقائق قبل المحاولة مرة أخرى.",
+      "unknown": "Unexpected error: the details are in the Home Assistant log."
     },
     "step": {
       "user": {
@@ -3021,7 +3022,7 @@
       "message": "The rooms to clean are on another floor than the one selected on the robot."
     },
     "rooms_floor_unknown": {
-      "message": "The robot's floor is not known (map not received yet, or a new map is waiting for a decision): no room was started."
+      "message": "The robot's floor is not known (map of a floor not received yet, or a new map is waiting for a decision): no room was started."
     }
   }
 }

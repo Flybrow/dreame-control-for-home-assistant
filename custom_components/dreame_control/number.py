@@ -302,6 +302,9 @@ def async_remove_segment_numbers(
     new_ids: set,
     visible_new_ids: set,
 ) -> None:
+    if not coordinator.maps_read:
+        return
+
     registry = entity_registry.async_get(coordinator.hass)
     
     current_ids = set(k for k in current if k != "init")
@@ -371,6 +374,7 @@ class DreameVacuumNumberEntity(DreameVacuumEntity, NumberEntity):
         self._attr_mode = description.mode
         self._set_limits()
         self._attr_native_value = super().native_value
+        self._set_id()
 
     def _set_limits(self) -> None:
         """Limits that depend on the robot."""

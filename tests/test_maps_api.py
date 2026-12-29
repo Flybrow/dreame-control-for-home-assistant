@@ -1,6 +1,7 @@
 """Restauration d'une version de récupération après sauvegarde de la carte."""
 
 import asyncio
+import re
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -15,6 +16,13 @@ from tests.helpers import robot_answers, serving
 def _key(name):
     """Nom donné à l'interface pour une version de récupération (jamais celui du fichier)."""
     return maps_api.version_key(SimpleNamespace(object_name=name))
+
+
+def test_version_is_named_without_giving_its_file():
+    """Nom du fichier : une adresse chez le fabricant, avec l'identifiant du compte. Il reste sur le serveur."""
+    keys = {_key(f"dreame.vacuum.r2205/COMPTE-123/ROBOT-456/{version}") for version in range(20)}
+    assert len(keys) == 20
+    assert all(re.fullmatch("[0-9a-f]{16}", key) for key in keys)
 
 
 def _device(versions, backup=True):
@@ -135,7 +143,7 @@ async def test_refused_restore_of_other_floor_reselects_previous_floor(hass):
 
 @pytest.mark.parametrize(
     ("change", "reason"),
-    [(lambda d: setattr(d.status, "started", True), "nettoyage"), (lambda d: setattr(d, "disconnected", True), "rechargée")],
+    [(lambda d: setattr(d.status, "started", True), "cleaning in progress"), (lambda d: setattr(d, "disconnected", True), "reloaded")],
     ids=["nettoyage parti", "intégration rechargée"],
 )
 async def test_previous_floor_is_not_reselected_at_a_bad_time(hass, caplog, change, reason):
@@ -153,7 +161,7 @@ async def test_previous_floor_is_not_reselected_at_a_bad_time(hass, caplog, chan
     with patch.object(maps_api, "backup_map", backup), pytest.raises(RobotError, match="no proof"):
         await maps_api._restore(hass, device, {"index": 1, "map_id": 3, "skip_backup": False})
     assert selected == [3] and not restored
-    assert "étage 5 non resélectionné" in caplog.text and reason in caplog.text
+    assert "Floor 5 not selected again" in caplog.text and reason in caplog.text
 
 
 async def test_restore_accepted_then_failed_by_the_robot(hass, hass_ws_client, monkeypatch):
@@ -408,7 +416,7 @@ async def test_unexpected_error_in_map_action_releases_lock(hass, hass_ws_client
         msg = await client.receive_json()
     assert msg["success"], msg
     assert calls == [3, 3]
-    assert "dreame_control/maps/action a échoué" in caplog.text
+    assert "dreame_control/maps/action failed" in caplog.text
     assert "Traceback" in caplog.text
 
 
@@ -578,4 +586,4 @@ async def test_failed_reselect_keeps_the_original_error(hass, caplog):
         await maps_api._restore(hass, device, {"index": 1, "map_id": 3, "skip_backup": False})
     assert err.value.code == "refused"
     assert selected == [3, 5]
-    assert "retour à l'étage 5 impossible : robot injoignable" in caplog.text
+    assert "Floor 5 not selected again: robot injoignable" in caplog.text

@@ -17,7 +17,8 @@
       "no_devices": "Ingen støttede enheter funnet på denne kontoen i det valgte landet.{devices}",
       "2fa_send_failed": "Kunne ikke sende verifiseringskode. Vennligst prøv igjen.",
       "2fa_limit_reached": "Den daglige grensen for sending av verifiseringskoder er nådd. Vennligst prøv igjen i morgen.",
-      "2fa_cooldown_active": "For mange forespørsler etter hverandre. Vennligst vent noen minutter før du prøver igjen."
+      "2fa_cooldown_active": "For mange forespørsler etter hverandre. Vennligst vent noen minutter før du prøver igjen.",
+      "unknown": "Unexpected error: the details are in the Home Assistant log."
     },
     "step": {
       "user": {
@@ -3021,7 +3022,7 @@
       "message": "The rooms to clean are on another floor than the one selected on the robot."
     },
     "rooms_floor_unknown": {
-      "message": "The robot's floor is not known (map not received yet, or a new map is waiting for a decision): no room was started."
+      "message": "The robot's floor is not known (map of a floor not received yet, or a new map is waiting for a decision): no room was started."
     }
   }
 }

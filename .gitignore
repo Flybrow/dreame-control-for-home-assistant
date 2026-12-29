@@ -6,3 +6,4 @@ node_modules/
 .dreame_control.old/
 frontend/coverage/
 .coverage
+tests/testing_config/

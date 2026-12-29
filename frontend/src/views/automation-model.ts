@@ -161,6 +161,8 @@ export interface RobotAutomation {
   name: string;
   enabled: boolean;
   config?: Record<string, any>;
+  /** Configuration illisible sur le moment (liaison coupée, Home Assistant qui démarre). */
+  unread?: true;
   /** Défini si l'automatisation suit le modèle de l'éditeur simple. */
   simple?: SimpleSchedule;
   /** Sinon, défini si seuls des déclencheurs ou conditions y ont été ajoutés dans HA. */

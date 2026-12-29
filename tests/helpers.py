@@ -3,6 +3,7 @@
 import json
 import sys
 import threading
+from concurrent.futures import Future
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -54,6 +55,19 @@ def robot_answers(device, prop, value):
     device._answers[prop.value].append(value)
 
 
+def answer_to_come(accepted):
+    """Ce que rend le pilote pour une commande envoyée sans attendre : la réponse du robot, acceptée (True),
+    refusée (False), ou pas encore arrivée (None)."""
+    from custom_components.dreame_control.dreame.exceptions import CommandFailedException
+
+    answer = Future()
+    if accepted:
+        answer.set_result({"code": 0})
+    elif accepted is False:
+        answer.set_exception(CommandFailedException())
+    return answer
+
+
 def translated(coordinator, language="fr"):
     """`coordinator` factice qui traduit comme le vrai, avec les traductions livrées."""
     from custom_components.dreame_control import const, coordinator as module
@@ -88,7 +102,7 @@ def loaded_robot(hass, coordinator, mac="aa:bb:cc:dd:ee:01", object_id="robot", 
     """Robot chargé (entrée LOADED, coordinateur rangé) avec son entité aspirateur ; rend l'entrée."""
     from homeassistant.config_entries import ConfigEntryState
     from homeassistant.helpers import entity_registry as er
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from tests.ha_tools import MockConfigEntry
 
     from custom_components.dreame_control.const import DOMAIN
 

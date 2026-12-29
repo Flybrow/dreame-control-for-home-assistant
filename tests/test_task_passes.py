@@ -14,7 +14,6 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dreame_control import control
 from custom_components.dreame_control.const import DOMAIN
@@ -22,6 +21,8 @@ from custom_components.dreame_control.control import task_passes
 from custom_components.dreame_control.control.map_stream import MapStream
 from custom_components.dreame_control.control.targets import aims_at
 from custom_components.dreame_control.control.task_passes import DATA_TASKS, TaskPasses, _repeats_of
+
+from .ha_tools import MockConfigEntry, with_exclude
 
 VACUUM = "vacuum.robot"
 
@@ -221,6 +222,16 @@ async def test_target_of_an_action(hass):
         assert not aims_at(hass, other, {VACUUM}), other
 
 
+@with_exclude
+async def test_target_of_an_action_with_an_exception(hass):
+    await _tracker(hass)
+    robots = {VACUUM, "vacuum.autre"}
+    for everything in ("all", [VACUUM, "vacuum.autre"]):
+        spared = {"entity_id": everything, "exclude": {"entity_id": [VACUUM]}}
+        assert not aims_at(hass, spared, {VACUUM}), everything
+        assert aims_at(hass, spared, {"vacuum.autre"}) and aims_at(hass, spared, robots), everything
+
+
 async def test_passes_survive_a_short_loss_of_connection(hass):
     """Robot injoignable quelques secondes (Wi-Fi) : le nettoyage continue. Au retour, ses
     passages étaient oubliés et l'avancement repartait sur un seul."""
@@ -284,4 +295,4 @@ async def test_tracking_failure_does_not_fail_the_entry(hass, caplog):
         control, "TaskPasses", side_effect=RuntimeError("bus indisponible")
     ):
         await control.async_setup_entry_control(hass, entry)
-    assert "suivi des passages non préparé" in caplog.text
+    assert "Cleaning passes not tracked" in caplog.text

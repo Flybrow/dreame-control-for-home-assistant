@@ -258,7 +258,7 @@ export class RoomsTool {
         if (errorCode(err) !== "backup_failed" || !confirm(this._deps.t("backup_failed_confirm", { error: errorText(err) }))) throw err;
         res = await editRooms(this._host.hass!, this._host.device!.entry_id, edit!, true, mapId);
       }
-      // Nom : envoi asynchrone, confirmé seulement par l'accusé de réception du robot.
+      // Nom : faux tant que le robot n'a pas répondu.
       confirmed = res?.confirmed !== false;
     }, this._deps.t("room_sent"));
     if (ok && !confirmed) this._deps.message({ text: this._deps.t("saved_unconfirmed") });

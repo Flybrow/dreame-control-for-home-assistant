@@ -1,8 +1,7 @@
 """Chargement de l'intégration avec la dernière version publiée de Home Assistant.
 
-L'outil de test (pytest-homeassistant-custom-component) suit HA avec retard : les tests
-complets tournent sur la version qu'il fournit. Ce contrôle, lui, tourne sur la dernière
-version de `homeassistant` et vérifie :
+Les tests complets tournent avec ce que leurs outils installent en plus. Ce contrôle, lui, n'a que
+`homeassistant` et les bibliothèques annoncées, comme chez l'utilisateur, et vérifie :
 - que le chargeur de HA accepte le manifeste et trouve l'intégration personnalisée ;
 - que chaque module du paquet s'importe (API de HA renommée ou retirée → échec) ;
 - que les points d'entrée attendus par HA existent.
@@ -81,13 +80,12 @@ def requirements() -> list[str]:
     return sorted(reqs)
 
 
-def hassil_requirement() -> str:
-    """Version de hassil exigée par le composant conversation de la version de HA installée."""
+def conversation_requirements() -> list[str]:
+    """Bibliothèques de l'assistant vocal, dans les versions qu'exige la version de HA installée."""
     import homeassistant.components as components
 
     path = Path(components.__path__[0]) / "conversation" / "manifest.json"
-    reqs = json.loads(path.read_text(encoding="utf-8"))["requirements"]
-    return next(r for r in reqs if r.startswith("hassil=="))
+    return json.loads(path.read_text(encoding="utf-8"))["requirements"]
 
 
 def latest_version_check() -> None:
@@ -111,8 +109,8 @@ def main() -> None:
     if "--latest" in sys.argv:
         latest_version_check()
         return
-    if "--hassil" in sys.argv:
-        print(hassil_requirement())
+    if "--conversation" in sys.argv:
+        print(" ".join(conversation_requirements()))
         return
     if "--requirements" in sys.argv:
         print(" ".join(requirements()))

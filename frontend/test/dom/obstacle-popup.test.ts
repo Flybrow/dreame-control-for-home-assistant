@@ -79,6 +79,15 @@ describe("fenêtre d'un obstacle", () => {
     expect(root(view).querySelector(".popup img")).not.toBeNull();
   });
 
+  it("caméra indisponible (robot pas encore situé sur la carte) : la photo reste visible", async () => {
+    const view = await mount(async () => undefined);
+    const picture = "/api/camera_proxy/camera.robot_map?token=tok2&v=0";
+    const camera = { entity_id: "camera.robot_map", state: "unavailable", attributes: { entity_picture: picture } };
+    view.hass = { ...view.hass!, states: { ...view.hass!.states, "camera.robot_map": camera as never } };
+    await tap(view);
+    expect(root(view).querySelector(".popup img")!.getAttribute("src")).toContain("?token=tok2&index=o1");
+  });
+
   it("« Ignorer » : envoyé au robot, puis fenêtre fermée", async () => {
     const callService = vi.fn(async () => undefined);
     const view = await mount(callService);

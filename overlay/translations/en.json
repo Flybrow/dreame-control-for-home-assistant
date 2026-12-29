@@ -17,6 +17,9 @@
         }
       }
     },
+    "error": {
+      "unknown": "Unexpected error: the details are in the Home Assistant log."
+    },
     "abort": {
       "nothing_to_import": "No Dreame Vacuum device left to import."
     }
@@ -378,7 +381,7 @@
       "message": "The rooms to clean are on another floor than the one selected on the robot."
     },
     "rooms_floor_unknown": {
-      "message": "The robot's floor is not known (map not received yet, or a new map is waiting for a decision): no room was started."
+      "message": "The robot's floor is not known (map of a floor not received yet, or a new map is waiting for a decision): no room was started."
     }
   }
 }

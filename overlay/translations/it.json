@@ -17,6 +17,9 @@
         }
       }
     },
+    "error": {
+      "unknown": "Errore imprevisto: i dettagli sono nel registro di Home Assistant."
+    },
     "abort": {
       "nothing_to_import": "Nessun dispositivo Dreame Vacuum rimasto da importare."
     }
@@ -378,7 +381,7 @@
       "message": "Le stanze da pulire si trovano su un piano diverso da quello selezionato sul robot."
     },
     "rooms_floor_unknown": {
-      "message": "Il piano del robot non è noto (mappa non ancora ricevuta, o una nuova mappa attende una decisione): nessuna stanza è stata avviata."
+      "message": "Il piano del robot non è noto (mappa di un piano non ancora ricevuta, o una nuova mappa attende una decisione): nessuna stanza è stata avviata."
     }
   }
 }

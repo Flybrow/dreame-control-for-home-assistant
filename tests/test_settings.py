@@ -1,11 +1,13 @@
 """Réglages Dreame Control : lecture et écriture réservées aux administrateurs."""
 
+import pytest
 from homeassistant.helpers import device_registry as dr
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control import settings as settings_api
 from custom_components.dreame_control.control.devices import robot_devices
+
+from .ha_tools import MockConfigEntry
 
 
 async def test_settings_admin_only(hass, hass_ws_client, hass_read_only_access_token):
@@ -112,6 +114,26 @@ async def test_settings_and_alerts_survive_a_restart(hass, hass_storage):
     assert again is not settings
     assert again.data == {**settings_api.DEFAULTS, "notify_targets": ["mobile_app_phone"]}
     assert again.notified == {"filter_left"}
+
+
+@pytest.mark.parametrize(
+    ("choices", "kept"),
+    [
+        ({}, set()),
+        ({"notify_targets": ["mobile_app_phone"]}, {"filter_left"}),
+        ({"todo_entity": "todo.courses"}, {"filter_left"}),
+        ({"notify_consumable": False}, {"filter_left"}),
+    ],
+    ids=["personne à prévenir", "téléphone", "liste", "alertes coupées"],
+)
+async def test_worn_part_told_to_nobody_is_not_kept_as_told(hass, choices, kept):
+    """La 1.7.2 notait une pièce usée comme signalée même sans téléphone ni liste : ceux choisis ensuite
+    n'en auraient jamais rien su. Alertes coupées : elle le reste, c'est une usure ancienne."""
+    settings = await settings_api.async_load_settings(hass, "entry")
+    settings.data.update(choices)
+    settings.notified.add("filter_left")
+    await settings.async_save()
+    assert (await settings_api.async_load_settings(hass, "entry")).notified == kept
 
 
 async def test_robot_devices_leave_out_the_other_robots_of_dreame_vacuum(hass):

@@ -267,6 +267,32 @@ describe("abonnement à la carte", () => {
     expect(mapSubs(subs).map((s) => s.entry)).toEqual(["e1", "e2"]);
   });
 
+  it("carte native choisie, ou 3D quittée, pendant une coupure : demandée une seule fois, au retour de la liaison", async () => {
+    vi.useFakeTimers();
+    for (const choice of ["native", "tilt"]) {
+      const { hass, subs, listeners } = fakeHass();
+      if (choice === "tilt") localStorage.setItem("dreame_control.tilt.e1", "1");
+      const view = (await mountNative(hass)) as FeedView & { _toggleNative(): void; _toggleTilt(): void };
+      const natives = () => subs.filter((s) => s.type === "dreame_control/map/native/subscribe");
+      if (choice === "native") view._toggleNative();
+      const before = natives().length;
+      (hass.connection as { connected: boolean }).connected = false;
+      view.hass = { ...hass } as HomeAssistant;
+      await flush(view);
+      if (choice === "native") view._toggleNative();
+      else view._toggleTilt();
+      await flush(view);
+      expect(natives(), choice).toHaveLength(before);
+      (hass.connection as { connected: boolean }).connected = true;
+      listeners.get("ready")!();
+      view.hass = { ...hass } as HomeAssistant;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(natives(), choice).toHaveLength(before + 1);
+      view.remove();
+      localStorage.clear();
+    }
+  });
+
   it("onglet caché 30 s : abonnements coupés ; de retour : repris (un aller-retour rapide ne coupe rien)", async () => {
     vi.useFakeTimers();
     let hidden = false;

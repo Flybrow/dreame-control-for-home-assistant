@@ -17,7 +17,8 @@
       "no_devices": "No se encontraron dispositivos compatibles en esta cuenta para el país seleccionado.{devices}",
       "2fa_send_failed": "Error al enviar el código de verificación. Por favor, inténtelo de nuevo.",
       "2fa_limit_reached": "Se ha alcanzado el límite diario para enviar códigos de verificación. Por favor, inténtelo de nuevo mañana.",
-      "2fa_cooldown_active": "Demasiadas solicitudes consecutivas. Por favor, espere unos minutos antes de intentarlo de nuevo."
+      "2fa_cooldown_active": "Demasiadas solicitudes consecutivas. Por favor, espere unos minutos antes de intentarlo de nuevo.",
+      "unknown": "Error inesperado: los detalles están en el registro de Home Assistant."
     },
     "step": {
       "user": {
@@ -3021,7 +3022,7 @@
       "message": "Las habitaciones que se van a limpiar están en otra planta distinta de la seleccionada en el robot."
     },
     "rooms_floor_unknown": {
-      "message": "No se conoce la planta del robot (mapa aún no recibido, o un mapa nuevo espera una decisión): no se ha iniciado ninguna habitación."
+      "message": "No se conoce la planta del robot (mapa de una planta aún no recibido, o un mapa nuevo espera una decisión): no se ha iniciado ninguna habitación."
     }
   }
 }

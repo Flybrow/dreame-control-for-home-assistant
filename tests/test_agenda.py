@@ -17,11 +17,12 @@ from homeassistant.helpers import (
     restore_state as rs,
 )
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control import agenda
 from custom_components.dreame_control.control.agenda import Agenda, agenda_of
+
+from .ha_tools import MockConfigEntry, with_exclude
 
 MAC = "AA:BB:CC:DD:EE:01"
 EVERY_DAY = list(range(7))
@@ -98,6 +99,13 @@ def test_agenda_of_an_automation_completed_in_home_assistant():
         ],
     }
     assert agenda_of(raw) == Agenda(starts=[(["10:00:00"], [0, 1, 2, 3, 4])], windows=[([0], None, "12:00:00")], floor=3)
+
+
+@pytest.mark.parametrize(("weekday", "days"), [({}, EVERY_DAY), ({"weekday": []}, []), ({"weekday": "sun"}, [6])], ids=str)
+def test_no_day_is_not_every_day(weekday, days):
+    """Liste de jours vide : Home Assistant ne lance jamais l'automatisation. Un départ était annoncé."""
+    raw = {"triggers": [{**AT_10[0], **weekday}], "conditions": [{"condition": "time", "after": "08:00", **weekday}], "actions": [START]}
+    assert agenda_of(raw) == Agenda(starts=[(["10:00:00"], days)], windows=[(days, "08:00:00", None)])
 
 
 def test_automation_that_does_not_clean_has_no_agenda():
@@ -199,6 +207,35 @@ async def test_automation_of_two_robots_starts_only_the_one_it_aims_at(hass):
     }
     # Cible calculée : impossible à lire d'ici, annoncée pour les deux.
     assert starts == {"haut": set(actions), "bas": {"tous", "modele"}}
+
+
+@with_exclude
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_automation_that_spares_a_robot(hass):
+    """« Tous les aspirateurs, sauf celui du bas » : elle était annoncée pour lui aussi."""
+    robots = {name: _robot(hass, mac, name) for mac, name in (("AA:01", "haut"), ("AA:02", "bas"))}
+    house = ar.async_get(hass).async_create("Maison")
+    for _entry, device, _vacuum in robots.values():
+        dr.async_get(hass).async_update_device(device.id, area_id=house.id)
+    downstairs = robots["bas"][1].id
+    targets = {
+        "tous": {"entity_id": "all", "exclude": {"entity_id": "vacuum.bas"}},
+        "piece": {"area_id": house.id, "exclude": {"device_id": downstairs}},
+        "modele": {"area_id": house.id, "exclude": {"entity_id": "{{ 'vacuum.bas' }}"}},
+    }
+    # Liées aux deux robots par leur condition.
+    docked = [{"condition": "state", "entity_id": f"vacuum.{name}", "state": "docked"} for name in robots]
+    automations = [
+        {"alias": n, "triggers": AT_10, "conditions": docked, "actions": [{"action": "vacuum.start", "target": t}]} for n, t in targets.items()
+    ]
+    assert await async_setup_component(hass, "automation", {"automation": automations})
+    await hass.async_block_till_done()
+    starts = {
+        name: {a.removeprefix("automation.") for a in agenda.cleaning_automations(hass, entry.entry_id, mac)}
+        for (name, (entry, _device, _vacuum)), mac in zip(robots.items(), ("AA:01", "AA:02"), strict=True)
+    }
+    # Exception calculée : impossible à lire d'ici, annoncée pour les deux.
+    assert starts == {"haut": set(targets), "bas": {"modele"}}
 
 
 # --- Appareil partagé avec une autre intégration, avant HA 2026.8 ------------------------------

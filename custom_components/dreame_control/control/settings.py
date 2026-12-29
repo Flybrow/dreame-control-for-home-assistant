@@ -49,6 +49,10 @@ class Settings:
         stored = await self._store.async_load() or {}
         self.data = {**DEFAULTS, **stored.get("settings", {})}
         self.notified = set(stored.get("notified", []))
+        if self.data["notify_consumable"] and not (self.data["notify_targets"] or self.data["todo_entity"]):
+            # Alertes actives, mais personne à prévenir : rien n'a pu être signalé. La v1.7.2 le notait
+            # quand même, et le téléphone choisi ensuite n'aurait jamais rien reçu.
+            self.notified.clear()
 
     async def async_save(self) -> None:
         await self._store.async_save({"settings": self.data, "notified": sorted(self.notified)})
@@ -58,7 +62,7 @@ class Settings:
         try:
             await self.async_save()
         except Exception as err:  # noqa: BLE001 - réessayé au prochain changement
-            LOGGER.warning("Dreame Control : réglages non enregistrés : %s", err)
+            LOGGER.warning("Settings not saved: %s", err)
 
 
 def get_settings(hass: HomeAssistant, entry_id: str) -> Settings | None:

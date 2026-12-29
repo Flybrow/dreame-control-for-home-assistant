@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
 from ..const import LOGGER
-from ..dreame.exceptions import DeviceException
+from ..dreame.exceptions import CommandFailedException, DeviceException, MapSelectFailedException
 from .devices import DeviceNotFound
 from .robot_ops import RobotError, error_text
 
@@ -25,7 +25,7 @@ EXPECTED_ERRORS = (RobotError, HomeAssistantError, DeviceException, OSError, Tim
 def log_failure(what: str, err: BaseException) -> None:
     """Journalise un échec rendu à l'utilisateur. Inattendu (bogue : KeyError, TypeError…) :
     avec la pile d'appels, sans quoi il serait introuvable depuis un journal."""
-    LOGGER.warning("Dreame Control : %s : %s", what, err, exc_info=None if isinstance(err, EXPECTED_ERRORS) else err)
+    LOGGER.warning("%s: %s", what, err, exc_info=None if isinstance(err, EXPECTED_ERRORS) else err)
 
 
 def send_unknown_device(connection: websocket_api.ActiveConnection, msg_id: int) -> None:
@@ -45,10 +45,12 @@ def ws_guard(handler):
             send_unknown_device(connection, msg["id"])
         except RobotError as err:
             connection.send_error(msg["id"], err.code, str(err))
+        except (CommandFailedException, MapSelectFailedException) as err:
+            connection.send_error(msg["id"], "refused", str(err))
         except vol.Invalid as err:
             connection.send_error(msg["id"], "invalid_format", str(err))
         except Exception as err:  # noqa: BLE001 - message transmis à l'interface
-            log_failure(f"{msg['type']} a échoué", err)
+            log_failure(f"{msg['type']} failed", err)
             connection.send_error(msg["id"], "failed", error_text(err))
 
     return wrapper

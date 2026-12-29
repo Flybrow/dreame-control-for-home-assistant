@@ -229,7 +229,7 @@ async def test_repeated_render_failure_logs_one_traceback(hass, caplog):
             await hass.async_block_till_done()
         stop()
     assert len(attempts) == 4
-    errors = [r for r in caplog.records if r.levelno >= logging.ERROR and "génération de la carte" in r.getMessage()]
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR and "Map not generated" in r.getMessage()]
     assert len(errors) == 1
 
 
@@ -298,7 +298,7 @@ async def test_ws_unsubscribe_forgets_stream(hass, hass_ws_client):
 
 async def test_ws_reload_asks_client_to_resubscribe(hass, hass_ws_client):
     """Appareil rechargé (déchargement) : événement {"reload": true}, flux fermé."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from tests.ha_tools import MockConfigEntry
 
     from custom_components.dreame_control import control
     from custom_components.dreame_control.const import DOMAIN
@@ -345,7 +345,7 @@ async def test_keepalive_timer_cancelled_on_stop(hass):
     la vérification dépend de la vitesse de la machine."""
     from datetime import timedelta
 
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    from tests.ha_tools import async_fire_time_changed
 
     from homeassistant.util import dt as dt_util
 
@@ -563,7 +563,7 @@ async def test_failed_map_refresh_is_quiet(hass, caplog):
     stream = MapStream(hass, coordinator, 0, lambda _s: None)
     with caplog.at_level(logging.DEBUG, logger="custom_components.dreame_control"):
         await stream._update_map(SimpleNamespace(update_map=update_map))
-    assert "carte non rafraîchie : robot injoignable" in caplog.text
+    assert "Map not refreshed: robot injoignable" in caplog.text
 
 
 async def test_no_render_without_clients_or_map_or_change(hass):

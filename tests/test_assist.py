@@ -40,7 +40,7 @@ def test_whole_phrase_kept_for_room_names_with_and():
 async def test_rooms_reply_found_several_none(hass):
     from unittest.mock import patch
 
-    from pytest_homeassistant_custom_component.common import async_mock_service
+    from tests.ha_tools import async_mock_service
 
     from custom_components.dreame_control.control import assist
 
@@ -75,7 +75,7 @@ async def test_rooms_read_by_map_id_not_by_map_name(hass):
     # de la carte sélectionnée. Pièce d'un autre étage : ni reconnue ni nettoyée.
     from unittest.mock import patch
 
-    from pytest_homeassistant_custom_component.common import async_mock_service
+    from tests.ha_tools import async_mock_service
 
     from custom_components.dreame_control.control import assist
 
@@ -190,11 +190,14 @@ def test_rooms_with_same_normalized_name_are_not_guessed():
     assert by_name["cuisine"] == (3, "Cuisine")
 
 
-def test_invalid_sentences_are_not_registered():
+def test_invalid_sentences_are_not_registered(caplog):
     from custom_components.dreame_control.control.assist_setup import sentences_compile
 
     pytest.importorskip("hassil")
     assert not sentences_compile([r"nettoie (cuisine|bureau\)"])
+    # L'erreur de hassil cite la phrase : le nom des pièces n'a pas à finir dans le journal.
+    assert "Assist sentences skipped" in caplog.text
+    assert "bureau" not in caplog.text
 
 
 def test_no_room_sentence_without_known_rooms():
@@ -405,7 +408,7 @@ async def test_failed_room_cleaning_is_answered_and_logged(hass, caplog):
     with patch.object(assist, "_vacuum_coordinators", return_value=[("vacuum.a", robot_with_rooms({4: "Cuisine"}))]):
         reply = await assist.rooms_reply(hass, "la cuisine", assist.ANSWERS["fr"])
     assert reply == "L'aspirateur n'a pas pu exécuter la commande : robot injoignable"
-    assert "commande vocale dreame_control.vacuum_clean_segment en échec" in caplog.text
+    assert "Voice command dreame_control.vacuum_clean_segment failed" in caplog.text
 
 
 async def test_zone_cleaning_failures_are_answered(hass, caplog):
@@ -441,7 +444,7 @@ async def test_zone_cleaning_failures_are_answered(hass, caplog):
         assert "Traceback" not in caplog.text
         second = await assist_zones.zones_reply(hass, "nettoie la zone canapé", fr)
     assert second == "L'aspirateur n'a pas pu exécuter la commande : cloud injoignable"
-    assert "commande vocale de zone en échec : cloud injoignable" in caplog.text
+    assert "Voice command for a cleaning zone failed: cloud injoignable" in caplog.text
 
 
 def test_zone_request_without_the_word_zone():
@@ -475,7 +478,7 @@ async def test_rooms_are_known_by_the_name_displayed(hass):
     dans le pilote, et « Cuisine » partout ailleurs. Seul le nom anglais était reconnu."""
     from unittest.mock import patch
 
-    from pytest_homeassistant_custom_component.common import async_mock_service
+    from tests.ha_tools import async_mock_service
 
     from custom_components.dreame_control.control import assist
 

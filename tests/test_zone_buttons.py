@@ -1,11 +1,11 @@
 """Boutons des zones enregistrées, sur une vraie plateforme de HA."""
 
-from pytest_homeassistant_custom_component.common import MockEntityPlatform
 
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control import local_map, zone_buttons
+from tests.ha_tools import MockEntityPlatform
 from tests.test_cleaning_zones import SOFA, FakeCoordinator, _device, _setup
 
 

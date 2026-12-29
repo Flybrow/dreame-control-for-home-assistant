@@ -65,8 +65,10 @@ export const loadDevices = async (hass: HomeAssistant, alive: () => boolean): Pr
   }
 };
 
-/** Événement envoyé quand les entités d'un robot ont changé (ex. après la bascule). */
+/** La liste des robots n'est plus à jour (entités renommées par la bascule, seuil d'usure changé). */
 export const DEVICES_CHANGED = "dc-devices-changed";
+/** Toute la page la relit : autres cartes et fenêtre ouverte, même si l'onglet d'où vient le changement est fermé. */
+export const notifyDevicesChanged = () => window.dispatchEvent(new Event(DEVICES_CHANGED));
 
 /** Aspirateurs de l'intégration inscrits dans HA (robot démarré ou non), cherchés une fois par version du registre. */
 let registry: HomeAssistant["entities"];
@@ -162,7 +164,10 @@ export const uploadImage = async (hass: HomeAssistant, file: Blob, name: string)
   if (!hass.fetchWithAuth) throw new Error("upload unavailable");
   const form = new FormData();
   form.append("file", file, IMAGE_PREFIX + name);
-  const res = await hass.fetchWithAuth("/api/image/upload", { method: "POST", body: form });
+  const res = await hass.fetchWithAuth("/api/image/upload", { method: "POST", body: form }).catch((err: unknown) => {
+    // Home Assistant injoignable : le navigateur ne rejette qu'une TypeError, au texte propre à chacun.
+    throw err instanceof TypeError ? Object.assign(err, { code: "connection_lost" }) : err;
+  });
   if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { code: res.status === 413 ? "image_too_large" : "upload_failed" });
   return ((await res.json()) as { id: string }).id;
 };
@@ -283,7 +288,7 @@ export interface Snapshot {
 }
 
 /**
- * `confirmed` : le robot a renvoyé les zones (sinon envoyées sans confirmation pour l'instant).
+ * `confirmed` : le robot les a acceptées (faux : envoyées, pas encore de réponse).
  * @param mapId carte sur laquelle les zones ont été dessinées (refus du serveur si elle a changé).
  */
 export const saveRestrictions = (hass: HomeAssistant, entryId: string, data: Restrictions, mapId?: number) =>
@@ -305,10 +310,10 @@ export interface MapObjects {
 
 /**
  * Tapis, seuils, meubles et rideaux : une seule commande serveur (même protection que les
- * zones). Erreur `partial` : une partie a été appliquée (détail dans le message).
+ * zones, et `confirmed`). Erreur `partial` : une partie a été appliquée (détail dans le message).
  */
 export const saveMapObjects = (hass: HomeAssistant, entryId: string, objects: MapObjects, mapId?: number, skipBackup = false) =>
-  hass.callWS<{ applied: string[] }>({
+  hass.callWS<{ applied: string[]; confirmed?: boolean } | null>({
     type: `${DOMAIN}/map_objects/save`,
     entry_id: entryId,
     ...objects,
@@ -323,7 +328,7 @@ export const listHistory = (hass: HomeAssistant, entryId: string) =>
 export const importHistory = (hass: HomeAssistant, entryId: string, snapshots: Snapshot[]) =>
   hass.callWS<{ added: number }>({ type: `${DOMAIN}/history/import`, entry_id: entryId, snapshots });
 
-/** Restauration d'une version de zones ; `confirmed: false` = envoyée sans accusé de réception du robot. */
+/** Restauration d'une version de zones ; `confirmed: false` = envoyée, le robot n'a pas encore répondu. */
 export const restoreSnapshot = (hass: HomeAssistant, entryId: string, snapshotId: string) =>
   hass.callWS<{ confirmed?: boolean } | null>({ type: `${DOMAIN}/history/restore`, entry_id: entryId, snapshot_id: snapshotId });
 
@@ -333,7 +338,7 @@ export type RoomEdit =
   | { op: "rename"; segment: number; name: string };
 
 /**
- * Renommer : `confirmed: false` = envoyé sans accusé de réception du robot.
+ * Renommer : `confirmed: false` = envoyé, le robot n'a pas encore répondu.
  * @param skipBackup continuer sans la sauvegarde de carte du robot (après confirmation).
  * @param mapId étage sur lequel l'utilisateur a choisi les pièces (refus « other_map » si le robot a changé d'étage).
  */
@@ -384,11 +389,15 @@ const ERROR_KEYS: Record<string, StringKey> = {
   already_running: "error_already_running",
   map_unavailable: "error_map_unavailable",
   unauthorized: "admin_only",
+  connection_lost: "error_connection_lost",
 };
 
 /** Utilisateur administrateur (actions de modification réservées par le serveur). Utilisateur
  *  pas encore connu (premier affichage) : non, aucune fonction réservée n'est appelée. */
 export const isAdmin = (hass?: HomeAssistant) => hass?.user?.is_admin === true;
+
+/** Home Assistant répond et a fini de démarrer (avant, ses automatisations ne sont pas encore toutes là). */
+export const isRunning = (hass?: HomeAssistant) => hass?.connection.connected !== false && hass?.config?.state === "RUNNING";
 
 /** Réglages Dreame Control de l'appareil (notifications, seuil d'usure…), avec leurs valeurs par défaut. */
 export const getSettings = <T = { settings: Record<string, unknown> }>(hass: HomeAssistant, entryId: string) =>
@@ -449,8 +458,15 @@ const rawText = (err: unknown): string => {
   return typeof err === "string" ? err : JSON.stringify(err);
 };
 
-/** Code d'une erreur (WebSocket de HA, RobotError du serveur) ; absent : undefined. */
-export const errorCode = (err: unknown): string | undefined => (err as { code?: string } | null | undefined)?.code;
+/** Liaison coupée : `home-assistant-js-websocket` rejette 3, ou { error: { code: 3 } } ; `hass.callApi`, ce texte. */
+const CONNECTION_LOST: readonly unknown[] = [3, "Request error"];
+
+/** Code d'une erreur (WebSocket de HA, RobotError du serveur, liaison coupée) ; absent : undefined. */
+export const errorCode = (err: unknown): string | undefined => {
+  const e = err as { code?: string; error?: string | { code?: unknown } } | null | undefined;
+  const cause = typeof e?.error === "object" ? e.error?.code : e?.error;
+  return [err, cause].some((c) => CONNECTION_LOST.includes(c)) ? "connection_lost" : e?.code;
+};
 
 /** Message lisible d'une erreur WebSocket. */
 export const errorText = (err: unknown, hass?: HomeAssistant): string => {
@@ -471,7 +487,7 @@ export interface RecoveryInfo {
   index: number;
   ts: number | null;
   type: "edited" | "original" | "backup" | "unknown";
-  /** Fichier de la version : désigne la version sans dépendre de sa position (qui change). */
+  /** Empreinte de la version : la désigne sans dépendre de sa position (qui change). */
   name?: string | null;
 }
 
@@ -493,7 +509,7 @@ export interface MapsInfo {
 export const listMaps = (hass: HomeAssistant, entryId: string) =>
   hass.callWS<MapsInfo>({ type: `${DOMAIN}/maps/list`, entry_id: entryId });
 
-/** `name` : fichier de la version ; le serveur refuse (recovery_changed) si la liste a changé. */
+/** `name` : empreinte de la version ; le serveur refuse (recovery_changed) si la liste a changé. */
 export const fetchRecoveryMap = (hass: HomeAssistant, entryId: string, mapId: number, index: number, name?: string | null) =>
   hass.callWS<MapEvent>({ type: `${DOMAIN}/map/recovery`, entry_id: entryId, map_id: mapId, index, ...(name ? { name } : {}) });
 
@@ -504,6 +520,6 @@ export type MapAction =
   | { op: "select"; map_id: number }
   | { op: "fast_mapping" };
 
-/** Renommage : `confirmed` faux si le robot n'a pas accusé réception (envoi fait quand même). */
+/** Renommage : `confirmed` faux si le robot n'a pas encore répondu (envoi fait quand même). */
 export const mapAction = (hass: HomeAssistant, entryId: string, action: MapAction) =>
   hass.callWS<{ confirmed?: boolean } | null>({ type: `${DOMAIN}/maps/action`, entry_id: entryId, ...action });

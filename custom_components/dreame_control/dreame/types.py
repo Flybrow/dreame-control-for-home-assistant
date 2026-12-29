@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import math
 import json
 import time
@@ -8,6 +9,16 @@ from typing import Any, Dict, Final, List, NamedTuple, Optional
 from enum import IntEnum, Enum
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
+
+from homeassistant.util import dt as dt_util
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def local_time(timestamp: float) -> datetime:
+    """Date in the time zone set in Home Assistant: its container may have another one."""
+    return dt_util.as_local(dt_util.utc_from_timestamp(timestamp))
+
 
 SEGMENT_TYPE_CODE_TO_NAME: Final = {
     0: "Room",
@@ -1534,7 +1545,6 @@ class DreameVacuumAutoSwitchProperty(str, Enum):
     INTENSIVE_CARPET_CLEANING = "CarpetFineClean"
     GAP_CLEANING_EXTENSION = "LacuneMopScalable"
     MOPPING_UNDER_FURNITURES = "MopScalable2"
-    # CLEAN_CARPETS_FIRST = "CarpetFirstClean"
     ULTRA_CLEAN_MODE = "SuperWash"
     STREAMING_VOICE_PROMPT = "MonitorPromptLevel"
     MOP_EXTEND = "MopExtrSwitch"
@@ -2187,9 +2197,6 @@ PROPERTY_AVAILABILITY: Final = {
     ),
     DreameVacuumProperty.DRYING_PROGRESS.name: lambda device: device.status.drying,
     DreameVacuumProperty.DUST_BAG_DRYING_LEFT.name: lambda device: device.status.drying_dust_bag,
-    DreameVacuumProperty.CLEAN_CARPETS_FIRST.name: lambda device: not (
-        not device.status.carpet_recognition or device.status.carpet_avoidance
-    ),
     DreameVacuumProperty.MOP_PRESSURE.name: lambda device: (device.status.water_tank_or_mop_installed)
     and not device.status.sweeping
     and not device.status.fast_mapping
@@ -2521,6 +2528,29 @@ DISCARDED_PROPERTIES: Final = [
     DreameVacuumProperty.DND_TASK,
     DreameVacuumProperty.KEEP_ALIVE,
 ]
+
+
+## Home, account or network of the user: neither logged nor in the diagnostics
+PRIVATE_PROPERTIES: Final = frozenset(
+    {
+        DreameVacuumProperty.SERIAL_NUMBER,
+        DreameVacuumProperty.SHORTCUTS,
+        DreameVacuumProperty.CUSTOM_OBSTACLES,
+        DreameVacuumProperty.MAP_LIST,
+        DreameVacuumProperty.RECOVERY_MAP_LIST,
+        DreameVacuumProperty.WIFI_MAP,
+        DreameVacuumProperty.CURRENT_CITY,
+        DreameVacuumProperty.CUSTOM_WAKE_UP_WORD,
+        DreameVacuumProperty.SABBATH_CITY_CODE,
+        DreameVacuumProperty.OBSTACLE_VIDEOS,
+        DreameVacuumProperty.OBSTACLE_VIDEO_DATA,
+        DreameVacuumProperty.STAIRCASE_LAYOUT,
+        DreameVacuumProperty.MATTER_QR_CODE,
+        DreameVacuumProperty.WIFI_INFO,
+        DreameVacuumProperty.STREAM_STATUS,
+        DreameVacuumProperty.STREAM_PROPERTY,
+    }
+)
 
 
 READ_ONLY_PROPERTIES: Final = [
@@ -4584,8 +4614,6 @@ class CleaningHistory:
         self.pet: int = None
         self.task_interrupt_reason: TaskInterruptReason = None
         self.blocked_segments: Dict[int, list] = None
-        self.clean_again: int = None
-        self.mop_after_sweep: int = None
         self.customized_cleaning: bool = False
 
         for history_data_item in history_data:
@@ -4607,7 +4635,7 @@ class CleaningHistory:
                 else:
                     self.suction_level = DreameVacuumSuctionLevel.UNKNOWN
             elif pid == PIID(DreameVacuumProperty.CLEANING_START_TIME, property_mapping):
-                self.date = datetime.fromtimestamp(value)
+                self.date = local_time(value)
             elif pid == PIID(DreameVacuumProperty.CLEAN_LOG_FILE_NAME, property_mapping):
                 self.file_name = value
                 if len(self.file_name) > 1:
@@ -4638,8 +4666,6 @@ class CleaningHistory:
                     self.cleanup_method = (
                         CleanupMethod(value) if value in CleanupMethod._value2member_map_ else CleanupMethod.OTHER
                     )
-                if "clt" in props:
-                    self.mop_after_sweep = props.get("clt")
                 if "abnormal_end" in props:
                     values = json.loads(props["abnormal_end"])
                     self.task_interrupt_reason = (
@@ -4651,7 +4677,6 @@ class CleaningHistory:
                 self.mopping_mode = props.get("mooClean")
                 self.multiple_cleaning_time = props.get("multime")
                 self.pet = props.get("pet")
-                self.clean_again = props.get("cleanagain")
                 if "area_clean_detail" in props:
                     values = props["area_clean_detail"]
                     if len(values) > 1:
@@ -4680,12 +4705,12 @@ class RecoveryMapInfo:
         )
 
         if self.date:
-            self.date = datetime.fromtimestamp(self.date)
+            self.date = local_time(self.date)
 
     def as_dict(self):
         if self.date:
             return {
-                "date": time.strftime("%Y-%m-%d %H:%M", time.localtime(self.date.timestamp())),
+                "date": self.date.strftime("%Y-%m-%d %H:%M"),
                 "map_type": self.map_type.name.replace("_", " ").title(),
             }
 
@@ -4790,7 +4815,6 @@ class MapData:
         self.dimensions: Optional[MapImageDimensions] = None
         self.optimized_dimensions: Optional[MapImageDimensions] = None
         self.combined_dimensions: Optional[MapImageDimensions] = None
-        self.need_combine = False
         self.data: Optional[Any] = None  # Raw image data for handling P frames
         # Data json
         self.timestamp_ms: Optional[int] = None  # Data json: timestamp_ms
@@ -4833,6 +4857,7 @@ class MapData:
         self.recovery_map: Optional[bool] = None  # Data json: us
         self.recovery_map_type: Optional[RecoveryMapType] = None  # Generated from recovery map list json
         self.obstacles: Optional[Dict[int, Obstacle]] = None  # Data json: ai_obstacle
+        self.deleted_obstacles: Optional[List[int]] = None  # Data json: diff.deleteContent.ai_obstacle
         self.laser_obstacles: Optional[Dict[int, Obstacle]] = None  # Data json: laser_obstacle
         self.furnitures: Optional[Dict[int, Furniture]] = None  # Data json: ai_furniture
         self.saved_furnitures: Optional[Dict[int, Furniture]] = None  # Data json: furniture_info
@@ -4840,6 +4865,7 @@ class MapData:
         self.deleted_carpets: Optional[List[Carpet]] = None  # Data json: vw.nocpt
         self.detected_carpets: Optional[List[Carpet]] = None  # Data json: carpet_info
         self.low_lying_areas: Optional[List[Polygon]] = None  # Data json: sneak_areas or sneak_areas_end
+        self.deleted_low_lying_areas: Optional[List[int]] = None  # Data json: diff.deleteContent.sneak_areas
         self.cleaning_sequence: Optional[Dict[int, int]] = None  # Data json: cleanareaorder
         self.mop_type: Optional[Dict[int, str]] = None  # Data json: mop_type_with_order
         self.current_mop_type: Optional[int] = None  # Data json: moptype
@@ -4913,11 +4939,6 @@ class MapData:
         # For vslam map rendering optimization
         self.need_optimization: Optional[bool] = None
         # 3D Map Properties
-        self.ai_outborders_user: Optional[Any] = None
-        self.ai_outborders: Optional[Any] = None
-        self.ai_outborders_new: Optional[Any] = None
-        self.ai_outborders_2d: Optional[Any] = None
-        self.ai_furniture_warning: Optional[Any] = None
         self.zone_cleaning: Optional[bool] = False
         self.dirty: Optional[bool] = False
         self.walls: Optional[Dict[int, Wall]] = None  # Generated from walls_info
@@ -5105,7 +5126,7 @@ class MapData:
         if self.rotation is not None:
             attributes_list[ATTR_ROTATION] = self.rotation
         if self.last_updated is not None:
-            attributes_list[ATTR_UPDATED] = datetime.fromtimestamp(self.last_updated)
+            attributes_list[ATTR_UPDATED] = local_time(self.last_updated)
         if not self.saved_map and self.active_areas is not None:
             attributes_list[ATTR_ACTIVE_AREAS] = self.active_areas
         if not self.saved_map and self.active_segments is not None:
@@ -5621,7 +5642,6 @@ class MapRendererColorScheme:
     new_segment: tuple[int] = (153, 191, 255, 255)
     dirty_area: tuple[int] = (123, 148, 172, 255)
     clean_area: tuple[int] = (156, 202, 250, 255)
-    second_clean_area: tuple[int] = (64, 149, 241, 255)
     blocked_segment: tuple[int] = (255, 159, 10, 110)
     no_go: tuple[int] = (177, 0, 0, 50)
     no_go_outline: tuple[int] = (199, 0, 0, 200)
@@ -5888,10 +5908,6 @@ class MapRendererData:
     charger_position: list[int] | None = None
     router_position: list[int] | None = None
     station_segment: int | None = None
-    ai_outborders_user: list[list[int]] | None = None
-    ai_outborders: list[list[int]] | None = None
-    ai_outborders_new: list[list[int]] | None = None
-    ai_outborders_2d: list[list[int]] | None = None
     second_cleaning: int | None = None
     second_mopping: int | None = None
     mop_wash_count: int | None = None
@@ -5918,7 +5934,6 @@ class MapRendererData:
     recommended_virtual_walls: list[list[int]] | None = (None,)
     recommended_no_go_areas: list[list[int]] | None = (None,)
     recommended_no_mopping_areas: list[list[int]] | None = (None,)
-    ai_furniture_warning: int | None = None
     walls: Dict[int, list[int]] | None = None
     doors: list[list[int]] | None = (None,)
     furniture_version: int | None = None
@@ -6014,5 +6029,5 @@ class RestartableTimer:
 
             try:
                 function(*args)
-            except:
-                pass
+            except Exception:
+                _LOGGER.warning("Timer task failed: %s", getattr(function, "__qualname__", function), exc_info=True)

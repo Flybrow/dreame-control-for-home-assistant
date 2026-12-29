@@ -172,6 +172,7 @@ Does one of these work for you, or not? [Tell us](https://github.com/Flybrow/dre
 - **Angled zones** (drawn in the Dreame app, recent models): shown with their angle, but straightened if you save the zones from Dreame Control. A warning tells you beforehand.
 - **The robot's furniture and curtains** (models that handle them): editing is experimental, not yet tried on a real robot. You are asked to confirm before sending.
 - **Voice commands and phone notifications**: in French and English only.
+- **App account**: Dreame Control signs in the way the app does, without official access from the manufacturers. A change on their side can interrupt it until an update.
 - **Non-administrator accounts**: they control the robot, but the Schedules tab and map changes are for administrators only.
 - **Voice packs, patrols and predefined points**: not in the interface, but [actions](https://github.com/Flybrow/dreame-control-for-home-assistant/blob/main/FEATURES.md) exist (part 16 of the guide).
 

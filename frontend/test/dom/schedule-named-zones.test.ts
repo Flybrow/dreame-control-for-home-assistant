@@ -24,6 +24,8 @@ const zone = (id: string, name: string) => ({ id, name, x: 0, y: 0, width: 1000,
 const setup = async (zones = [zone("a1b2c3", "Canapé"), zone("d4e5f6", "Table")]) => {
   const el = document.createElement("dc-schedules-section") as Section;
   el.hass = {
+    config: { state: "RUNNING" },
+    connection: {},
     states: { "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes: { selected_map_id: 3 } } },
     language: "fr",
     locale: { language: "fr" },

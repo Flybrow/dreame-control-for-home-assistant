@@ -885,10 +885,7 @@ SEGMENT_SELECTS: tuple[DreameVacuumSelectEntityDescription, ...] = (
         segment_available_fn=lambda device, segment: bool(
             device.status.segments and not device.status.fast_mapping and not device.status.has_temporary_map
         ),
-        value_int_fn=lambda value, entity: next(
-            (type for name, type in entity._segment_name_list.items() if name == value),
-            None,
-        ),
+        value_int_fn=lambda value, entity: entity._names.get(value),
         attrs_fn=lambda segment: {
             "room_id": segment.id,
             "index": segment.index,
@@ -975,6 +972,9 @@ def async_remove_segment_selects(
     new_ids: set,
     visible_new_ids: set,
 ) -> None:
+    if not coordinator.maps_read:
+        return
+
     registry = entity_registry.async_get(coordinator.hass)
 
     current_ids = set(k for k in current if k != "init")
@@ -1081,41 +1081,6 @@ class DreameVacuumSelectEntity(DreameVacuumEntity, SelectEntity):
         self._attr_current_option = self.native_value
         super()._handle_coordinator_update()
 
-    async def async_select_index(self, idx: int) -> None:
-        """Select new option by index."""
-        new_index = idx % len(self._attr_options)
-        await self.async_select_option(self._attr_options[new_index])
-
-    async def async_offset_index(self, offset: int, cycle: bool) -> None:
-        """Offset current index."""
-        current_index = self._attr_options.index(self._attr_current_option)
-        new_index = current_index + offset
-        if cycle:
-            new_index = new_index % len(self._attr_options)
-        elif new_index < 0:
-            new_index = 0
-        elif new_index >= len(self._attr_options):
-            new_index = len(self._attr_options) - 1
-
-        if cycle or current_index != new_index:
-            await self.async_select_option(self._attr_options[new_index])
-
-    async def async_first(self) -> None:
-        """Select first option."""
-        await self.async_select_index(0)
-
-    async def async_last(self) -> None:
-        """Select last option."""
-        await self.async_select_index(-1)
-
-    async def async_next(self, cycle: bool) -> None:
-        """Select next option."""
-        await self.async_offset_index(1, cycle)
-
-    async def async_previous(self, cycle: bool) -> None:
-        """Select previous option."""
-        await self.async_offset_index(-1, cycle)
-
     async def async_select_option(self, option: str) -> None:
         """Change the selected option."""
         if not self.available:
@@ -1215,7 +1180,8 @@ class DreameVacuumSegmentSelectEntity(DreameVacuumEntity, SelectEntity):
         self._options_available = self.available
         if self.segment:
             if description.name == "":
-                self._attr_options = list(self._segment_name_list)
+                self._names = self._segment_name_list
+                self._attr_options = list(self._names)
             elif description.options is not None:
                 self._attr_options = _choices(self)
             if self._options_available:
@@ -1242,17 +1208,6 @@ class DreameVacuumSegmentSelectEntity(DreameVacuumEntity, SelectEntity):
     def segment_list(self) -> dict:
         """Return the segment list for the select."""
         return self.coordinator.rooms(self.entity_description.current_segments_only)
-
-    @property
-    def enabled(self) -> bool:
-        if (
-            not self.device.status.multi_map
-            and self._attr_available
-            and self.segments
-            and self.segment_id not in self.segments
-        ):
-            return False
-        return self.registry_entry is None or not self.registry_entry.disabled
 
     @callback
     def _handle_coordinator_update(self) -> None:
@@ -1284,7 +1239,8 @@ class DreameVacuumSegmentSelectEntity(DreameVacuumEntity, SelectEntity):
             if not self.segment:
                 self._attr_options = [STATE_UNAVAILABLE]
             elif self.entity_description.name == "":
-                self._attr_options = list(self._segment_name_list)
+                self._names = self._segment_name_list
+                self._attr_options = list(self._names)
             elif self.entity_description.options is not None:
                 self._attr_options = _choices(self)
             self._attr_current_option = (
@@ -1310,41 +1266,6 @@ class DreameVacuumSegmentSelectEntity(DreameVacuumEntity, SelectEntity):
         if self.segment.type >= 0:
             options[self.segment.type] = self._localize_segment_name(self.segment, self.segment.id)
         return {name: type_code for type_code, name in sorted(options.items())}
-
-    async def async_select_index(self, idx: int) -> None:
-        """Select new option by index."""
-        new_index = idx % len(self._attr_options)
-        await self.async_select_option(self._attr_options[new_index])
-
-    async def async_offset_index(self, offset: int, cycle: bool) -> None:
-        """Offset current index."""
-        current_index = self._attr_options.index(self._attr_current_option)
-        new_index = current_index + offset
-        if cycle:
-            new_index = new_index % len(self._attr_options)
-        elif new_index < 0:
-            new_index = 0
-        elif new_index >= len(self._attr_options):
-            new_index = len(self._attr_options) - 1
-
-        if cycle or current_index != new_index:
-            await self.async_select_option(self._attr_options[new_index])
-
-    async def async_first(self) -> None:
-        """Select first option."""
-        await self.async_select_index(0)
-
-    async def async_last(self) -> None:
-        """Select last option."""
-        await self.async_select_index(-1)
-
-    async def async_next(self, cycle: bool) -> None:
-        """Select next option."""
-        await self.async_offset_index(1, cycle)
-
-    async def async_previous(self, cycle: bool) -> None:
-        """Select previous option."""
-        await self.async_offset_index(-1, cycle)
 
     async def async_select_option(self, option: str) -> None:
         """Set the Dreame Vacuum Segment Select value."""

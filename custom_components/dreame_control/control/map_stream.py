@@ -155,7 +155,7 @@ class MapStream:
         try:
             await self._hass.async_add_executor_job(device.update_map)
         except Exception as err:  # noqa: BLE001 - le robot répondra au prochain essai
-            LOGGER.debug("Dreame Control : carte non rafraîchie : %s", err)
+            LOGGER.debug("Map not refreshed: %s", err)
 
     def _map_data(self):
         device = self._device
@@ -216,9 +216,9 @@ class MapStream:
             # Trace complète au premier échec seulement (un échec durable se répéterait à
             # chaque mise à jour, la signature étant oubliée pour réessayer).
             if self._failed_signature != self._signature:
-                LOGGER.exception("Dreame Control : échec de génération de la carte")
+                LOGGER.exception("Map not generated")
             else:
-                LOGGER.debug("Dreame Control : échec de génération de la carte (répété)", exc_info=True)
+                LOGGER.debug("Map not generated (again)", exc_info=True)
             self._failed_signature = self._signature
             # Échec passager (carte modifiée pendant la lecture) : sans cela, la carte figée
             # du robot à la base ne serait plus jamais envoyée (mises à jour identiques).

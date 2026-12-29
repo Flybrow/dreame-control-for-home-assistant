@@ -1,40 +1,11 @@
 """Cartes du pilote amont (dreame/map.py) : journal, image d'un robot déconnecté, version restaurée,
-icônes ; nettoyage de l'image par un JavaScript en clair, dont le moteur est fermé avec le robot."""
+icônes, couleur demandée ; nettoyage de l'image, dont le moteur JavaScript est fermé avec le robot."""
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import re
 
-from .tools import OVERLAY, ROOT_URL, WORK, drop, edit, fail, replace_once
-
-# Nettoyage de l'image des cartes : JavaScript amont, tel qu'il est mis en forme dans overlay/.
-OPTIMIZER = "map_optimizer.js"
-OPTIMIZER_SHA256 = "35fcb3f20f9ca2b01da7ea998bc0497b6df1848cb3a5984c707c68a61fa00f2a"
-
-
-def readable_optimizer() -> None:
-    """JavaScript livré en clair, dans son fichier : l'amont l'exécute depuis un texte en base64,
-    qu'une relecture ne voit pas. overlay/map_optimizer.js est le même code, mis en forme avec
-    `terser --beautify` ; si l'amont en change, la synchro échoue et il faut le refaire."""
-    resources = (WORK / "dreame" / "resources.py").read_text(encoding="utf-8")
-    found = re.search(r'^MAP_OPTIMIZER_JS: Final = "([^"]+)"$', resources, re.M)
-    if not found or hashlib.sha256(base64.b64decode(found.group(1))).hexdigest() != OPTIMIZER_SHA256:
-        fail(f"JavaScript amont changé (MAP_OPTIMIZER_JS) : refaire overlay/{OPTIMIZER} et son empreinte")
-    (WORK / "dreame" / OPTIMIZER).write_bytes((OVERLAY / OPTIMIZER).read_bytes().replace(b"\r\n", b"\n"))
-
-    def fn(t: str) -> str:
-        t = replace_once(t, "import textwrap\n", "import pathlib\nimport textwrap\n", "dreame/map.py")
-        return replace_once(
-            t,
-            'self._js_optimizer.eval(base64.b64decode(MAP_OPTIMIZER_JS).decode("utf-8"))',
-            f'self._js_optimizer.eval(pathlib.Path(__file__).with_name("{OPTIMIZER}").read_text(encoding="utf-8"))',
-            "dreame/map.py",
-        )
-
-    edit(WORK / "dreame" / "map.py", fn)
-
+from .tools import ROOT_URL, WORK, drop, edit, fail, replace_once
 
 # Nettoyage de l'image réécrit en Python par l'amont, jamais choisi : le JavaScript est toujours là.
 PYTHON_OPTIMIZER = (
@@ -81,10 +52,6 @@ def only_the_javascript(t: str) -> str:
     t, count = script.subn(lambda found: re.sub(r"(?m)^    ", "", found["script"]), t)
     if count != 1:
         fail(f"nettoyage de l'image : code inattendu dans {where}")
-    # Même essai, laissé en commentaire par l'amont.
-    t, count = re.subn(r'\n                # _LOGGER\.warning\(f"""\n(?:                # ?[^\n]*\n)+?                #    """\)\n', "", t)
-    if count != 1:
-        fail(f"nettoyage de l'image : commentaire inattendu dans {where}")
     t = replace_once(
         t,
         "    def _merge_saved_map_data(self, map_data, saved_map_data, original_data=None):\n",
@@ -252,13 +219,121 @@ def every_room_is_drawn(t: str) -> str:
     return t
 
 
+def suggested_thresholds(t: str) -> str:
+    """Seuils proposés par le robot : leur type était lu dans les zones proposées, et le décodage de la
+    carte s'arrêtait là quand il n'y en avait pas ; ceux qu'il ne franchit pas, sous un nom que rien ne lit."""
+    where = "dreame/map.py"
+    for old, new in (
+        ("recommended_threshold_type = recommended_virtual_walls.get(", "recommended_threshold_type = recommended_virtual_thresholds.get("),
+        ("map_data.recommended_impassable_thresholds = ", "map_data.recommended_impassible_thresholds = "),
+    ):
+        t = replace_once(t, old, new, where)
+    return t
+
+
+def steps_of_a_cruise(t: str) -> str:
+    """Étapes d'une croisière : leur numéro continuait celui d'une autre liste ; sans elle, le décodage de
+    la carte s'arrêtait là."""
+    return replace_once(
+        t,
+        '                for point in data_json["tpointinfo"]:\n'
+        "                    index = index + 1\n",
+        '                for index, point in enumerate(data_json["tpointinfo"], start=1):\n',
+        "dreame/map.py",
+    )
+
+
+def updates_of_a_map(t: str) -> str:
+    """Mises à jour de la carte (robots récents). Ce qu'elles retirent n'était lu que si elles ajoutaient
+    aussi quelque chose. Une pièce que le robot n'a pas pu nettoyer arrêtait leur lecture : elles n'ont pas
+    les pièces. Son repère vient avec la carte entière suivante."""
+    where = "dreame/map.py"
+    for name in ("obstacles", "low_lying_areas"):
+        only_with_additions = re.compile(
+            rf"\n                    if map_data\.deleted_{name}:\n(?P<removal>(?:                        [^\n]*\n)+)"
+            rf"(?P<whole_list>                else:\n                    current_map_data\.{name} = map_data\.{name}\n)"
+        )
+        t, count = only_with_additions.subn(
+            lambda found, name=name: f"{found['whole_list']}\n"
+            f"            if map_data.deleted_{name} and current_map_data.{name}:\n"
+            + re.sub(r"(?m)^ {8}", "", found["removal"]),
+            t,
+        )
+        if count != 1:
+            fail(f"retraits d'une mise à jour ({name}) : code inattendu dans {where}")
+    return replace_once(
+        t,
+        "            if map_data.blocked_segments and not map_data.cleaning_map and not restored_map:\n",
+        "            if (\n"
+        "                map_data.blocked_segments\n"
+        "                and map_data.segments is not None  ## An update does not have the rooms\n"
+        "                and not map_data.cleaning_map\n"
+        "                and not restored_map\n"
+        "            ):\n",
+        where,
+    )
+
+
+def color_of_a_box(t: str) -> str:
+    """Couleur du cadre d'un obstacle, donnée dans l'adresse de sa photo : lue par Pillow. L'amont la
+    décodait lui-même : mal écrite, elle faisait échouer la page (erreur 500)."""
+    where = "dreame/map.py"
+    after = "    @staticmethod\n    def get_data(\n"
+    t = replace_once(
+        drop(t, where, "DreameVacuumMapRenderer.color_to_tuple"),
+        after,
+        "    @staticmethod\n"
+        "    def color_to_tuple(color: str):\n"
+        '        """Color of the box drawn on the photo of an obstacle; None, the usual one, if it cannot be read."""\n'
+        "        try:\n"
+        '            return ImageColor.getcolor(color.strip(), "RGBA") if color else None\n'
+        "        except ValueError:\n"
+        "            return None\n"
+        "\n"
+        f"{after}",
+        where,
+    )
+    return replace_once(t, "from PIL import (\n    Image,\n", "from PIL import (\n    Image,\n    ImageColor,\n", where)
+
+
+def removed_by_an_update() -> None:
+    """Obstacles et zones basses retirés par une mise à jour de la carte (robots récents) : lus à chaque
+    mise à jour qui en ajoute, mais définis seulement par celles qui en retirent. Le reste de la mise à
+    jour (tracé, sol nettoyé, tapis) était perdu, avec une erreur dans le journal."""
+    where = "dreame/types.py"
+
+    def fn(t: str) -> str:
+        for line, name, key in (
+            ("        self.obstacles: Optional[Dict[int, Obstacle]] = None  # Data json: ai_obstacle\n", "obstacles", "ai_obstacle"),
+            (
+                "        self.low_lying_areas: Optional[List[Polygon]] = None  # Data json: sneak_areas or sneak_areas_end\n",
+                "low_lying_areas",
+                "sneak_areas",
+            ),
+        ):
+            declared = f"        self.deleted_{name}: Optional[List[int]] = None  # Data json: diff.deleteContent.{key}\n"
+            t = replace_once(t, line, line + declared, where)
+        return t
+
+    edit(WORK / "dreame" / "types.py", fn)
+
+
 def patch_map() -> None:
-    readable_optimizer()
     base_where_it_is()
+    removed_by_an_update()
     where = "dreame/map.py"
 
     def fn(t: str) -> str:
-        for change in (only_the_javascript, engine_closed_with_the_robot, icons_when_drawing, every_room_is_drawn):
+        for change in (
+            only_the_javascript,
+            engine_closed_with_the_robot,
+            icons_when_drawing,
+            every_room_is_drawn,
+            suggested_thresholds,
+            steps_of_a_cruise,
+            updates_of_a_map,
+            color_of_a_box,
+        ):
             t = change(t)
         # Carte illisible (téléchargement coupé, chiffrement inconnu) : l'amont écrivait la carte
         # entière dans le journal, avec sa clé. C'est le plan du logement et le nom des pièces, que

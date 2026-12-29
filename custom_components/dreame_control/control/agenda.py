@@ -59,9 +59,11 @@ def clock(value: Any) -> str | None:
     return f"{int(match[1]):02d}:{match[2]}:{match[3] or '00'}"
 
 
-def _days(value: Any) -> list[int]:
-    """Jours d'un déclencheur ou d'une condition ; aucun d'écrit : tous."""
-    return [WEEKDAYS.index(d) for d in items(value) if d in WEEKDAYS] or list(range(7))
+def _days(node: dict[str, Any]) -> list[int]:
+    """Jours d'un déclencheur ou d'une condition : tous s'il n'en dit rien, aucun si la liste est vide."""
+    if "weekday" not in node:
+        return list(range(7))
+    return [WEEKDAYS.index(day) for day in items(node["weekday"]) if day in WEEKDAYS]
 
 
 def _actions(node: Any) -> list[dict[str, Any]]:
@@ -112,10 +114,10 @@ def agenda_of(raw: dict[str, Any], aims: Callable[[dict[str, Any]], bool] = lamb
         if not isinstance(trig, dict) or trig.get("enabled") is False or trig.get("trigger", trig.get("platform")) != "time":
             continue
         if times := [t for t in map(clock, items(trig.get("at"))) if t]:
-            agenda.starts.append((times, _days(trig.get("weekday"))))
+            agenda.starts.append((times, _days(trig)))
     for cond in _required(raw.get("conditions", raw.get("condition"))):
         if cond.get("condition") == "time":
-            agenda.windows.append((_days(cond.get("weekday")), clock(cond.get("after")), clock(cond.get("before"))))
+            agenda.windows.append((_days(cond), clock(cond.get("after")), clock(cond.get("before"))))
         elif cond.get("alias") == "dc:map" and agenda.floor is None:
             floor = re.search(r"==\s*(\d+)", str(cond.get("value_template")))
             agenda.floor = int(floor[1]) if floor else None

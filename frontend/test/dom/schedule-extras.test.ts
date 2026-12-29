@@ -22,6 +22,8 @@ const ent = (entity_id: string, state: string, attributes: Record<string, unknow
 const setup = async () => {
   const el = document.createElement("dc-schedules-section") as Section;
   el.hass = {
+    config: { state: "RUNNING" },
+    connection: {},
     states: {
       "vacuum.robot": ent("vacuum.robot", "docked"),
       "alarm_control_panel.maison": ent("alarm_control_panel.maison", "disarmed", { friendly_name: "Alarme" }),

@@ -91,13 +91,13 @@ describe("notifications : changements", () => {
   it("bascule : seul ce réglage est envoyé, la liste des robots n'est pas relue", async () => {
     const { el, callWS } = await mount(server().ws);
     const changed = vi.fn();
-    document.body.addEventListener(DEVICES_CHANGED, changed);
+    window.addEventListener(DEVICES_CHANGED, changed);
     switchOf(el, fr("notify_error")).click();
     await settle(el);
     expect(sent(callWS)).toEqual([{ type: "dreame_control/settings/set", entry_id: "e1", settings: { notify_error: true } }]);
     expect(switchOf(el, fr("notify_error")).getAttribute("aria-checked")).toBe("true");
     expect(changed).not.toHaveBeenCalled();
-    document.body.removeEventListener(DEVICES_CHANGED, changed);
+    window.removeEventListener(DEVICES_CHANGED, changed);
   });
 
   it("seuil d'usure changé : la liste des robots, qui le donne à toute la page, est relue une fois enregistré", async () => {
@@ -105,14 +105,14 @@ describe("notifications : changements", () => {
     const { el } = await mount(ws);
     const saved: unknown[] = [];
     const changed = () => saved.push(store.saved.consumable_threshold);
-    document.body.addEventListener(DEVICES_CHANGED, changed);
+    window.addEventListener(DEVICES_CHANGED, changed);
     const threshold = selectOf(el, fr("wear_threshold"));
     threshold.value = "30";
     threshold.dispatchEvent(new Event("change"));
     expect(saved).toEqual([]);
     await settle(el);
     expect(saved).toEqual([30]);
-    document.body.removeEventListener(DEVICES_CHANGED, changed);
+    window.removeEventListener(DEVICES_CHANGED, changed);
   });
 
   it("réglages changés sur un autre écran : ni réactivés, ni perdus, et affichés", async () => {

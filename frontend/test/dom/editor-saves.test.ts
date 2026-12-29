@@ -70,6 +70,17 @@ describe("deuxième enregistrement, le premier pas encore sur la carte", () => {
     expect(shown(el)).toEqual([line(0)]);
   });
 
+  it("seuil envoyé, sans réponse du robot pour l'instant : pas annoncé enregistré", async () => {
+    const { el } = await setup({
+      model: baseModel(3, { virtualThresholds: [line(0)] }),
+      ws: (m) => (m.type === "dreame_control/map_objects/save" ? { applied: ["thresholds"], confirmed: false } : null),
+    });
+    await tool(el, fr("tool_threshold"));
+    await addAt(el, fr("add_threshold"), 3500);
+    await save(el);
+    expect(message(el)!.textContent).toBe(fr("saved_unconfirmed"));
+  });
+
   it("zone non confirmée, la suivante enregistrée plus de 20 s après : les deux envoyées", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { el, sent } = await setup({

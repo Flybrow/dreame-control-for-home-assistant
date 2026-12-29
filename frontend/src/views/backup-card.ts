@@ -5,6 +5,7 @@ import { html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { customElement } from "../custom-element";
 import { type DeviceInfo, errorCode, errorText, importHistory, listHistory, type Restrictions, saveRestrictions, type Snapshot, vacuumEntityOf } from "../api";
+import type { HomeAssistant } from "../ha-types";
 import { type StringKey } from "../i18n";
 import type { MapModel, Polygon } from "../map/model";
 import {
@@ -20,6 +21,7 @@ import {
   parseConfig,
   parseEditable,
   readAutomationFile,
+  type RobotAutomation,
   saveAutomation,
   targetsOf,
   usesMap,
@@ -73,6 +75,13 @@ export class DcBackupCard extends DcElement {
   @state() private _busy = false;
   @state() private _message?: Message;
 
+  /** Automatisations du robot, toutes lues : une sauvegarde incomplète ne se verrait qu'en la restaurant. */
+  private async _automations(hass: HomeAssistant, device: DeviceInfo): Promise<RobotAutomation[]> {
+    const listed = await listRobotAutomations(hass, device);
+    const unread = listed.filter((a) => a.unread).map((a) => a.name);
+    if (unread.length) throw new Error(this.t("backup_unread", { names: unread.join(", ") }));
+    return listed;
+  }
 
   private async _export(): Promise<void> {
     if (!this.hass || !this.device) return;
@@ -81,7 +90,7 @@ export class DcBackupCard extends DcElement {
     this._busy = true;
     try {
       const m = this.model;
-      const listed = await listRobotAutomations(this.hass, this.device);
+      const listed = await this._automations(this.hass, this.device);
       const automations = listed.filter((a) => (a.simple || a.editable) && a.config).map((a) => a.config!);
       const backup: Backup = {
         format: FORMAT,
@@ -203,7 +212,7 @@ export class DcBackupCard extends DcElement {
     let incomplete = 0;
     const warnings: string[] = [];
     try {
-      const existing = await listRobotAutomations(this.hass, this.device);
+      const existing = await this._automations(this.hass, this.device);
       const steps = planImport(items, {
         otherRobot: this._otherRobot(data),
         existing,

@@ -23,7 +23,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.entity import generate_entity_id
+from homeassistant.helpers.entity import async_generate_entity_id
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -137,7 +137,6 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
         self._has_temporary_map = None
         self._low_water = False
         self._drainage_status = None
-        self._washing = None
         self._rooms = {}
         self._rooms_checked = set()
 
@@ -178,10 +177,6 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
         self._device.listen(self._cleaning_paused_changed, DreameVacuumProperty.CLEANING_PAUSED)
         self._device.listen(self._low_water_warning_changed, DreameVacuumProperty.LOW_WATER_WARNING)
         self._device.listen(self._drainage_status_changed, DreameVacuumProperty.DRAINAGE_STATUS)
-        self._device.listen(
-            self._self_wash_base_status_changed,
-            DreameVacuumProperty.SELF_WASH_BASE_STATUS,
-        )
 
         self._consumables = {}
         for consumable, notification_id, property, life in (
@@ -480,9 +475,6 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
 
         self._drainage_status = self._device.status.draining_complete
 
-    def _self_wash_base_status_changed(self, previous_self_wash_base_status=None) -> None:
-        self._washing = self._device.status.washing
-
     def _check_consumable(self, consumable, notification_id, property, life, previous_value=None):
         value = getattr(self._device.status, life)
         if value is not None:
@@ -550,38 +542,48 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
     def _remove_persistent_notification(self, notification_id) -> None:
         persistent_notification.dismiss(self.hass, f"{DOMAIN}_{self._device.mac}_{notification_id}")
 
+    def _clear_warning(self) -> None:
+        try:
+            self._device.clear_warning()
+        except DeviceException as ex:
+            LOGGER.warning("Warning not cleared on the robot: %s", ex)
+
     def _notification_dismiss_listener(self, type, data) -> None:
         if type == persistent_notification.UpdateType.REMOVED and self._device:
-            notifications = self.hass.data.get(persistent_notification.DOMAIN)
             warning_enabled = self._notify is True or (
                 isinstance(self._notify, list) and NOTIFICATION_ID_WARNING in self._notify
             )
             if self._has_warning:
-                if f"{DOMAIN}_{self._device.mac}_{NOTIFICATION_ID_WARNING}" not in notifications:
+                if f"{DOMAIN}_{self._device.mac}_{NOTIFICATION_ID_WARNING}" in data:
                     if warning_enabled:
-                        self._device.clear_warning()
+                        self._clear_warning()
                     self._has_warning = self._device.status.has_warning
 
             if self._low_water:
-                if f"{DOMAIN}_{self._device.mac}_{NOTIFICATION_ID_LOW_WATER}" not in notifications:
+                if f"{DOMAIN}_{self._device.mac}_{NOTIFICATION_ID_LOW_WATER}" in data:
                     if warning_enabled:
-                        self._device.clear_warning()
+                        self._clear_warning()
                     self._low_water = self._device.status.low_water
 
             if self._drainage_status:
-                if f"{DOMAIN}_{self._device.mac}_{NOTIFICATION_ID_DRAINAGE_STATUS}" not in notifications:
+                if f"{DOMAIN}_{self._device.mac}_{NOTIFICATION_ID_DRAINAGE_STATUS}" in data:
                     if warning_enabled:
-                        self._device.clear_warning()
+                        self._clear_warning()
                     self._drainage_status = self._device.status.draining_complete
 
     def _fire_event(self, event_id, data) -> None:
-        entity_id = er.async_get(self.hass).async_get_entity_id("vacuum", DOMAIN, f"{self._device.mac}_{DOMAIN}")
+        self.hass.loop.call_soon_threadsafe(self._async_fire_event, self._device, event_id, data)
+
+    @callback
+    def _async_fire_event(self, device, event_id, data) -> None:
+        """Fire an event of the robot, from the event loop."""
+        entity_id = er.async_get(self.hass).async_get_entity_id("vacuum", DOMAIN, f"{device.mac}_{DOMAIN}")
         if entity_id is None:
-            entity_id = generate_entity_id("vacuum.{}", self._device.name, hass=self.hass)
+            entity_id = async_generate_entity_id("vacuum.{}", device.name, hass=self.hass)
         event_data = {ATTR_ENTITY_ID: entity_id}
         if data:
             event_data.update(data)
-        self.hass.bus.fire(f"{DOMAIN}_{event_id}", event_data)
+        self.hass.bus.async_fire(f"{DOMAIN}_{event_id}", event_data)
 
     def raise_error(self, exc: Exception | None = None, error_type=HomeAssistantError, key: str | None = None) -> None:
         placeholders = getattr(exc, "translation_placeholders", None)
@@ -639,6 +641,8 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
     def async_update_listeners(self) -> None:
         """Update the entities, with the rooms as they are now."""
         self._rooms_checked.clear()
+        if self._device is None:  # Entry unloaded during an update: no robot, so nothing to remove
+            return
         super().async_update_listeners()
 
     async def _async_disconnect(self, device: DreameVacuumDevice) -> None:
@@ -722,6 +726,16 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
             and value <= CONSUMABLE_LIFE_WARNING_THRESHOLD
         ]
 
+    @property
+    def maps_read(self) -> bool:
+        """All the floors and rooms of the robot are known: those that are not there are deleted."""
+        maps = self._device._map_manager
+        if maps is None:
+            return True
+        if DreameVacuumProperty.MAP_LIST.value in self._device.data and not maps._map_list_object_name:
+            return False  # The robot has a list of floors, and did not say yet where it is
+        return maps.saved_maps_read
+
     def set_update_error(self, ex=None) -> None:
         self.hass.loop.call_soon_threadsafe(self.async_set_update_error, ex)
 
@@ -746,7 +760,7 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
                 self._token = self._device.token
                 data[CONF_HOST] = self._host
                 data[CONF_TOKEN] = self._token
-                LOGGER.debug("Update Host Config: %s", self._host)
+                LOGGER.debug("Update Host Config")
                 self.hass.config_entries.async_update_entry(self._entry, data=data)
 
             if self._device._protocol.cloud and self._device._protocol.cloud.auth_key != self._auth_key:

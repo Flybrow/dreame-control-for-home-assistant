@@ -11,6 +11,7 @@ from custom_components.dreame_control.control import robot_schedules
 from custom_components.dreame_control.control.robot_ops import RobotError
 from custom_components.dreame_control.control.robot_schedules import split_tasks, with_task
 from custom_components.dreame_control.dreame.device import DreameVacuumDevice
+from custom_components.dreame_control.dreame.exceptions import DeviceException
 from custom_components.dreame_control.dreame.types import DreameVacuumProperty
 from tests.helpers import serving
 
@@ -99,7 +100,8 @@ def _device(raw=REAL, connected=True, ok=True):
     device._request_properties.side_effect = lambda props: device._answers[props[0].value].append(raw)
     device.device_connected = connected
     device.get_property.side_effect = lambda prop: raw if prop is DreameVacuumProperty.SCHEDULE else None
-    device.set_property.return_value = ok
+    device.set_property.return_value = True
+    device.set_property.side_effect = None if ok else DeviceException("Property not updated")
     device.delete_scheduled_task.return_value = {"code": 0}
     return device
 
@@ -120,9 +122,10 @@ async def test_ws_save_writes_the_whole_list(hass, hass_ws_client):
     device.set_property.assert_called_once_with(DreameVacuumProperty.SCHEDULE, REAL + ";4-1-09:00-0111110-1-0-2-3-0")
 
 
-async def test_ws_save_refused_by_the_robot(hass, hass_ws_client):
+async def test_ws_save_refused_by_the_robot(hass, hass_ws_client, caplog):
     msg = await _send(hass, hass_ws_client, _device(ok=False), {"type": "dreame_control/robot_schedule/save", "task": _task()})
     assert msg["error"]["code"] == "refused"
+    assert "The robot did not accept the schedule: Property not updated" in caplog.text  # Pourquoi
 
 
 async def test_ws_offline_or_unsupported(hass, hass_ws_client):

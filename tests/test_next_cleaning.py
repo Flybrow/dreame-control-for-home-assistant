@@ -10,12 +10,12 @@ import pytest
 
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry, MockEntityPlatform
 
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control import next_cleaning as nc
 from custom_components.dreame_control.control.agenda import Agenda
 
+from .ha_tools import MockConfigEntry, MockEntityPlatform
 from .helpers import files_opened
 
 PARIS = ZoneInfo("Europe/Paris")
@@ -175,7 +175,7 @@ async def test_running_an_automation_recomputes_nothing(hass, freezer):
 
 @pytest.mark.parametrize("expected_lingering_timers", [True])
 async def test_sensor_moves_to_the_next_run_once_passed(hass, freezer):
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    from tests.ha_tools import async_fire_time_changed
 
     freezer.move_to("2026-03-02 08:00:00+00:00")
     entry = await _setup(hass)
@@ -262,6 +262,34 @@ async def test_last_time_zone_of_the_robot_wins(hass, freezer):
         await asyncio.sleep(0)
         slow.set()
         await hass.async_block_till_done()
+    assert hass.states.get(sensor.entity_id).state == "2026-03-03T01:00:00+00:00"
+
+
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_time_zone_changed_while_the_sensor_is_added(hass, freezer):
+    """Même chose au chargement : la première lecture, plus lente que la suivante, finit après elle."""
+    freezer.move_to("2026-03-02 08:00:00+00:00")
+    entry = await _setup(hass)
+    _robot_at_ten(hass, "America/New_York")
+    real = nc.dt_util.async_get_time_zone
+    asked, slow, read = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def lookup(name):
+        if name == "America/New_York":
+            asked.set()
+            await slow.wait()
+        zone = await real(name)
+        if name == "Asia/Tokyo":
+            asyncio.get_running_loop().call_soon(read.set)  # une fois le capteur servi
+        return zone
+
+    with patch.object(nc.dt_util, "async_get_time_zone", side_effect=lookup):
+        adding = hass.async_create_task(_sensor(hass, entry))
+        await asked.wait()
+        _robot_at_ten(hass, "Asia/Tokyo")
+        await read.wait()
+        slow.set()
+        sensor = await adding
     assert hass.states.get(sensor.entity_id).state == "2026-03-03T01:00:00+00:00"
 
 

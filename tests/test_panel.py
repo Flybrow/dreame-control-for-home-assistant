@@ -6,7 +6,6 @@ import pytest
 
 from homeassistant.components import frontend
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dreame_control import control
 from custom_components.dreame_control.const import DOMAIN
@@ -117,7 +116,7 @@ async def test_dashboard_of_the_user_at_the_same_address(hass, interface, pages,
     mine = hass.data[frontend.DATA_PANELS][panel.PANEL_URL_PATH]
     _entry(hass, 3)
     await interface()
-    assert "un tableau de bord utilise déjà l'adresse « dreame-control »" in caplog.text
+    assert "a dashboard already uses the address dreame-control" in caplog.text
     assert MODULE_URL in pages.urls
     panel.async_hide_panel(hass)
     assert hass.data[frontend.DATA_PANELS][panel.PANEL_URL_PATH] is mine
@@ -137,6 +136,8 @@ import re  # noqa: E402
 from homeassistant.setup import async_setup_component  # noqa: E402
 
 from custom_components.dreame_control.control.const import WWW_DIR  # noqa: E402
+
+from .ha_tools import MockConfigEntry
 
 
 async def _client(hass, hass_client_no_auth):

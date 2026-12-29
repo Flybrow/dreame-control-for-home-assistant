@@ -4,7 +4,8 @@
 import { LitElement, css, html } from "lit";
 import { property } from "lit/decorators.js";
 import { customElement } from "../custom-element";
-import { DEVICES_CHANGED, loadDevices, type DeviceInfo } from "../api";
+import type { DeviceInfo } from "../api";
+import { DevicesController } from "../devices-controller";
 import type { HomeAssistant } from "../ha-types";
 import { icon, mdiClose } from "../icons";
 import { deepActiveElement } from "../focus";
@@ -60,30 +61,26 @@ export class DcPopup extends LitElement {
   private static _open = 0;
 
   /**
-   * Entités du robot renommées depuis la fenêtre (bascule depuis Dreame Vacuum) : le robot
-   * est relu, sinon les commandes viseraient les anciens identifiants jusqu'à la fermeture.
+   * Robot relu comme dans le panneau et les cartes (entités renommées par la bascule, seuil d'usure
+   * changé, retour d'une coupure) : les commandes viseraient sinon les anciens identifiants.
    */
-  private _onDevicesChanged = async () => {
-    const hass = this.hass;
-    const entry = this.device?.entry_id;
-    if (!hass || !entry) return;
-    const fresh = (await loadDevices(hass, () => this.isConnected))?.find((d) => d.entry_id === entry);
-    if (fresh && this.isConnected && this.device?.entry_id === entry) this.device = fresh;
-  };
+  private _list = new DevicesController(this, () => this.device?.entry_id);
+
+  protected willUpdate(): void {
+    this.device = this._list.devices?.find((d) => d.entry_id === this.device?.entry_id) ?? this.device;
+  }
 
   connectedCallback(): void {
     super.connectedCallback();
     // L'appelant peut le fournir (bouton de la tuile) ; sinon, l'élément focalisé réel.
     this.opener ??= deepActiveElement();
     window.addEventListener("keydown", this._onKey);
-    this.addEventListener(DEVICES_CHANGED, this._onDevicesChanged);
     if (DcPopup._open++ === 0) document.documentElement.style.overflow = "hidden";
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     window.removeEventListener("keydown", this._onKey);
-    this.removeEventListener(DEVICES_CHANGED, this._onDevicesChanged);
     window.clearInterval(this._follow);
     this._follow = undefined;
     if (--DcPopup._open === 0) document.documentElement.style.overflow = "";

@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import device_registry as dr, entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control import local_map, websocket_api as ws
@@ -25,6 +24,7 @@ from custom_components.dreame_control.control.devices import (
 )
 from custom_components.dreame_control.control.settings import async_load_settings
 from custom_components.dreame_control.control.websocket_api import history_index
+from tests.ha_tools import MockConfigEntry
 from tests.helpers import serving
 
 MAC = "AA:BB:CC:DD:EE:01"

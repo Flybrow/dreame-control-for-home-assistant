@@ -193,7 +193,7 @@ async def test_failed_render_is_retried_later_without_any_update(hass):
     from datetime import timedelta
 
     from homeassistant.util import dt as dt_util
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    from tests.ha_tools import async_fire_time_changed
 
     coordinator, _map_data, _listeners = _coordinator()
     attempts = []
@@ -264,7 +264,7 @@ async def test_renders_at_most_every_few_seconds_unless_status_changes(hass):
     from datetime import timedelta
 
     from homeassistant.util import dt as dt_util
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    from tests.ha_tools import async_fire_time_changed
 
     coordinator, map_data, listeners = _coordinator()
     renders = []
@@ -402,7 +402,7 @@ async def test_pending_timer_cancelled_on_stop(hass):
     from datetime import timedelta
 
     from homeassistant.util import dt as dt_util
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    from tests.ha_tools import async_fire_time_changed
 
     coordinator, map_data, listeners = _coordinator()
     renders = []
@@ -444,7 +444,7 @@ def test_repeated_render_errors_logged_with_traceback_once(caplog):
         assert stream._build(broken, _map((0, 0), frame)) is None
     errors = [r for r in caplog.records if r.levelname == "ERROR"]
     assert len(errors) == 1
-    assert "échec de l'image native" in errors[0].getMessage()
+    assert "Native map failed" in errors[0].getMessage()
 
 
 def test_saved_map_ignores_robot_and_station_status():

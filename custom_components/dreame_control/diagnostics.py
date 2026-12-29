@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import base64
-import gzip
 import traceback
 from datetime import date, datetime, timedelta
 from enum import Enum
 from typing import Any
 
+from homeassistant.components.vacuum import DATA_COMPONENT
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, Platform
 from homeassistant.core import HomeAssistant
@@ -16,21 +16,16 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.util import dt as dt_util
 
+from .const import LOGGER
 from .dreame import (
     DreameVacuumAutoSwitchProperty,
     DreameVacuumProperty,
     DreameVacuumStrAIProperty,
 )
+from .dreame.types import PRIVATE_PROPERTIES
 
 EXCLUDED_KEYS = [
-    "CURRENT_CITY",
-    "MAP_LIST",
-    "RECOVERY_MAP_LIST",
-    "SABBATH_CITY_CODE",
-    "SERIAL_NUMBER",
-    "WIFI_MAP",
-    "MATTER_QR_CODE",
-    "STREAM_STATUS",
+    *(prop.name for prop in PRIVATE_PROPERTIES),
     "ap",
     "auth_key",
     "did",
@@ -38,14 +33,16 @@ EXCLUDED_KEYS = [
     "host",
     "last_updated_time",
     "mac",
+    "maps",
     "obj_name",
     "object_name",
     "password",
+    "rooms",
+    "selected_map",
+    "shortcuts",
     "token",
     "username",
 ]
-
-EXCLUDED_MAP_KEYS = ["path", "small_path"]
 
 
 def _get(target: Any, name: str, default: Any = None) -> Any:
@@ -84,7 +81,7 @@ def _sanitize(value: Any, seen: set[int] | None = None) -> Any:
             try:
                 return _sanitize(as_dict(), seen)
             except Exception:
-                pass
+                LOGGER.debug("Value left as it is in the diagnostics", exc_info=True)
         if hasattr(value, "__dict__"):
             return {
                 k: _sanitize(v, seen)
@@ -113,7 +110,7 @@ def _entities(hass: HomeAssistant, entry: ConfigEntry, device: Any, device_id: s
     capability_list = _get(_get(device, "capability"), "list")
     status = _get(device, "status")
     status_type = type(status)
-    component = (hass.data.get("entity_components") or {}).get(Platform.VACUUM)
+    component = hass.data.get(DATA_COMPONENT)
     registry = er.async_get(hass)
     registry_entries = er.async_entries_for_config_entry(registry, entry.entry_id)
     vacuum: dict[str, Any] = {}
@@ -122,6 +119,8 @@ def _entities(hass: HomeAssistant, entry: ConfigEntry, device: Any, device_id: s
     for registry_entry in registry_entries:
         if device_id is not None and registry_entry.device_id != device_id:
             continue
+        if "_cleaning_zone_" in registry_entry.unique_id:
+            continue  # The identifier of its button carries the name given to the zone
         if _get(registry_entry, "disabled_by") is not None or _get(registry_entry, "hidden_by") is not None:
             disabled.append(registry_entry.entity_id)
             continue
@@ -223,86 +222,37 @@ def _properties(device: Any) -> dict[str, Any] | None:
     return dict(sorted(properties.items()))
 
 
-def _map_payloads(device: Any) -> dict[str, Any] | None:
-    if device is None:
+# Of a map: what helps to understand a problem without showing the home.
+MAP_VALUES = (
+    "version", "frame_id", "frame_type", "saved_map_status", "rotation", "docked", "empty_map", "temporary_map",
+    "restored_map", "recovery_map",
+)
+MAP_LISTS = (
+    "segments", "no_go_areas", "no_mopping_areas", "virtual_walls", "virtual_thresholds", "ramps", "cliffs", "curtains",
+    "carpets", "low_lying_areas", "furnitures", "obstacles", "predefined_points", "recovery_map_list",
+)
+
+
+def _map_figures(map_data: Any) -> dict[str, Any] | None:
+    if map_data is None:
         return None
+    dimensions = _get(map_data, "dimensions")
+    return {
+        **{name: _get(map_data, name) for name in MAP_VALUES},
+        "size": [_get(dimensions, name) for name in ("width", "height", "grid_size")],
+        "counts": {name: len(found) for name in MAP_LISTS if (found := _get(map_data, name))},
+    }
+
+
+def _maps(device: Any) -> dict[str, Any] | None:
+    """Maps in figures: this file is attached to public reports, the plan of the home stays out of it."""
     manager = _get(device, "_map_manager")
     if manager is None:
         return None
-    from .dreame.map import DreameVacuumMapRenderer
-
-    status = _get(device, "status")
-    encoded_by_path: dict[str, str] = {}
-
-    def build(path: str, map_data: Any) -> Any:
-        if map_data is None:
-            return None
-        try:
-            render_data = device.get_map_for_render(map_data)
-            if render_data is None:
-                raise ValueError("get_map_for_render returned no data")
-            for attribute in EXCLUDED_MAP_KEYS:
-                setattr(render_data, attribute, None)
-            encoded = DreameVacuumMapRenderer.get_data(render_data, device.capability, 0)
-        except Exception as ex:
-            return _failure(ex)
-        encoded_by_path[path] = encoded
-        return base64.b64encode(gzip.compress(encoded.encode("utf-8"), 9)).decode("ascii")
-
-    groups: dict[str, Any] = {}
-    current = build("current", _get(manager, "_map_data"))
-    if current is not None:
-        groups["current"] = current
-
-    saved: dict[str, Any] = {}
-    recovery: dict[str, Any] = {}
-    for map_id, map_data in (_get(manager, "_saved_map_data") or {}).items():
-        path = f"saved/{map_id}"
-        entry = build(path, map_data)
-        if entry is None:
-            continue
-        saved[str(map_id)] = entry
-        items: list[Any] = []
-        for index, info in enumerate(_get(map_data, "recovery_map_list") or [], 1):
-            cached = build(f"{path}/recovery/{index}", _get(info, "map_data"))
-            if cached is not None:
-                items.append(cached)
-        if items:
-            recovery[str(map_id)] = items
-    if saved:
-        groups["saved"] = saved
-    if recovery:
-        groups["recovery"] = recovery
-
-    cache = _get(status, "_history_map_data")
-    if not isinstance(cache, dict):
-        cache = {}
-    for group, attribute in (("history", "_cleaning_history"), ("cruising", "_cruising_history")):
-        section: dict[str, Any] = {}
-        stored = 0
-        for index, item in enumerate(_get(status, attribute) or [], 1):
-            if stored >= 5:
-                break
-            object_name = _get(item, "object_name")
-            if not object_name or object_name not in cache:
-                continue
-            path = f"{group}/{index}"
-            entry = build(path, cache[object_name])
-            current_encoded = encoded_by_path.get("current")
-            if (
-                group == "history"
-                and index == 1
-                and current_encoded is not None
-                and encoded_by_path.get(path) == current_encoded
-            ):
-                entry = "current"
-            elif isinstance(entry, str):
-                stored += 1
-            section[_sanitize(_get(item, "date")) or str(index)] = entry
-        if section:
-            groups[group] = section
-
-    return groups
+    return {
+        "current": _map_figures(_get(manager, "_map_data")),
+        "saved": {str(k): _map_figures(v) for k, v in (_get(manager, "_saved_map_data") or {}).items()},
+    }
 
 
 def _entry_details(entry: ConfigEntry) -> dict[str, Any]:
@@ -329,10 +279,6 @@ def _section(builder: Any, *args: Any) -> Any:
 async def _async_diagnostics(hass: HomeAssistant, entry: ConfigEntry, device_id: str | None = None) -> dict[str, Any]:
     coordinator = getattr(entry, "runtime_data", None)  # Absent when the robot was never reached
     device = _get(coordinator, "device")
-    try:
-        map_data = await hass.async_add_executor_job(_map_payloads, device)
-    except Exception as ex:
-        map_data = _failure(ex)
     return {
         "generated_at": dt_util.utcnow().isoformat(),
         "device": _section(_device_details, device),
@@ -340,7 +286,7 @@ async def _async_diagnostics(hass: HomeAssistant, entry: ConfigEntry, device_id:
         "capabilities": _section(_capabilities, device),
         "properties": _section(_properties, device),
         "entities": _section(_entities, hass, entry, device, device_id),
-        "map_data": map_data,
+        "maps": _section(_maps, device),
     }
 
 

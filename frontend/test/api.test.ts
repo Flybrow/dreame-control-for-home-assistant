@@ -1,7 +1,7 @@
 // Fonctions d'accès partagées : noms de pièces selon l'étage, messages d'erreur.
 
 import { beforeAll, describe, expect, it } from "vitest";
-import { type DeviceInfo, devicesStale, errorText, isDisplayedFloorSelected, keepStarting, roomNamesFor } from "../src/api";
+import { type DeviceInfo, devicesStale, errorCode, errorText, isDisplayedFloorSelected, keepStarting, roomNamesFor, uploadImage } from "../src/api";
 import type { HassEntity, HomeAssistant } from "../src/ha-types";
 import { fr } from "../src/i18n/fr";
 import { loadLanguage } from "../src/i18n";
@@ -76,6 +76,38 @@ describe("errorText", () => {
 
   it("liste des versions changée : message traduit", () => {
     expect(errorText({ code: "recovery_changed", message: "Recovery list changed" }, hass)).not.toBe("Recovery list changed");
+  });
+});
+
+describe("liaison à Home Assistant coupée", () => {
+  /** Ce que rejettent home-assistant-js-websocket (demande en cours, puis demande faite pendant la coupure) et hass.callApi. */
+  const LOST: Array<[string, unknown]> = [
+    ["demande en cours", { type: "result", success: false, error: { code: 3, message: "Connection lost" } }],
+    ["demande faite pendant la coupure", 3],
+    ["requête HTTP", { error: "Request error", status_code: undefined, body: undefined }],
+  ];
+
+  it.each(LOST)("%s : dite en clair, dans la langue de l'utilisateur", async (_name, err) => {
+    const hass = { language: "fr" } as unknown as HomeAssistant;
+    await loadLanguage(hass);
+    expect(errorCode(err)).toBe("connection_lost");
+    expect(errorText(err, hass)).toBe(fr.error_connection_lost);
+  });
+
+  it("autre erreur : son code à elle", () => {
+    expect(errorCode({ code: "offline", message: "x" })).toBe("offline");
+    expect(errorCode({ error: "Response error: 500", status_code: 500 })).toBeUndefined();
+    expect(errorCode(undefined)).toBeUndefined();
+  });
+});
+
+describe("envoi d'une image", () => {
+  const send = (error: unknown) =>
+    uploadImage({ fetchWithAuth: () => Promise.reject(error) } as unknown as HomeAssistant, new Blob(["image"]), "plan.png");
+
+  it("Home Assistant injoignable : liaison perdue ; une autre erreur (session refusée) garde la sienne", async () => {
+    await expect(send(new TypeError("Failed to fetch"))).rejects.toMatchObject({ code: "connection_lost" });
+    await expect(send({ code: 2, message: "Invalid auth" })).rejects.toEqual({ code: 2, message: "Invalid auth" });
   });
 });
 

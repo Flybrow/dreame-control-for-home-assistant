@@ -32,19 +32,19 @@ from .devices import get_coordinator
 from .local_map import get_local_map
 from .map_stream import build_payload
 from .robot_ops import (
+    CONFIRM_TIMEOUT,
     NAME,
     RUNNING_TEXT,
     RobotError,
+    answered,
     backup_map,
     check_response,
     map_change,
     restore_map,
-    send_acknowledged,
 )
 from .ws_util import ws_guard
 
-# Actions dont le robot renvoie une réponse à vérifier (les autres partent en
-# envoi asynchrone côté amont, ou ne répondent pas toujours ; restauration : _restore_on).
+# Actions dont le robot renvoie une réponse à vérifier (renommer : `answered` ; restaurer : _restore_on).
 CHECKED_ACTIONS = {"delete": "delete map", "select": "select map"}
 # Paramètres obligatoires par action.
 # Renommer sans nom effacerait le nom personnalisé : `name` est exigé.
@@ -187,9 +187,7 @@ async def ws_maps_action(hass, connection, msg) -> None:
         if op == "restore":
             result = {"confirmed": await _restore(hass, device, msg)}
         elif op == "rename":
-            # Envoi asynchrone côté amont : confirmé seulement par l'accusé de réception.
-            confirmed = await send_acknowledged(hass, device.rename_map, msg["map_id"], msg["name"])
-            result = {"confirmed": confirmed}
+            result = {"confirmed": await answered(hass, device.rename_map, msg["map_id"], msg["name"], wait=CONFIRM_TIMEOUT)}
         else:
             response = await hass.async_add_executor_job(calls[op])
             if op in CHECKED_ACTIONS:
@@ -204,7 +202,7 @@ async def _async_forget_local_floor(hass: HomeAssistant, entry_id: str, map_id: 
     try:
         await get_local_map(hass, entry_id).async_clear_floor(map_id)
     except Exception as err:  # noqa: BLE001 - la carte est supprimée, le reste est secondaire
-        LOGGER.warning("Dreame Control : ajouts de la carte %s non retirés : %s", map_id, err)
+        LOGGER.warning("Background image and zones of the deleted map %s not removed: %s", map_id, err)
 
 
 @websocket_api.websocket_command(
@@ -280,12 +278,12 @@ async def _reselect(hass: HomeAssistant, device, previous) -> None:
     if previous is None or current == previous:
         return
     if device.status.started or getattr(device, "disconnected", False):
-        LOGGER.warning("Dreame Control : étage %s non resélectionné (nettoyage en cours ou intégration rechargée)", previous)
+        LOGGER.warning("Floor %s not selected again (cleaning in progress, or integration reloaded)", previous)
         return
     try:
         await hass.async_add_executor_job(device.set_selected_map, previous)
     except Exception as err:  # noqa: BLE001 - l'erreur d'origine prime
-        LOGGER.warning("Dreame Control : retour à l'étage %s impossible : %s", previous, err)
+        LOGGER.warning("Floor %s not selected again: %s", previous, err)
 
 
 async def _restore_on(hass: HomeAssistant, device, msg: dict[str, Any], map_id) -> bool:

@@ -17,7 +17,8 @@
       "no_devices": "Seçilen ülkede bu hesaba bağlı desteklenen cihaz bulunamadı.{devices}",
       "2fa_send_failed": "Doğrulama kodu gönderilemedi. Lütfen tekrar deneyin.",
       "2fa_limit_reached": "Günlük doğrulama kodu gönderme limitine ulaşıldı. Lütfen yarın tekrar deneyin.",
-      "2fa_cooldown_active": "Çok sık kod gönderme isteği yapıldı. Lütfen tekrar denemeden önce birkaç dakika bekleyin."
+      "2fa_cooldown_active": "Çok sık kod gönderme isteği yapıldı. Lütfen tekrar denemeden önce birkaç dakika bekleyin.",
+      "unknown": "Unexpected error: the details are in the Home Assistant log."
     },
     "step": {
       "user": {
@@ -3021,7 +3022,7 @@
       "message": "The rooms to clean are on another floor than the one selected on the robot."
     },
     "rooms_floor_unknown": {
-      "message": "The robot's floor is not known (map not received yet, or a new map is waiting for a decision): no room was started."
+      "message": "The robot's floor is not known (map of a floor not received yet, or a new map is waiting for a decision): no room was started."
     }
   }
 }

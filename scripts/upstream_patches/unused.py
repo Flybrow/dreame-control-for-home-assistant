@@ -1,21 +1,29 @@
 """Code mort du pilote amont : définitions que rien n'appelle, images que rien n'affiche, imports et
-variables qui ne servent pas.
+variables qui ne servent pas, essais laissés en commentaire.
 
 Passe en dernier, sur le code définitif. Si l'amont se met à se servir de l'une de ces définitions,
-la synchro échoue : la retirer alors de la liste. Les méthodes publiques du robot n'y figurent pas,
-même jamais citées : des entités et des actions les appellent par leur nom (`set_…`, `…_name`)."""
+la synchro échoue : la retirer alors de la liste. Avant d'en ajouter une, chercher aussi les noms
+construits : les entités, les attributs et les actions lisent des `set_…`, `…_name` et `…_list` que
+rien ne cite."""
 
 from __future__ import annotations
 
 import ast
 import re
+import textwrap
 from collections import defaultdict
 from pathlib import Path
 
 from .tools import OWN, WORK, defined_names, drop, edit, fail, replace_once
 
 UNUSED = {
-    "dreame/device.py": ("DreameVacuumDevice._update_self_clean_time",),
+    "dreame/device.py": (
+        "DreameVacuumDevice._update_self_clean_time",
+        "DreameVacuumDevice.call_stream_audio_action",
+        "DreameVacuumDevice.call_stream_video_action",
+        "DreameVacuumDeviceStatus._device_connected",
+        "DreameVacuumDeviceStatus.auto_cleaning",
+    ),
     "dreame/map.py": (
         "DreameMapVacuumMapManager._request_t_map",
         "DreameMapVacuumMapManager._request_w_map",
@@ -23,7 +31,13 @@ UNUSED = {
         "DreameVacuumMapDecoder._read_int_16",
         "DreameVacuumMapDecoder._read_int_8_le",
     ),
-    "dreame/protocol.py": ("DreameVacuumMiHomeCloudProtocol.generate_signature",),
+    "dreame/protocol.py": (
+        "DreameVacuumDreameHomeCloudProtocol.set_batch_device_datas",
+        "DreameVacuumMiHomeCloudProtocol.generate_signature",
+        "DreameVacuumMiHomeCloudProtocol.set_batch_device_datas",
+        "DreameVacuumProtocol._set_properties_async",
+        "DreameVacuumProtocol.set_property_async",
+    ),
     "dreame/types.py": (
         "ALine",
         "Angle",
@@ -35,14 +49,38 @@ UNUSED = {
         "FURNITURE_V2_TYPE_MIJIA_TO_DIMENSIONS",
         "FURNITURE_V2_TYPE_TO_DIMENSIONS",
         "LineCoord",
+        "MapRendererColorScheme.second_clean_area",
         "Paths",
         "Segment.name_list",
     ),
 }
 
-NO_NAME = ("            except Exception as ex:\n", "            except Exception:\n")
-# Variables jamais lues, messages sans valeur à insérer, branche impossible : texte amont, texte livré.
+NOT_READ_YET = {
+    "ai_outborders_user": "list[list[int]]",
+    "ai_outborders": "list[list[int]]",
+    "ai_outborders_new": "list[list[int]]",
+    "ai_outborders_2d": "list[list[int]]",
+    "ai_furniture_warning": "int",
+}
+# Variables, attributs et clés jamais lus, messages sans valeur à insérer, branche impossible : texte
+# amont, texte livré.
 LEFTOVERS = {
+    "coordinator.py": (
+        (
+            "        self._device.listen(\n"
+            "            self._self_wash_base_status_changed,\n"
+            "            DreameVacuumProperty.SELF_WASH_BASE_STATUS,\n"
+            "        )\n",
+            "",
+        ),
+        (
+            "    def _self_wash_base_status_changed(self, previous_self_wash_base_status=None) -> None:\n"
+            "        self._washing = self._device.status.washing\n"
+            "\n",
+            "",
+        ),
+        ("        self._washing = None\n", ""),
+    ),
     "number.py": (
         ("        result = False\n\n", ""),
         ("            result = await self._try_command(\"Unable", "            await self._try_command(\"Unable"),
@@ -54,14 +92,31 @@ LEFTOVERS = {
             "                    self._request_properties(properties)\n                except Exception:\n",
         ),
         (
-            NO_NAME[0] + "                if self._dirty_ai_data.get(prop.name) is dirty:\n",
-            NO_NAME[1] + "                if self._dirty_ai_data.get(prop.name) is dirty:\n",
+            "    @property\n"
+            "    def sweeping_and_mopping(self) -> bool:\n"
+            '        """Returns true when cleaning mode is sweeping and mopping."""\n'
+            "        return bool(self.cleaning_mode is DreameVacuumCleaningMode.SWEEPING_AND_MOPPING)\n"
+            "\n",
+            "",
+        ),
+    ),
+    "dreame/const.py": (
+        # Clé citée deux fois, avec la même image.
+        (
+            "    DreameVacuumErrorCode.DIRTY_TANK_NOT_INSTALLED: 76,\n    DreameVacuumErrorCode.CLEAN_TANK_LEVEL: 105,\n",
+            "    DreameVacuumErrorCode.DIRTY_TANK_NOT_INSTALLED: 76,\n",
         ),
     ),
     "dreame/map.py": (
+        ("                        point = point\n", ""),
         (
-            NO_NAME[0] + '                _LOGGER.warning(\n                    "History map decoding failed: %s",\n',
-            NO_NAME[1] + '                _LOGGER.warning(\n                    "History map decoding failed: %s",\n',
+            '                    if "rec_vw" in deleted_objects:\n'
+            '                        map_data.deleted_recommended_area_type = deleted_objects["rec_vw"]  ## TODO: Handle this\n',
+            "",
+        ),
+        (
+            '            except Exception as ex:\n                _LOGGER.warning(\n                    "History map decoding failed: %s",\n',
+            '            except Exception:\n                _LOGGER.warning(\n                    "History map decoding failed: %s",\n',
         ),
         (
             "                            except Exception as ex:\n"
@@ -73,6 +128,21 @@ LEFTOVERS = {
         ("                new_segments = []\n", ""),
     ),
     "dreame/types.py": (
+        # Condition remplacée plus bas dans le même dictionnaire : seule la seconde sert.
+        (
+            "    DreameVacuumProperty.CLEAN_CARPETS_FIRST.name: lambda device: not (\n"
+            "        not device.status.carpet_recognition or device.status.carpet_avoidance\n"
+            "    ),\n",
+            "",
+        ),
+        ("        self.need_combine = False\n", ""),
+        # Meubles et contours de la vue 3D de l'appli : l'amont ne les lit pas encore.
+        *((f"        self.{name}: Optional[Any] = None\n", "") for name in NOT_READ_YET),
+        *((f"    {name}: {kind} | None = None\n", "") for name, kind in NOT_READ_YET.items()),
+        # Nettoyages passés : deux indications du robot que rien ne montre.
+        ("        self.clean_again: int = None\n        self.mop_after_sweep: int = None\n", ""),
+        ('                if "clt" in props:\n                    self.mop_after_sweep = props.get("clt")\n', ""),
+        ('                self.clean_again = props.get("cleanagain")\n', ""),
         # Comparaison inversée (« égales » si elles diffèrent), que rien n'appelle.
         (
             "    def __eq__(self: RecoveryMapInfo, other: RecoveryMapInfo) -> bool:\n"
@@ -82,6 +152,17 @@ LEFTOVERS = {
         ),
     ),
     "dreame/protocol.py": (
+        ("        self._stream_key = None\n", ""),
+        (
+            "        prop = info[self._strings[9]]\n"
+            '        if prop and prop != "":\n'
+            "            prop = json.loads(prop)\n"
+            "            if self._strings[10] in prop:\n"
+            "                self._stream_key = prop[self._strings[10]]\n",
+            "",
+        ),
+        ("                        self.verification_url = None\n                        self.captcha_url = None\n", "                        self.verification_url = None\n"),
+        ("            self.verification_url = None\n            self.captcha_url = None\n", "            self.verification_url = None\n"),
         ('_LOGGER.error(f"2FA failed: identity/list endpoint failed!")', '_LOGGER.error("2FA failed: identity/list endpoint failed!")'),
         (
             "            if response is None or response.status_code != 200:\n"
@@ -93,6 +174,8 @@ LEFTOVERS = {
 }
 IMAGES = "dreame/resources.py"
 PACKAGE = "dreame/__init__.py"
+# Commentaires qui se suivent, lignes vides comprises : l'amont en a une fonction entière.
+COMMENTS = re.compile(r"(?m)(?P<block>^ *#.*\n(?:\n*^ *#.*\n)*)(?P<after>\n?)")
 
 
 def drop_unused() -> None:
@@ -114,6 +197,33 @@ def drop_unused() -> None:
     if back:
         fail(f"définitions retirées mais encore utilisées par l'amont : {back}")
     drop_unused_images(used)
+    for path in generated():
+        if path != WORK / IMAGES:
+            edit(path, lambda t, path=path: without_commented_code(t, path))
+
+
+def without_commented_code(t: str, path: Path) -> str:
+    """Sans les commentaires qui, une fois leurs « # » ôtés, sont du Python."""
+
+    def fn(found: re.Match[str]) -> str:
+        if not is_code(textwrap.dedent(re.sub(r"(?m)^ *#", "", found["block"]))):
+            return found[0]
+        # Une ligne vide de part et d'autre : une seule reste.
+        return "" if t.endswith((":\n", "\n\n"), 0, found.start()) else found["after"]
+
+    new = COMMENTS.sub(fn, t)
+    if ast.dump(ast.parse(new)) != ast.dump(ast.parse(t)):
+        fail(f"code en commentaire : le code de {path.name} a changé")
+    return new
+
+
+def is_code(text: str) -> bool:
+    """Affectation, appel, condition… : une phrase ou une liste de mots n'en sont pas."""
+    try:
+        body = ast.parse(text).body
+    except SyntaxError:
+        return False
+    return any(not isinstance(node, (ast.AnnAssign, ast.Expr)) or isinstance(node.value, ast.Call) for node in body)
 
 
 def generated() -> list[Path]:

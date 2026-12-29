@@ -17,7 +17,8 @@
       "no_devices": "चयनित देश में इस खाते में कोई समर्थित डिवाइस नहीं मिला।{devices}",
       "2fa_send_failed": "सत्यापन कोड भेजने में विफल। कृपया पुनः प्रयास करें।",
       "2fa_limit_reached": "सत्यापन कोड भेजने की दैनिक सीमा समाप्त हो गई है। कृपया कल पुनः प्रयास करें।",
-      "2fa_cooldown_active": "बहुत सारे लगातार अनुरोध। कृपया पुन: प्रयास करने से पहले कुछ मिनट प्रतीक्षा करें।"
+      "2fa_cooldown_active": "बहुत सारे लगातार अनुरोध। कृपया पुन: प्रयास करने से पहले कुछ मिनट प्रतीक्षा करें।",
+      "unknown": "Unexpected error: the details are in the Home Assistant log."
     },
     "step": {
       "user": {
@@ -3021,7 +3022,7 @@
       "message": "The rooms to clean are on another floor than the one selected on the robot."
     },
     "rooms_floor_unknown": {
-      "message": "The robot's floor is not known (map not received yet, or a new map is waiting for a decision): no room was started."
+      "message": "The robot's floor is not known (map of a floor not received yet, or a new map is waiting for a decision): no room was started."
     }
   }
 }

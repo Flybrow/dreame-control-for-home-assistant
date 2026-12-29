@@ -321,17 +321,17 @@ export class DcEditorSection extends SectionBase {
     const saved = (styles: readonly ShapeStyle[]) => this._mapId === mapId && this._saved(styles, now ?? base, shapes);
     let zonesSaved = false;
     try {
-      const res = zonesChanged ? await saveRestrictions(this.hass, this.device.entry_id, data, mapId) : undefined;
+      const answers = [zonesChanged ? await saveRestrictions(this.hass, this.device.entry_id, data, mapId) : null];
       zonesSaved = zonesChanged;
       if (zonesSaved) saved(RESTRICTION_STYLES);
       if (Object.keys(objects).length) {
-        await this._saveObjects(objects, mapId);
+        answers.push(await this._saveObjects(objects, mapId));
         saved(Object.entries(OBJECT_STYLES).flatMap(([k, style]) => (changed(k as keyof typeof OBJECT_STYLES) ? [style] : [])));
       }
       // Zones de nettoyage nommées : gardées par HA, rien n'est envoyé au robot.
       if (changed("cleaningZones") && mapId !== undefined) await setCleaningZones(this.hass, this.device.entry_id, mapId, extras.cleaningZones);
-      // Zones envoyées sans retour du robot pour l'instant : ce n'est pas une erreur.
-      this._message = { text: res?.confirmed === false ? this.t("saved_unconfirmed") : this.t("saved") };
+      // Envoyé, pas encore de réponse du robot : ce n'est pas une erreur.
+      this._message = { text: this.t(answers.some((a) => a?.confirmed === false) ? "saved_unconfirmed" : "saved") };
       if (this._shapes === sent) {
         this._shapes = shapes;
         this._dirty = false;
@@ -350,12 +350,12 @@ export class DcEditorSection extends SectionBase {
   }
 
   /** Tapis, seuils, meubles, rideaux ; sauvegarde du robot impossible : l'utilisateur décide. */
-  private async _saveObjects(objects: MapObjects, mapId: number | undefined): Promise<void> {
+  private async _saveObjects(objects: MapObjects, mapId: number | undefined) {
     try {
-      await saveMapObjects(this.hass!, this.device!.entry_id, objects, mapId);
+      return await saveMapObjects(this.hass!, this.device!.entry_id, objects, mapId);
     } catch (err) {
       if (errorCode(err) !== "backup_failed" || !confirm(this.t("backup_failed_confirm", { error: errorText(err) }))) throw err;
-      await saveMapObjects(this.hass!, this.device!.entry_id, objects, mapId, true);
+      return await saveMapObjects(this.hass!, this.device!.entry_id, objects, mapId, true);
     }
   }
 
@@ -386,7 +386,7 @@ export class DcEditorSection extends SectionBase {
     // Autre étage affiché pendant l'attente : ces zones ne sont pas les siennes.
     if (ok && this._mapId !== mapId) return;
     if (ok) {
-      // Zones envoyées mais sans accusé de réception du robot : le dire, pas « Restauré ».
+      // Zones envoyées, pas encore de réponse du robot : le dire, pas « Restauré ».
       if (!confirmed) this._message = { text: this.t("saved_unconfirmed") };
       this._dirty = false;
       this._history = undefined;

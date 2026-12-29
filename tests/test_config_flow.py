@@ -1,5 +1,6 @@
 """Parcours de configuration : import depuis Dreame Vacuum."""
 
+import logging
 import threading
 from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
@@ -7,10 +8,14 @@ from unittest.mock import MagicMock, patch
 import pytest
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from miio.exceptions import DeviceException as MiioException
+from miio.miioprotocol import MiIOProtocol
 
 from custom_components.dreame_control import flow_base, update_listener
 from custom_components.dreame_control.const import DOMAIN
+from custom_components.dreame_control.dreame.exceptions import DeviceException
+
+from .ha_tools import MockConfigEntry
 
 SOURCE_DATA = {"name": "Robot", "host": "1.2.3.4", "token": "t", "username": "u", "password": "p", "country": "de", "mac": "aa:bb:cc:dd:ee:ff", "did": 1, "account_type": "mi"}
 
@@ -170,6 +175,47 @@ async def test_adding_an_integration_keeps_a_pending_reconnection(hass):
         assert sources() == ["reauth"]
 
 
+async def _with_a_token(hass, token, method="connect", **answer):
+    """Robot ajouté sans compte, par son adresse et son jeton ; rend le formulaire qui revient."""
+    p1, p2, p3 = _patch_setup()
+    protocol = flow_base.DreameVacuumProtocol if method == "connect" else MiIOProtocol
+    with p1, p2, p3, patch.object(protocol, method, **answer):
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+        [choice] = result["data_schema"].schema
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {str(choice): "local"})
+        assert result["step_id"] == "local"
+        return await hass.config_entries.flow.async_configure(result["flow_id"], {"host": "127.0.0.1", "token": token})
+
+
+@pytest.mark.parametrize(
+    ("failure", "shown", "logged"),
+    [
+        (DeviceException(key="cloud_unreachable"), "cannot_connect", False),
+        (TimeoutError(), "cannot_connect", False),
+        (TypeError("défaut du code"), "unknown", True),
+    ],
+)
+async def test_failed_connection_says_why(hass, caplog, failure, shown, logged):
+    """Robot injoignable : on le dit. Une erreur imprévue passait aussi pour un robot injoignable, sans une ligne au
+    journal."""
+    result = await _with_a_token(hass, "0" * 32, side_effect=failure)
+    assert (result["type"], result["errors"]) == (FlowResultType.FORM, {"base": shown})
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR and r.name == flow_base.LOGGER.name]
+    assert [bool(r.exc_info) for r in errors] == [True] * logged
+
+
+@pytest.mark.parametrize("token", ["0" * 31, "z" * 32, "²" * 32])
+async def test_token_that_cannot_be_one(hass, token):
+    """Jeton trop court, ou pas en hexadécimal : c'est le jeton qui ne va pas, pas la connexion."""
+    result = await _with_a_token(hass, token, side_effect=AssertionError("connexion tentée"))
+    assert result["errors"] == {"base": "wrong_token"}
+
+
+async def test_robot_that_does_not_answer_on_the_network(hass):
+    result = await _with_a_token(hass, "0" * 32, "send", side_effect=MiioException("Unable to discover the device"))
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
 ACCOUNT = {"username": "u", "password": "ancien", "country": "de", "account_type": "mi", "auth_key": "k"}
 ROBOT = {"host": "192.0.2.10", "token": "0" * 32, "mac": "AA:BB:CC:DD:EE:01", "did": "1"}
 
@@ -233,30 +279,31 @@ async def test_robot_added_again_at_a_new_address_reloads_once(hass, caplog, run
 async def test_robot_added_without_dreame_vacuum(hass):
     """Ajout complet jusqu'à l'entrée créée (adresse et jeton, robot simulé) : connexion, options,
     puis création directe, sans le formulaire de clé de la carte payante (non reprise). La liste des
-    modèles (250 Ko à décompresser) est lue une fois, hors de la boucle d'événements."""
-    loop, in_loop, decompress = threading.get_ident(), [], flow_base.zlib.decompress
+    modèles (un fichier de 320 Ko) est lue une fois, hors de la boucle d'événements."""
+    loop, in_loop, load = threading.get_ident(), [], flow_base.load_device_info
 
-    def spied(*args):
+    def spied():
         in_loop.append(threading.get_ident() == loop)
-        return decompress(*args)
+        return load()
 
     protocol = MagicMock(cloud=None)
     protocol.connect.return_value = {"mac": "AA:BB:CC:DD:EE:01", "model": "dreame.vacuum.p2028"}
     p1, p2, p3 = _patch_setup()
     connects = patch.object(flow_base, "DreameVacuumProtocol", return_value=protocol)
-    with p1, p2, p3, connects, patch.object(flow_base.zlib, "decompress", spied):
+    with p1, p2, p3, connects, patch.object(flow_base, "load_device_info", spied):
         flow = hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
         result = await flow.async_configure(result["flow_id"], {"configuration_type": "local"})
         assert result["step_id"] == "local", result
-        result = await flow.async_configure(result["flow_id"], {"host": "192.0.2.10", "token": "0" * 32})
+        pasted = f" {'0' * 32}\n"  # Copié avec une espace et un retour à la ligne
+        result = await flow.async_configure(result["flow_id"], {"host": "192.0.2.10", "token": pasted})
         assert result["step_id"] == "options", result
         assert in_loop == [False]
         result = await flow.async_configure(result["flow_id"], result["data_schema"]({"name": "Robot"}))
     assert result["type"] is FlowResultType.CREATE_ENTRY, result
     assert result["title"] == "Robot"
     assert result["result"].unique_id == "aa:bb:cc:dd:ee:01"
-    assert (result["data"]["host"], result["data"]["mac"]) == ("192.0.2.10", "AA:BB:CC:DD:EE:01")
+    assert [result["data"][key] for key in ("host", "token", "mac")] == ["192.0.2.10", "0" * 32, "AA:BB:CC:DD:EE:01"]
     # Réglages choisis gardés avec la version du pilote (sinon conversion au premier démarrage).
     assert result["options"]["version"] == flow_base.VERSION
     assert set(result["options"]) == {

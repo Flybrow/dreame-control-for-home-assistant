@@ -17,7 +17,8 @@
       "no_devices": "Nessun dispositivo supportato trovato in questo account nella posizione selezionata.{devices}",
       "2fa_send_failed": "Invio del codice di verifica fallito. Riprova.",
       "2fa_limit_reached": "È stato raggiunto il limite giornaliero per l'invio dei codici di verifica. Riprova domani.",
-      "2fa_cooldown_active": "Troppe richieste consecutive. Si prega di attendere alcuni minuti prima di riprovare."
+      "2fa_cooldown_active": "Troppe richieste consecutive. Si prega di attendere alcuni minuti prima di riprovare.",
+      "unknown": "Errore imprevisto: i dettagli sono nel registro di Home Assistant."
     },
     "step": {
       "user": {
@@ -3021,7 +3022,7 @@
       "message": "Le stanze da pulire si trovano su un piano diverso da quello selezionato sul robot."
     },
     "rooms_floor_unknown": {
-      "message": "Il piano del robot non è noto (mappa non ancora ricevuta, o una nuova mappa attende una decisione): nessuna stanza è stata avviata."
+      "message": "Il piano del robot non è noto (mappa di un piano non ancora ricevuta, o una nuova mappa attende una decisione): nessuna stanza è stata avviata."
     }
   }
 }

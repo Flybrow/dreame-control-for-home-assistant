@@ -290,7 +290,7 @@ class Notifier:
         try:
             await self._hass.services.async_call(domain, service, data, blocking=True)
         except Exception as err:  # noqa: BLE001 - une notification ratée ne doit rien casser
-            LOGGER.warning("Dreame Control : %s.%s a échoué : %s", domain, service, err)
+            LOGGER.warning("%s.%s failed: %s", domain, service, err)
             return False
         return True
 
@@ -307,7 +307,7 @@ class Notifier:
         if service == "start" and not (state and _resumable(state)):
             # Notification d'une erreur réglée depuis, nettoyage fini : « Démarrer » n'aurait rien
             # à reprendre et lancerait un nettoyage complet.
-            LOGGER.info("Dreame Control : « Reprendre » ignoré, aucun nettoyage n'est en cours")
+            LOGGER.info("Resume button ignored: no cleaning is in progress")
             return
         if service:
             self._hass.async_create_task(self._safe_call("vacuum", service, {"entity_id": vacuum}))

@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from custom_components.dreame_control.control import editor_api, local_map, maps_api, robot_ops
-from tests.helpers import serving
+from tests.helpers import answer_to_come, serving
 from tests.test_editor_api import ENTRY, _device, _objects_device, client  # noqa: F401
 from tests.test_maps_api import _connected_device
 from tests.test_maps_api import _device as _map_device
@@ -73,16 +73,16 @@ async def test_restore_without_backup_on_user_choice(hass):
     assert restored == [(2, 3)]
 
 
-@pytest.mark.parametrize("acknowledged", [True, False])
-async def test_map_rename_confirmed_only_on_acknowledgement(hass, client, monkeypatch, acknowledged):  # noqa: F811
-    """Nom de carte sans accusé du robot : rendu « non confirmé », comme celui d'une pièce."""
-    monkeypatch.setattr(robot_ops, "ACK_TIMEOUT", 0.05)
+@pytest.mark.parametrize("accepted", [True, None])
+async def test_map_rename_confirmed_only_when_the_robot_accepts(hass, client, monkeypatch, accepted):  # noqa: F811
+    """Nom de carte sans réponse du robot : rendu « non confirmé », comme celui d'une pièce."""
+    monkeypatch.setattr(maps_api, "CONFIRM_TIMEOUT", 0.05)
     device, _calls = _device()
-    device.rename_map = lambda _map_id, _name, cb=None: cb() if acknowledged else None
+    device.rename_map = lambda _map_id, _name: answer_to_come(accepted)
     with serving(maps_api, device):
         await client.send_json(
             {"id": 1, "type": "dreame_control/maps/action", "entry_id": ENTRY, "op": "rename", "map_id": 3, "name": "Étage"}
         )
         msg = await client.receive_json()
     assert msg["success"], msg
-    assert msg["result"] == {"confirmed": acknowledged}
+    assert msg["result"] == {"confirmed": bool(accepted)}

@@ -282,7 +282,7 @@ async def _call(
     try:
         await hass.services.async_call(domain, service, data, blocking=True, context=context)
     except Exception as err:  # noqa: BLE001 - réponse vocale plutôt qu'une erreur muette
-        LOGGER.warning("Dreame Control : commande vocale %s.%s en échec : %s", domain, service, err)
+        LOGGER.warning("Voice command %s.%s failed: %s", domain, service, err)
         return answers["failed"].format(error=error_text(err))
     return reply
 

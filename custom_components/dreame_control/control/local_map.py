@@ -168,7 +168,7 @@ async def async_delete_image(hass: HomeAssistant, image_id: str) -> None:
     try:
         await images.async_delete_item(image_id)
     except Exception as err:  # noqa: BLE001 - une image orpheline ne doit pas bloquer l'enregistrement
-        LOGGER.warning("Dreame Control : image de fond %s non supprimée : %s", image_id, err)
+        LOGGER.warning("Background image %s not deleted: %s", image_id, err)
 
 
 def get_local_map(hass: HomeAssistant, entry_id: str) -> LocalMap:

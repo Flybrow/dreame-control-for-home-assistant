@@ -7,11 +7,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.dreame_control.control import notifier as notifier_module
 from custom_components.dreame_control.control import robot_schedules, task_passes
 from custom_components.dreame_control.control.map_stream import MapStream, async_subscribe
+from tests.ha_tools import async_fire_time_changed
 from tests.test_map_stream import _coordinator
 from tests.test_notifier import _setup
 from tests.test_robot_schedules import REAL, _StaleRobot, _send

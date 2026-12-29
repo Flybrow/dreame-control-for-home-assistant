@@ -87,8 +87,9 @@ export function foreignSummary(ctx: SummaryCtx, foreign: ForeignParts | undefine
   return described ? ctx.t("added_in_ha", { list: described }) : "";
 }
 
-/** Automatisation personnalisée : ses déclencheurs et conditions en clair (lecture seule). */
+/** Automatisation personnalisée : ses déclencheurs et conditions en clair (lecture seule) ; ou illisible sur le moment. */
 export function advancedSummary(ctx: SummaryCtx, item: RobotAutomation): string {
+  if (item.unread) return ctx.t("schedule_unread");
   const described = describeAutomation(item.config, describeCtxOf(ctx));
   return described ? `${ctx.t("custom_short")} · ${described}` : ctx.t("advanced_automation");
 }

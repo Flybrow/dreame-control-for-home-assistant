@@ -38,6 +38,7 @@ export const fakeHass = (opts: FakeHassOptions = {}) => {
   const hass = {
     ...FR,
     user: { is_admin: opts.admin ?? true },
+    config: { state: "RUNNING" },
     states: Object.fromEntries((opts.states ?? []).map((s) => [s.entity_id, s])),
     callService,
     callWS,

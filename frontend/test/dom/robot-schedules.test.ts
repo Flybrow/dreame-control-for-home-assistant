@@ -40,7 +40,8 @@ const setup = async (schedule: unknown = SCHEDULE, admin = true, open = true) =>
     },
     language: "fr",
     locale: { language: "fr" },
-    config: { time_zone: "Europe/Paris" },
+    config: { state: "RUNNING", time_zone: "Europe/Paris" },
+    connection: {},
     user: { is_admin: admin },
     callWS,
   };

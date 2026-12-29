@@ -15,6 +15,7 @@ from .control import (
     async_setup_entry_control,
     async_unload_entry_control,
 )
+from .services import async_setup_services
 
 PLATFORMS = (
     Platform.VACUUM,
@@ -34,6 +35,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Set up the Dreame Vacuum integration."""
+    async_setup_services(hass)
     await async_setup_control(hass)
     return True
 

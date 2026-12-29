@@ -115,15 +115,15 @@ async def async_show_panel(hass: HomeAssistant) -> None:
         # Adresse déjà prise par un tableau de bord de l'utilisateur : il est gardé. Le robot, ses
         # entités et la carte Lovelace restent utilisables.
         LOGGER.error(
-            "Dreame Control : panneau latéral non ajouté, un tableau de bord utilise déjà l'adresse « %s » (%s). "
-            "Changez l'adresse de ce tableau de bord, puis redémarrez Home Assistant",
+            "Sidebar panel not added: a dashboard already uses the address %s (%s). "
+            "Change the address of that dashboard, then restart Home Assistant",
             PANEL_URL_PATH,
             err,
         )
         return
     # Seulement une fois inscrit : async_hide_panel ne retire que ce panneau.
     hass.data[DATA_PANEL_SHOWN] = True
-    LOGGER.debug("Dreame Control : panneau inscrit (%s)", hass.data[DATA_MODULE_URL])
+    LOGGER.debug("Sidebar panel added (%s)", hass.data[DATA_MODULE_URL])
 
 
 @callback

@@ -201,8 +201,18 @@ def left_without_waiting(t: str) -> str:
 
 
 def no_sha1(t: str) -> str:
-    """Signature du serveur en SHA-1 (TLS 1.2) : refusée, comme dans les navigateurs."""
+    """Signature du serveur en SHA-1 (TLS 1.2) : refusée, comme dans les navigateurs.
+
+    Elle reste dans la liste proposée, qui est celle de l'appli Android : un serveur peut reconnaître
+    l'appli à cette liste. Aucun ne choisit SHA-1 (tous : RSA-PSS SHA-256, relevé le 2026-12-29)."""
     where = "protocol.py"
+    t = replace_once(
+        t,
+        "            sa = b\"\".join(\n                struct.pack(\"!H\", x) for x in [0x0403,",
+        "            ## Same list as the Dreame app. SHA-1 (0x0201) is only named: _verify_signature refuses it\n"
+        "            sa = b\"\".join(\n                struct.pack(\"!H\", x) for x in [0x0403,",
+        where,
+    )
     t = replace_once(
         t, "                elif scheme in (0x0201, 0x0401, 0x0501, 0x0601):\n",
         "                elif scheme in (0x0401, 0x0501, 0x0601):\n", where,
@@ -223,6 +233,36 @@ def private_authority(t: str) -> str:
         "# certificat doit en plus porter le nom (_private_ca_names_server).\n"
         'DREAME_CLIENT_ROOT_CA: Final = b"""-----BEGIN CERTIFICATE-----\n',
         "protocol.py",
+    )
+
+
+def explained_client(t: str) -> str:
+    """Pourquoi un client TLS et un message MQTT écrits à la main, là où ils sont. La raison est celle que donne
+    l'auteur du pilote (Tasshack/dreame-vacuum#1918) ; vérifié le 2026-12-29 : les serveurs acceptent encore la
+    négociation habituelle de Python."""
+    where = "protocol.py"
+    t = replace_once(
+        t,
+        "    class DreameTLSSocket:\n",
+        "    class DreameTLSSocket:\n"
+        '        """TLS 1.2 and 1.3 client that opens the connection like the Dreame app does.\n'
+        "\n"
+        "        The current app uses BoringSSL, and its servers can recognize it by its ClientHello; the older way still\n"
+        "        works, only for the old versions of the app. Python's ssl gives no control over that message, hence this\n"
+        "        client. The rest is up to the cryptography library, and the server is checked like ssl does: chain and\n"
+        "        name (_verify_chain), signature of the handshake (_verify_signature), Finished message.\n"
+        '        """\n'
+        "\n",
+        where,
+    )
+    return replace_once(
+        t,
+        "        def _packet_queue(self, command, packet, *args, **kwargs):\n"
+        "            if command == 0x10:\n",
+        "        def _packet_queue(self, command, packet, *args, **kwargs):\n"
+        "            ## CONNECT: the app sets a bit of the flags that paho leaves at 0 (QoS of a will, without a will)\n"
+        "            if command == 0x10:\n",
+        where,
     )
 
 
@@ -418,7 +458,7 @@ def patch_protocol() -> None:
         for change in (
             private_authority, check_broker_name, no_sha1, broker_address, broker_only_through_tls,
             left_without_waiting, handshake_limits, captcha_timeout, xiaomi_outage, plain_strings,
-            language_of_the_system,
+            language_of_the_system, explained_client,
         ):
             t = change(t)
         return t

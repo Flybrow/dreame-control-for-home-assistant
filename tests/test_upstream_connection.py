@@ -5,10 +5,14 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from miio.exceptions import DeviceError, DeviceException as MiioException
+from miio.miioprotocol import MiIOProtocol
 
 from custom_components.dreame_control.camera import DreameVacuumCameraEntity
 from custom_components.dreame_control.dreame.device import DreameVacuumDevice
+from custom_components.dreame_control.dreame.exceptions import CommandFailedException, DeviceException
 from custom_components.dreame_control.dreame.map import DreameVacuumMapDataJsonRenderer
+from custom_components.dreame_control.dreame.protocol import DreameVacuumProtocol
 
 
 @pytest.mark.parametrize("account", ["dreame", "mi"])
@@ -31,6 +35,24 @@ def test_integration_unloaded_during_a_reconnection_leaves_nothing_open(account)
     device.connect_device()
     assert not opened
     device._request_properties.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("failure", "kind", "key", "said"),
+    [
+        (MiioException("No response from the device"), DeviceException, "device_unavailable", "No response"),
+        (MiioException(), DeviceException, "device_unavailable", "no answer"),
+        (DeviceError({"code": -9999, "message": "user ack timeout"}), CommandFailedException, "command_failed", "-9999"),
+    ],
+    ids=["unanswered", "network down", "refused"],
+)
+def test_robot_reached_directly_fails_like_the_others(failure, kind, key, said):
+    """Robot Xiaomi commandé sur le réseau local, sans réponse : l'erreur de python-miio passait telle quelle, et
+    l'action de Home Assistant finissait en « erreur inconnue »."""
+    robot = DreameVacuumProtocol("192.0.2.10", "0" * 32)
+    with patch.object(MiIOProtocol, "send", side_effect=failure), pytest.raises(kind) as raised:
+        robot.set_property(4, 4, 1)
+    assert raised.value.translation_key == key and said in str(raised.value)
 
 
 class Camera(DreameVacuumCameraEntity):

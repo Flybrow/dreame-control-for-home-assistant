@@ -37,13 +37,13 @@ export class DevicesController implements ReactiveController {
   }
 
   hostConnected(): void {
-    this._host.addEventListener(DEVICES_CHANGED, this._reload);
+    window.addEventListener(DEVICES_CHANGED, this._reload);
     // Remis dans la page : la liste et l'écoute de la connexion reprennent sans attendre un changement d'état.
     this._host.requestUpdate();
   }
 
   hostDisconnected(): void {
-    this._host.removeEventListener(DEVICES_CHANGED, this._reload);
+    window.removeEventListener(DEVICES_CHANGED, this._reload);
     this._conn?.removeEventListener("ready", this._reload);
     this._conn = undefined;
     unwatchUpdates(this);

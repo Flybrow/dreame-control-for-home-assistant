@@ -17,6 +17,9 @@
         }
       }
     },
+    "error": {
+      "unknown": "Error inesperado: los detalles están en el registro de Home Assistant."
+    },
     "abort": {
       "nothing_to_import": "No queda ningún dispositivo Dreame Vacuum por importar."
     }
@@ -378,7 +381,7 @@
       "message": "Las habitaciones que se van a limpiar están en otra planta distinta de la seleccionada en el robot."
     },
     "rooms_floor_unknown": {
-      "message": "No se conoce la planta del robot (mapa aún no recibido, o un mapa nuevo espera una decisión): no se ha iniciado ninguna habitación."
+      "message": "No se conoce la planta del robot (mapa de una planta aún no recibido, o un mapa nuevo espera una decisión): no se ha iniciado ninguna habitación."
     }
   }
 }

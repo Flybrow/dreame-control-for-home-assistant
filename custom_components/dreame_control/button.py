@@ -442,7 +442,7 @@ class DreameVacuumButtonEntity(DreameVacuumEntity, ButtonEntity):
         elif self.entity_description.action_key is not None:
             await self._try_command(
                 "Unable to call %s",
-                self.device.call_action,
+                self.device.run_action,
                 self.entity_description.action_key,
             )
 

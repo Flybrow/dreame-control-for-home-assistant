@@ -26,6 +26,13 @@ interface ObstacleDeps {
   close(): void;
 }
 
+/** Jeton des images de la caméra. Indisponible (robot pas encore situé sur la carte), elle ne garde
+ * que l'adresse de sa propre image : il y est aussi. */
+function imageToken(camera: HassEntity | undefined): string | null {
+  const { access_token: token, entity_picture: picture } = camera?.attributes ?? {};
+  return token ?? new URLSearchParams(String(picture ?? "").split("?")[1]).get("token");
+}
+
 export class ObstaclePopup {
   /** Envoi de « Ignorer » en cours. */
   private _busy = false;
@@ -60,7 +67,7 @@ export class ObstaclePopup {
     });
     const cams = device?.entities.camera ?? {};
     const camera = cams.map_map ?? Object.entries(cams).find(([k]) => !k.includes("data"))?.[1];
-    const token = camera ? hass?.states[camera]?.attributes.access_token : undefined;
+    const token = camera ? imageToken(hass?.states[camera]) : null;
     const src = camera && token && view.photo ? `/api/dreame_control/camera_map_obstacle_proxy/${camera}?token=${token}&index=${o.key}` : undefined;
     const name = obstacleName(hass, o.type);
     return html`<div class="popup" role="dialog" aria-label=${name} @keydown=${this._key}>

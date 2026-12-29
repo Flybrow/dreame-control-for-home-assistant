@@ -21,13 +21,17 @@ import tempfile
 from pathlib import Path
 
 from upstream_patches.areas import patch_areas
+from upstream_patches.by_name import patch_by_name
 from upstream_patches.camera import patch_camera
 from upstream_patches.cloud import patch_protocol
 from upstream_patches.compat import patch_compat
 from upstream_patches.coordinator import patch_coordinator
+from upstream_patches.dates import patch_dates
 from upstream_patches.device import patch_device
+from upstream_patches.floors import patch_floors
 from upstream_patches.flow import patch_flow_base, write_flow_base
 from upstream_patches.lifecycle import patch_init, patch_lifecycle
+from upstream_patches.logs import patch_logs
 from upstream_patches.map import patch_map
 from upstream_patches.paid_card import patch_paid_card
 from upstream_patches.platforms import (
@@ -36,12 +40,14 @@ from upstream_patches.platforms import (
     patch_entity,
     patch_select,
     patch_sensor,
-    patch_services,
     patch_vacuum,
-    quiet_logs,
 )
 from upstream_patches.privacy import patch_privacy
+from upstream_patches.readable import patch_readable
+from upstream_patches.refusals import patch_refusals
 from upstream_patches.rooms import patch_rooms
+from upstream_patches.services import patch_services
+from upstream_patches.swallowed import patch_swallowed
 from upstream_patches.texts import patch_translations
 from upstream_patches.tools import DEST, DOMAIN, OWN, ROOT, ROOT_URL, UPSTREAM_DOMAIN, WORK, fail
 from upstream_patches.unused import drop_unused
@@ -173,7 +179,8 @@ def write_manifest(upstream: dict, tag: str) -> None:
         "integration_type": "device",
         "iot_class": upstream["iot_class"],
         "issue_tracker": f"{ROOT_URL}/issues",
-        "loggers": ["miio"],
+        # Pas de « loggers » : python-miio, activé avec notre journal de débogage, y écrirait les messages entiers du
+        # robot (jeton, Wi-Fi, plan, noms des pièces).
         "requirements": [f"{name}>={version}" for name, version in REQUIREMENTS.items()],
         "version": current.get("version", "0.1.0"),
     }
@@ -215,7 +222,6 @@ def main() -> None:
         patch_const()
         patch_camera()
         patch_init()
-        patch_services()
         patch_button()
         patch_select()
         patch_sensor()
@@ -224,14 +230,21 @@ def main() -> None:
         patch_lifecycle()
         patch_entity()
         patch_protocol()
+        patch_readable()
         patch_map()
         patch_device()
+        patch_by_name()
+        patch_dates()
         patch_privacy()
         patch_compat()
+        patch_services()
         patch_rooms()
+        patch_floors()
         patch_areas()
-        quiet_logs()
+        patch_refusals()
+        patch_logs()
         drop_unused()
+        patch_swallowed()
         patch_translations()
         write_manifest(upstream_manifest, tag)
         # Avis de licence dans le paquet installé (HACS n'installe que ce dossier).

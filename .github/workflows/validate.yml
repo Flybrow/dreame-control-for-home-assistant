@@ -30,11 +30,9 @@ jobs:
           category: integration
 
   tests:
-    # Version minimale annoncée (hacs.json : 2026.10) et version la plus récente que
-    # pytest-homeassistant-custom-component propose. Cet outil suit HA avec retard : tant
-    # qu'il n'a pas de version plus récente, les deux jobs testent la même version (affichée)
-    # ; le job « import » couvre alors la dernière version de HA. Le second job reprend de
-    # lui-même la version suivante dès sa publication (contrôle hebdomadaire).
+    # Dernière version de HA et version minimale annoncée (hacs.json : 2026.10). L'outil de test
+    # officiel, pytest-homeassistant, sort avec chaque version de HA depuis la 2026.11 et l'installe ;
+    # avant, il n'y a que celui de la communauté.
     name: tests (HA ${{ matrix.ha }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -42,13 +40,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Version la plus récente que l'outil de test de HA propose (il peut avoir du
-          # retard sur la dernière version de HA : la version réellement testée est
-          # affichée dans le journal).
+          # Noms exigés par la protection de la branche main : à changer aussi dans ses réglages.
           - ha: plus récent testable
-            phcc: ""
+            tool: pytest-homeassistant
+          # habluetooth 10 a retiré une fonction que cet outil remplace : tous les tests échoueraient.
           - ha: "2026.10"
-            phcc: "==0.13.375"
+            tool: pytest-homeassistant-custom-component==0.13.375 "habluetooth<10"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -56,18 +53,18 @@ jobs:
           python-version: "3.14"
           cache: pip
           cache-dependency-path: requirements_test.txt
-      - run: pip install -r requirements_test.txt "pytest-homeassistant-custom-component${{ matrix.phcc }}"
-      - name: hassil de la version de HA testée (reconnaissance Assist, test_assist)
-        run: pip install "$(python scripts/import_check.py --hassil)"
+      - run: pip install -r requirements_test.txt ${{ matrix.tool }}
+      - name: Assistant vocal de la version de HA testée (test_assist, test_assist_conversation)
+        run: pip install $(python scripts/import_check.py --conversation)
       - name: Version de Home Assistant testée
         run: python -c "import homeassistant.const as c; print('Home Assistant', c.__version__)"
       # Avec mesure de couverture (échoue sous le plancher de .coveragerc).
       - run: pytest tests -q --cov --cov-report=term
 
   import:
-    # pytest-homeassistant-custom-component suit HA avec retard : ce job charge
-    # l'intégration avec la DERNIÈRE version publiée de Home Assistant (chargeur de HA,
-    # import de tous les modules), pour voir tout de suite une API de HA retirée.
+    # L'intégration chargée comme chez l'utilisateur (chargeur de HA, import de tous les modules) :
+    # dernière version de Home Assistant et seulement les bibliothèques annoncées, sans celles que
+    # les outils de test apportent.
     name: import (HA dernière version)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -102,7 +99,7 @@ jobs:
           test -z "$(git status --porcelain -- custom_components/ upstream/)"
 
   lint:
-    # Analyse statique du code propre au projet (le code amont généré n'est pas concerné).
+    # Analyse statique du projet (règles, et ce qui est allégé pour le code amont : ruff.toml).
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

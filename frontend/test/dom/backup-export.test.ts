@@ -140,6 +140,21 @@ describe("sauvegarde : export", () => {
     expect(message(el)!.textContent).toBe(`${fr("export_done", { count: 1 })} ${fr("export_left_out", { count: 1 })}`);
   });
 
+  it("automatisation illisible sur le moment : aucun fichier (il serait incomplet sans le dire), elle est nommée ; réessayer suffit", async () => {
+    let busy = true;
+    const { el } = await mount({ model: MODEL, callApi: async () => (busy ? Promise.reject({ status_code: 503, body: null }) : AUTOMATION) });
+    buttonText(root(el), fr("export"))!.click();
+    await settle(el, 12);
+    expect(downloads).toHaveLength(0);
+    expect(message(el)!.textContent).toBe(fr("error_prefix", { error: fr("backup_unread", { names: "Matin" }) }));
+    expect(message(el)!.classList.contains("error")).toBe(true);
+    busy = false;
+    buttonText(root(el), fr("export"))!.click();
+    await settle(el, 12);
+    expect(downloads).toHaveLength(1);
+    expect(message(el)!.textContent).toBe(fr("export_done", { count: 1 }));
+  });
+
   it("carte pas encore reçue : fichier sans zones ni étage, et c'est dit", async () => {
     const { el } = await mount();
     buttonText(root(el), fr("export"))!.click();
@@ -240,6 +255,16 @@ describe("sauvegarde : import, échecs", () => {
     startsWith(el, "Restaurer les programmations")!.click();
     await settle(el, 12);
     expect(message(el)!.textContent).toBe(fr("import_partial", { done: 0, total: 1, error: "écriture refusée" }));
+  });
+
+  it("programmation existante illisible sur le moment : import arrêté avec sa raison (pas « modifiée dans Home Assistant »)", async () => {
+    vi.stubGlobal("confirm", () => true);
+    const { el, callApi } = await mount({ callApi: async () => Promise.reject({ status_code: 503, body: null }) });
+    await pick(el, JSON.stringify(BACKUP));
+    startsWith(el, "Restaurer les programmations")!.click();
+    await settle(el, 12);
+    expect(callApi.mock.calls.some(([method]) => method === "POST")).toBe(false);
+    expect(message(el)!.textContent).toBe(fr("import_partial", { done: 0, total: 1, error: fr("backup_unread", { names: "Matin" }) }));
   });
 
   it("programmation existante du même robot : mise à jour sous son identifiant, pas de doublon", async () => {

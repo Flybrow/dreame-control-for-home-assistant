@@ -8,7 +8,7 @@
 import { html, nothing } from "lit";
 import { property, query, state } from "lit/decorators.js";
 import { customElement } from "../custom-element";
-import { type DeviceInfo, errorText, isAdmin, vacuumEntityOf } from "../api";
+import { type DeviceInfo, isAdmin, isRunning, vacuumEntityOf } from "../api";
 import { icon, mdiDelete, mdiFan, mdiOpenInNew, mdiPencil, mdiPlayCircleOutline, mdiPlus, mdiRepeat } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
 import { zonesOf } from "../map/local-map";
@@ -48,7 +48,7 @@ import { DEFAULT_ZONE_SIZE, MAX_ZONES } from "./clean-section";
 import { choicesOf } from "./clean-settings";
 
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
-import { renderChoice, renderFoldBody, renderFoldHeader, renderMessage, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
+import { type Message, renderChoice, renderFoldBody, renderFoldHeader, renderMessage, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
 import type { StringKey } from "../i18n";
 import "./robot-schedules-block";
 import { renderNamedZonePicker, renderOff, renderScheduleSettings, type ScheduleEditorCtx } from "./schedule-editor-parts";
@@ -122,7 +122,10 @@ export class DcSchedulesSection extends SectionBase {
 
   protected willUpdate(changed: Map<string, unknown>): void {
     super.willUpdate?.(changed);
-    if (this.hass && this.device && this._loadedFor !== this.device.entry_id) {
+    const running = isRunning(this.hass);
+    const back = running && !this._running;
+    this._running = running;
+    if (this.hass && this.device && (back || this._loadedFor !== this.device.entry_id)) {
       // Liste de l'ancien robot : jamais affichée pour le nouveau (même robot : gardée le temps de la relire).
       if (this._itemsFor !== this.device.entry_id) this._items = undefined;
       this._loadedFor = this._itemsFor = this.device.entry_id;
@@ -146,7 +149,9 @@ export class DcSchedulesSection extends SectionBase {
   /** Robot de la liste affichée. */
   private _itemsFor?: string;
   /** Liste illisible : pas de nombre dans le titre (« 0 » serait faux). */
-  @state() private _listFailed = false;
+  @state() private _listError?: Message;
+  /** Home Assistant était prêt au dernier affichage : une liste lue avant (incomplète) ou pendant une coupure est relue. */
+  private _running = false;
 
   /** Éditeur de HA depuis l'éditeur : quitter la page perd les modifications en cours. */
   private _openDraftInHa(id: string | undefined) {
@@ -172,15 +177,14 @@ export class DcSchedulesSection extends SectionBase {
     const seq = ++this._reloadSeq;
     try {
       const items = await listRobotAutomations(this.hass!, this.device!);
-      if (seq === this._reloadSeq) {
-        this._items = items;
-        this._listFailed = false;
-      }
+      if (seq !== this._reloadSeq) return;
+      this._items = items;
+      if (this._message === this._listError) this._message = undefined;
+      this._listError = undefined;
     } catch (err) {
       if (seq !== this._reloadSeq) return;
       this._items = [];
-      this._listFailed = true;
-      this._message = { text: this.t("error_prefix", { error: errorText(err, this.hass) }), error: true };
+      this._message = this._listError = this._failure(err);
     }
   }
 
@@ -497,7 +501,7 @@ export class DcSchedulesSection extends SectionBase {
     const items = this._items;
     const open = this._listOpen;
     return html`
-      ${renderFoldHeader(this.t("ha_schedules"), this._listFailed ? undefined : items?.length, this.t("ha_schedules_desc"), open, "dc-ha-schedules", () => (this._listOpen = !open))}
+      ${renderFoldHeader(this.t("ha_schedules"), this._listError ? undefined : items?.length, this.t("ha_schedules_desc"), open, "dc-ha-schedules", () => (this._listOpen = !open))}
       ${renderFoldBody(
         open,
         "dc-ha-schedules",

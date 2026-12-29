@@ -100,6 +100,6 @@ async def zones_reply(hass: HomeAssistant, sentence: str, answers: dict[str, str
         reason = answers.get(err.translation_key or "", answers["failed"])
         return reason.format(zone=zone["name"], error=error_text(err))
     except Exception as err:  # noqa: BLE001 - réponse vocale plutôt qu'une erreur muette
-        LOGGER.warning("Dreame Control : commande vocale de zone en échec : %s", err)
+        LOGGER.warning("Voice command for a cleaning zone failed: %s", err)
         return answers["failed"].format(error=error_text(err))
     return answers["zone"].format(zone=zone["name"])

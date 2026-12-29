@@ -1,5 +1,5 @@
-"""Données privées : ce que l'intégration montre, enregistre dans l'historique de HA, écrit dans le
-journal ou met dans ses diagnostics (joints à des rapports publics)."""
+"""Données privées : ce que l'intégration montre, enregistre dans l'historique de HA ou met dans ses
+diagnostics (joints à des rapports publics). Pour le journal : logs.py."""
 
 from __future__ import annotations
 
@@ -26,28 +26,59 @@ def backup_without_its_file(t: str) -> str:
     )
 
 
-def message_summary(t: str) -> str:
-    """Messages du robot en débogage : leur nature suffit. Le contenu porte le nom du Wi-Fi, sa borne,
-    l'adresse IP (« _otc.info ») et les fichiers de la carte ; les réglages changés ont leur ligne."""
+def backup_named_after_its_floor(t: str) -> str:
+    """Fichier d'une version de la carte, à télécharger depuis la caméra : nommé d'après son étage et sa date.
+    L'amont lui donnait son nom dans le cloud, le même que ci-dessus."""
+    where = "camera.py"
+    t = replace_once(
+        t,
+        "            result, map_url, object_name = await camera.recovery_map_file(index)\n",
+        "            result, file_name = await camera.recovery_map_file(index)\n",
+        where,
+    )
+    t = replace_once(
+        t,
+        "                response.headers[\"Content-Disposition\"] = (\n"
+        "                    f'attachment; filename={object_name.replace(\"/\", \"-\").replace(\".mb.tbz2\", \"\")}.mb.tbz2'\n"
+        "                )\n",
+        '                response.headers["Content-Disposition"] = f"attachment; filename={file_name}"\n',
+        where,
+    )
     return replace_once(
         t,
-        '        _LOGGER.debug("Message Callback: %s", message)\n',
-        "        _LOGGER.debug(\n"
-        '            "Message Callback: %s %s",\n'
-        '            message.get("method"),\n'
-        '            [f"{p.get(\'siid\')}.{p.get(\'piid\')}" for p in message.get("params") or [] if isinstance(p, dict)],\n'
-        "        )\n",
-        "dreame/device.py",
+        "            if map_id:\n"
+        "                return await self._try_call(self.device.recovery_map_file, map_id, index)\n"
+        "        return (None, None, None)\n",
+        "            saved_map = (self.device.status.map_data_list or {}).get(map_id)\n"
+        "            if saved_map and len(saved_map.recovery_map_list or []) >= index:\n"
+        "                ## Its name in the cloud carries the identifiers of the account and of the robot\n"
+        "                date = saved_map.recovery_map_list[index - 1].date\n"
+        '                file_name = f"map{saved_map.map_index}-{f\'{date:%Y-%m-%d_%H-%M}\' if date else index}.mb.tbz2"\n'
+        "                file, _, _ = await self._try_call(self.device.recovery_map_file, map_id, index)\n"
+        "                return file, file_name\n"
+        "        return None, None\n",
+        where,
     )
 
 
-def map_answer_summary(t: str) -> str:
-    """Carte demandée au robot : le débogage écrivait la carte entière (plan, noms des pièces)."""
+# Réglages du robot qui parlent du logement, du compte ou du réseau.
+PRIVATE_PROPERTIES = (
+    "SERIAL_NUMBER", "SHORTCUTS", "CUSTOM_OBSTACLES", "MAP_LIST", "RECOVERY_MAP_LIST", "WIFI_MAP", "CURRENT_CITY",
+    "CUSTOM_WAKE_UP_WORD", "SABBATH_CITY_CODE", "OBSTACLE_VIDEOS", "OBSTACLE_VIDEO_DATA", "STAIRCASE_LAYOUT",
+    "MATTER_QR_CODE", "WIFI_INFO", "STREAM_STATUS", "STREAM_PROPERTY",
+)
+
+
+def private_properties(t: str) -> str:
+    """Leur liste, à côté des autres listes de réglages : le journal et les diagnostics la suivent."""
+    names = "".join(f"        DreameVacuumProperty.{name},\n" for name in PRIVATE_PROPERTIES)
     return replace_once(
         t,
-        '            _LOGGER.info("Response from device %s", out)\n',
-        '            _LOGGER.info("Response from device: properties %s", [prop.get("piid") for prop in out])\n',
-        "dreame/map.py",
+        "\n\nREAD_ONLY_PROPERTIES: Final = [\n",
+        "\n\n## Home, account or network of the user: neither logged nor in the diagnostics\n"
+        f"PRIVATE_PROPERTIES: Final = frozenset(\n    {{\n{names}    }}\n)\n"
+        "\n\nREAD_ONLY_PROPERTIES: Final = [\n",
+        "dreame/types.py",
     )
 
 
@@ -86,20 +117,37 @@ def unrecorded_wifi(t: str) -> str:
 
 
 def diagnostics_without_places(t: str) -> str:
-    """Diagnostics : ni la ville du robot, ni les fichiers de ses cartes (leur nom porte les
-    identifiants du compte et du robot)."""
+    """Diagnostics : ni la ville, le Wi-Fi, les fichiers des cartes (leur nom porte les identifiants du
+    compte et du robot), ni les noms donnés aux pièces, aux étages, aux raccourcis et aux zones."""
     where = "diagnostics.py"
     t = replace_once(
         t,
         "EXCLUDED_KEYS = [\n",
-        "EXCLUDED_KEYS = [\n"
-        '    "CURRENT_CITY",\n'
-        '    "MAP_LIST",\n'
-        '    "RECOVERY_MAP_LIST",\n'
-        '    "SABBATH_CITY_CODE",\n',
+        "EXCLUDED_KEYS = [\n    *(prop.name for prop in PRIVATE_PROPERTIES),\n",
         where,
     )
-    t = replace_once(t, '    "object_name",\n', '    "obj_name",\n    "object_name",\n', where)
+    # Déjà dans PRIVATE_PROPERTIES.
+    for name in ("SERIAL_NUMBER", "WIFI_MAP", "MATTER_QR_CODE", "STREAM_STATUS"):
+        t = replace_once(t, f'    "{name}",\n', "", where)
+    t = replace_once(t, '    "object_name",\n', '    "maps",\n    "obj_name",\n    "object_name",\n', where)
+    t = replace_once(
+        t, '    "password",\n', '    "password",\n    "rooms",\n    "selected_map",\n    "shortcuts",\n', where
+    )
+    t = replace_once(
+        t,
+        "    DreameVacuumAutoSwitchProperty,\n    DreameVacuumProperty,\n    DreameVacuumStrAIProperty,\n)\n",
+        "    DreameVacuumAutoSwitchProperty,\n    DreameVacuumProperty,\n    DreameVacuumStrAIProperty,\n)\n"
+        "from .dreame.types import PRIVATE_PROPERTIES\n",
+        where,
+    )
+    t = replace_once(
+        t,
+        "        if device_id is not None and registry_entry.device_id != device_id:\n            continue\n",
+        "        if device_id is not None and registry_entry.device_id != device_id:\n            continue\n"
+        '        if "_cleaning_zone_" in registry_entry.unique_id:\n'
+        "            continue  # The identifier of its button carries the name given to the zone\n",
+        where,
+    )
     return replace_once(
         t,
         "for key in ('\"object_name\"', '\"mapobj\"', *packed)",
@@ -108,23 +156,64 @@ def diagnostics_without_places(t: str) -> str:
     )
 
 
-def device_table(t: str) -> str:
-    """Table compressée en base64 : dire ce que c'est."""
-    return replace_once(
+MAPS_IN_FIGURES = '''# Of a map: what helps to understand a problem without showing the home.
+MAP_VALUES = (
+    "version", "frame_id", "frame_type", "saved_map_status", "rotation", "docked", "empty_map", "temporary_map",
+    "restored_map", "recovery_map",
+)
+MAP_LISTS = (
+    "segments", "no_go_areas", "no_mopping_areas", "virtual_walls", "virtual_thresholds", "ramps", "cliffs", "curtains",
+    "carpets", "low_lying_areas", "furnitures", "obstacles", "predefined_points", "recovery_map_list",
+)
+
+
+def _map_figures(map_data: Any) -> dict[str, Any] | None:
+    if map_data is None:
+        return None
+    dimensions = _get(map_data, "dimensions")
+    return {
+        **{name: _get(map_data, name) for name in MAP_VALUES},
+        "size": [_get(dimensions, name) for name in ("width", "height", "grid_size")],
+        "counts": {name: len(found) for name in MAP_LISTS if (found := _get(map_data, name))},
+    }
+
+
+def _maps(device: Any) -> dict[str, Any] | None:
+    """Maps in figures: this file is attached to public reports, the plan of the home stays out of it."""
+    manager = _get(device, "_map_manager")
+    if manager is None:
+        return None
+    return {
+        "current": _map_figures(_get(manager, "_map_data")),
+        "saved": {str(k): _map_figures(v) for k, v in (_get(manager, "_saved_map_data") or {}).items()},
+    }
+
+
+'''
+
+
+def diagnostics_without_plan(t: str) -> str:
+    """Diagnostics : les cartes en chiffres. L'amont y mettait les cartes entières (en direct, enregistrées,
+    sauvegardes, derniers nettoyages), compressées : le plan du logement et le nom des pièces."""
+    where = "diagnostics.py"
+    t = drop(t, where, "_map_payloads")
+    t = replace_once(t, 'EXCLUDED_MAP_KEYS = ["path", "small_path"]\n\n\n', "\n", where)
+    t = replace_once(t, "def _entry_details(", f"{MAPS_IN_FIGURES}def _entry_details(", where)
+    t = replace_once(
         t,
-        "DEVICE_INFO: Final = (\n",
-        "# Table des modèles (familles, capacités, vecteurs de déchiffrement des cartes) : du JSON compressé, sans code.\n"
-        "# Pour la lire : json.loads(zlib.decompress(base64.b64decode(DEVICE_INFO), zlib.MAX_WBITS | 32))\n"
-        "DEVICE_INFO: Final = (\n",
-        "dreame/const.py",
+        "    try:\n"
+        "        map_data = await hass.async_add_executor_job(_map_payloads, device)\n"
+        "    except Exception as ex:\n"
+        "        map_data = _failure(ex)\n",
+        "",
+        where,
     )
+    return replace_once(t, '        "map_data": map_data,\n', '        "maps": _section(_maps, device),\n', where)
 
 
 def patch_privacy() -> None:
-    edit(WORK / "dreame" / "device.py", lambda t: message_summary(wifi_access_point(t)))
-    edit(WORK / "dreame" / "map.py", map_answer_summary)
-    edit(WORK / "dreame" / "types.py", backup_without_its_file)
-    edit(WORK / "dreame" / "const.py", device_table)
-    edit(WORK / "camera.py", unrecorded_map)
+    edit(WORK / "dreame" / "device.py", wifi_access_point)
+    edit(WORK / "dreame" / "types.py", lambda t: private_properties(backup_without_its_file(t)))
+    edit(WORK / "camera.py", lambda t: backup_named_after_its_floor(unrecorded_map(t)))
     edit(WORK / "recorder.py", unrecorded_wifi)
-    edit(WORK / "diagnostics.py", diagnostics_without_places)
+    edit(WORK / "diagnostics.py", lambda t: diagnostics_without_plan(diagnostics_without_places(t)))

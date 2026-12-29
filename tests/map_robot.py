@@ -2,8 +2,11 @@
 éditeur), seul le transport est simulé. Aucun minuteur : `read_maps()` joue la relecture différée.
 """
 
+import base64
 import copy
 import json
+import struct
+import zlib
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -48,9 +51,17 @@ def floor(map_id, zones=()):
     data.no_mopping_areas, data.virtual_walls = [], []
     data.charger_position = data.robot_position = Point(0, 0, 0)
     data.docked = True
-    data.timestamp_ms = 1000
-    data.last_updated = 1.0
+    data.timestamp_ms = 1752478200000
+    data.last_updated = 1752478200.0
     return data
+
+
+def map_frame(data, width=40, height=40, *, kind="I", number=1):
+    """Image de carte telle que le robot l'envoie : en-tête, cases, puis le reste en JSON. `kind` : « I »
+    carte entière, « P » ce qui a changé depuis la précédente."""
+    header = struct.pack("<hhB", 3, number, ord(kind)) + struct.pack("<11h", 100, 100, 0, 0, 0, 0, 50, width, height, 0, 0)
+    raw = zlib.compress(header + bytes([4]) * (width * height) + json.dumps(data).encode())
+    return base64.b64encode(raw).decode().replace("/", "_").replace("+", "-")
 
 
 def areas(zones):

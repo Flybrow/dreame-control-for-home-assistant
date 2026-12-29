@@ -1,5 +1,59 @@
 # Journal des modifications
 
+## 1.7.3 — 2026-12-29
+
+Suites de la relecture de l'intégration pour HACS, puis d'un nouvel audit complet. Chaque défaut a été reproduit avant d'être corrigé, et a maintenant son test.
+
+- **À savoir avant de mettre à jour** :
+  - **Commande refusée par le robot, ou restée sans réponse** : l'action de Home Assistant échoue et le dit, qu'il s'agisse d'un réglage, d'un bouton, d'un nettoyage ou d'une modification de la carte. La plupart passaient pour réussies. Une automatisation ou un script à vous s'arrête donc à cette étape, comme pour toute action de Home Assistant ; avec `continue_on_error: true`, il continue (les programmations de Dreame Control le font déjà pour les réglages).
+  - **Assist** : les phrases ne commandent plus que les robots exposés à Assist (*Paramètres → Assistants vocaux → Exposer* ; un aspirateur l'est d'office). « Lance l'aspirateur », « Arrête l'aspirateur » et « Renvoie l'aspirateur à la base » marchent quand le robot est le seul aspirateur exposé, toutes marques confondues.
+  - **Nom de l'aspirateur** : celui de son appareil, une seule fois (« Robot », et non plus « Robot  Robot »). Les commandes vocales de Home Assistant le trouvent maintenant à ce nom. Si vous aviez donné une pièce à cette entité plutôt qu'à son appareil, Home Assistant le signale dans *Paramètres → Système → Réparations* et dit quoi faire.
+  - **Caméras de la carte** : leur état est celui de toute caméra, et non plus l'heure de la carte, qui ajoutait une ligne à l'historique toutes les quelques secondes pendant un nettoyage. Cette heure reste dans l'attribut `updated_at`.
+  - **Action `vacuum_set_obstacle_ignore`** (ignorer un obstacle) : réservée aux administrateurs quand un utilisateur l'appelle, comme les autres modifications de la carte. Les automatisations peuvent toujours s'en servir.
+  - **Action `vacuum_set_low_lying_area`** retirée : le robot la refusait toujours.
+- **Home Assistant plus réactif** : fuseaux horaires, icônes de la carte, liste des modèles et phrases Assist sont préparés en arrière-plan, au lieu de bloquer Home Assistant un court instant au démarrage ou à chaque étage ajouté. Les réglages des pièces ne recopient plus toute la carte à chaque message du robot.
+- **Connexion** :
+  - Une automatisation qui met à jour les entités (`homeassistant.update_entity`) pendant que le robot est hors du Wi-Fi ne le laisse plus en erreur jusqu'au rechargement de l'intégration.
+  - Compte refusé (mot de passe changé…) : un robot commandé en local reste utilisable même après un redémarrage de Home Assistant. S'il était éteint à ce moment-là, reconnectez-vous au compte, ou rechargez l'intégration une fois le robot allumé.
+  - Compte injoignable au démarrage, ou carte d'un étage impossible à télécharger : les entités des étages et des pièces ne disparaissent plus, et ce qui manque est redemandé aux relevés suivants, puis toutes les dix minutes.
+  - Rechargement, suppression ou arrêt de Home Assistant : le robot est quitté tout de suite. Si le serveur de Dreame ne répondait pas, l'attente pouvait durer 40 secondes. Un chargement raté ne laisse plus de connexion ouverte.
+  - Comptes Dreame, Mova et Trouver : l'adresse du serveur est demandée au DNS de votre réseau, plus à un service extérieur.
+  - Ajout d'un robot par son adresse et son jeton : un jeton incomplet est signalé comme tel, et une erreur inattendue n'est plus présentée comme un robot injoignable.
+- **Carte en direct des robots récents** : elle ne perd plus le reste d'une mise à jour (trajet, sol nettoyé) quand un obstacle est détecté ou qu'une pièce n'a pas pu être nettoyée, et se lit en entier quand le robot propose des seuils ou passe par des étapes. Un obstacle ou une zone basse que le robot retire disparaît aussitôt.
+- **Vie privée** :
+  - Le plan du logement et les informations du Wi-Fi ne sont plus enregistrés dans l'historique de Home Assistant.
+  - Le journal de débogage et le fichier de diagnostic, souvent joints à un signalement public, ne contiennent plus le plan du logement, le nom des pièces, des étages et des zones, le Wi-Fi, la ville, ni les identifiants du compte cachés dans les noms de fichiers. La carte n'y est décrite qu'en chiffres.
+  - Les liens des images de la carte changent toutes les 5 minutes, comme pour toute caméra (toutes les heures avant).
+  - Sauvegarde de la carte téléchargée : le fichier porte son étage et sa date, et non plus les identifiants du compte et du robot.
+- **Entités et actions** :
+  - Aspirateur : puissance d'aspiration et statut traduits dans la fenêtre de Home Assistant (« turbo » et « sleeping » restaient en anglais).
+  - Raccourci : quand le robot refusait son nouveau nom, plus aucune entité ne se mettait à jour ensuite.
+  - Restauration d'une carte, auto-réparation de la base ou séchage que le robot n'a pas lancé : ils ne s'affichent plus en cours. Après une restauration restée sans réponse, la suivante était refusée.
+  - Robot commandé en local (appli Xiaomi Home) qui ne répond pas : l'action le dit, au lieu d'une « erreur inconnue ».
+  - Actions qui prennent une valeur par pièce (`vacuum_set_segment_type`, `vacuum_set_floor_material`, `vacuum_set_mop_type`, `vacuum_set_walls`) : un numéro de pièce écrit sans guillemets est compris. Une valeur mal formée fait refuser toute l'action, au lieu d'être ignorée ou de n'en appliquer qu'une partie.
+  - `vacuum.clean_area` avec des pièces d'un autre étage : l'action le dit, au lieu de réussir sans que le robot bouge. Tant que la carte d'un étage manque, elle est refusée et le dit, au lieu de risquer de nettoyer les pièces d'un autre.
+  - Réparation « les pièces ont changé » : plus créée à tort au démarrage, et retirée quand les pièces sont de nouveau les mêmes (à partir de Home Assistant 2027.1).
+  - Aspirateurs exclus de la cible d'une action (Home Assistant 2026.11) : le nettoyage d'une zone nommée et l'Agenda en tiennent compte.
+  - Robot éteint quand Home Assistant démarre : les actions de l'intégration sont connues quand même. Une automatisation lancée à ce moment-là était signalée comme ayant une action inconnue, à retirer.
+  - `vacuum_call_action` et `vacuum_set_property` n'acceptent que des commandes du robot. N'importe quelle fonction interne pouvait être appelée par son nom, même celle qui coupe la connexion. Leurs messages d'erreur citent le nom demandé, et non un numéro interne.
+  - Une vingtaine d'actions n'avaient ni nom ni description dans l'éditeur d'automatisations : elles en ont, en 6 langues. Remise à zéro du canal d'eau sale : l'option proposée était refusée.
+  - Prochain nettoyage : une automatisation dont aucun jour n'est coché n'est plus annoncée, Home Assistant ne la lance jamais.
+  - Dates des nettoyages et des sauvegardes de carte : au fuseau réglé dans Home Assistant, et non plus à celui du système (UTC dans un conteneur où il n'est pas réglé). Celles du premier et du dernier nettoyage ne sont plus décalées d'une heure quand l'heure a changé depuis (été, hiver).
+  - Plusieurs robots : les limites d'un réglage (surface avant auto-nettoyage…) sont celles de chaque robot, et suivent ses changements.
+  - Fenêtre de la caméra de la carte : plus d'erreur à l'ouverture. Volume : l'icône est juste dès le démarrage (elle montrait « muet »).
+  - Robot supprimé : ses notifications partent avec lui.
+- **Interface** :
+  - Modification de la carte refusée par le robot : elle est dite refusée, au lieu de « envoyé, pas encore confirmé ».
+  - Le prochain nettoyage affiché dans l'Agenda est celui du capteur « Prochain nettoyage », pour tous les utilisateurs.
+  - Utilisateur non administrateur : l'onglet Carte & zones, vide pour lui, n'est plus montré.
+  - Bascule depuis Dreame Vacuum : une automatisation à vous qui contient une étape copiée d'une programmation de Dreame Control n'est plus prise pour l'une des siennes. Interrompue (fenêtre fermée, Home Assistant redémarré), elle reprend sans oublier ce qui reste à corriger ; finie, elle n'est plus proposée. Les alias vocaux que vous aviez retirés ne reviennent plus. Automatisations illisibles sur le moment (Home Assistant qui démarre, connexion coupée) : la carte le dit, et leur correction reste proposée.
+  - Sauvegarde dans un fichier : refusée si une automatisation du robot ne peut pas être lue, au lieu d'être incomplète sans le dire. Import : une programmation complétée dans Home Assistant pendant ce temps garde ses ajouts. Programmations du robot : jamais réécrites d'après une ancienne copie quand il ne répond pas.
+  - Restaurer une version des zones : une zone en biais revient droite, agrandie au rectangle qui la contient, et un message le dit avant. Elle revenait couchée, à côté de ce qu'elle protégeait ; c'est encore le cas des versions gardées avant cette mise à jour.
+  - Consommable à remplacer : l'alerte n'est plus perdue si aucun téléphone n'est encore choisi. Un seuil changé dans les Réglages vaut aussitôt pour toute la page.
+  - Connexion à Home Assistant perdue pendant une action : l'erreur est dite clairement, au lieu d'un code.
+  - Message « mise à jour disponible » : il peut être fermé.
+- **Code** : les derniers restes de la carte payante de Dreame Vacuum et le code sans usage sont retirés ; le programme de nettoyage de la carte et la table des modèles, que le pilote d'origine garde encodés, sont livrés en clair. Messages du journal en anglais, comme ceux de Home Assistant ; les erreurs que le pilote d'origine passait sous silence y sont. Bibliothèques : versions minimales précisées. Licences des polices de la carte ajoutées aux mentions.
+
 ## 1.7.2 — 2026-12-27
 
 - **README repensé** : textes plus courts, une icône par fonction (dans le style de l'en-tête), installation en trois étapes (un lien direct ouvre chacune des deux premières dans Home Assistant), marques et modèles en un coup d'œil. Le détail (déjà équipé de Dreame Vacuum, ce qui est testé, limites, désinstallation, captures) se déplie à la demande.

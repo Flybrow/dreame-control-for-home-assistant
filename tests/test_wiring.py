@@ -4,24 +4,22 @@ test_contract.py lit le texte des sources : une commande peut y être écrite sa
 dans Home Assistant. Ici, les vraies fonctions de `__init__.py` et `control/__init__.py` tournent."""
 
 import importlib
-import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
 import custom_components.dreame_control as integration
 from custom_components.dreame_control import control
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control.local_map import get_local_map
-from custom_components.dreame_control.control.log_redact import LOGGERS, RedactSignedUrls
 from custom_components.dreame_control.control.notifier import EVENT_TASK
 from custom_components.dreame_control.control.robot_ops import edit_lock
 from custom_components.dreame_control.control.task_passes import get_task
 
+from .ha_tools import MockConfigEntry, async_mock_service
 from .test_contract import COMMAND_LITERAL, _frontend_text
 
 MAC = "AA:BB:CC:DD:EE:01"
@@ -90,16 +88,6 @@ async def test_every_command_is_open_or_admin_on_purpose(hass):
         # Refus avant toute lecture du message : aucun paramètre à fournir.
         with pytest.raises(Unauthorized):
             handlers[name](hass, member, {"id": 1, "type": f"{DOMAIN}/{name}"})
-
-
-async def test_signed_urls_are_redacted_once_set_up(hass):
-    loggers = [logging.getLogger(name) for name in LOGGERS]
-    # Filtres posés par un autre test (journaux communs à toute la session) : retirés d'abord.
-    for logger in loggers:
-        logger.filters[:] = [f for f in logger.filters if not isinstance(f, RedactSignedUrls)]
-    await _setup_control(hass)
-    for logger in loggers:
-        assert any(isinstance(f, RedactSignedUrls) for f in logger.filters), logger.name
 
 
 @pytest.fixture

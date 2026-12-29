@@ -2,21 +2,39 @@
 
 from types import SimpleNamespace
 
-from custom_components.dreame_control.control.history import History, current_restrictions
+import pytest
 
+from custom_components.dreame_control.control.history import History, current_restrictions, has_angled_zones
+from custom_components.dreame_control.dreame.map import DreameVacuumMapDecoder
+from custom_components.dreame_control.dreame.types import MapImageDimensions
 
-def _area(x0, y0, x1, y1):
-    return SimpleNamespace(x0=x0, y0=y0, x1=x1, y1=y0, x2=x1, y2=y1, x3=x0, y3=y1)
+from .map_robot import areas, map_frame
 
 
 def test_current_restrictions():
     map_data = SimpleNamespace(
         virtual_walls=[SimpleNamespace(x0=1, y0=2, x1=3, y1=4)],
-        no_go_areas=[_area(10, 20, 30, 40)],
+        no_go_areas=areas([(10, 20, 30, 40)]),
         no_mopping_areas=[],
     )
     device = SimpleNamespace(status=SimpleNamespace(current_map=map_data))
     assert current_restrictions(device) == {"walls": [[1, 2, 3, 4]], "zones": [[10, 20, 30, 40]], "no_mops": []}
+
+
+@pytest.mark.parametrize("angle", [[], [0], [30], [45], [90], [135], [300]], ids=str)
+def test_angled_zone_is_kept_as_the_rectangle_around_it(angle):
+    """Zone en biais : le robot en envoie les coins d'avant la rotation, et l'angle. La version gardée a le
+    rectangle qui contient la zone telle qu'elle est sur la carte, comme l'interface l'annonce ; elle avait
+    ces coins-là : un couloir interdit en travers de la pièce revenait couché, à côté de ce qu'il protégeait."""
+    vw = {"rect": [], "mop": [[1000, 500, 5000, 900, *angle]], "line": []}  # 4 m sur 40 cm
+    data, _saved = DreameVacuumMapDecoder.decode_map(map_frame({"timestamp_ms": 1, "vw": vw}))
+    (zone,) = data.no_mopping_areas
+    drawn = zone.to_img(MapImageDimensions(0, 0, 0, 0, 1), True).as_list()  # contour dessiné, un point par mm
+    device = SimpleNamespace(status=SimpleNamespace(current_map=data))
+    ((x0, y0, x1, y1),) = current_restrictions(device)["no_mops"]
+    assert (x0, x1, y1 - y0) == pytest.approx((min(drawn[::2]), max(drawn[::2]), max(drawn[1::2]) - min(drawn[1::2])), abs=1)
+    assert y0 + y1 == 1400  # toujours au même endroit
+    assert has_angled_zones(device) is any(angle)
 
 
 async def test_history_dedupes_and_limits(hass):

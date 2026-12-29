@@ -7,13 +7,14 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control import task_rooms
 from custom_components.dreame_control.control.map_stream import MapStream
 from custom_components.dreame_control.control.task_passes import DATA_TASKS, TaskPasses
 from custom_components.dreame_control.control.task_rooms import MIN_STAY, TaskRooms
+
+from .ha_tools import MockConfigEntry
 
 VACUUM = "vacuum.robot"
 LIVING, KITCHEN, BEDROOM = 1, 2, 3

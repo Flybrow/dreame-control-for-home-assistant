@@ -1,5 +1,59 @@
 # Changelog
 
+## 1.7.3 — 2026-12-29
+
+Follow-up to the review of the integration for HACS, then to a new full audit. Every defect was reproduced before being fixed, and now has its test.
+
+- **Before you update**:
+  - **Command refused by the robot, or left unanswered**: the Home Assistant action fails and says so, whether it is a setting, a button, a cleaning or a map change. Most of them passed for successes. An automation or a script of yours therefore stops at that step, as with any Home Assistant action; with `continue_on_error: true`, it goes on (Dreame Control's schedules already do so for the settings).
+  - **Assist**: the sentences now only control robots exposed to Assist (*Settings → Voice assistants → Expose*; vacuums are exposed by default). "Start the vacuum", "Stop the vacuum" and "Send the vacuum home" work when the robot is the only vacuum exposed, whatever the brand.
+  - **Name of the vacuum**: that of its device, only once ("Robot", no longer "Robot  Robot"). Home Assistant's voice commands now find it under that name. If you had given an area to this entity rather than to its device, Home Assistant reports it in *Settings → System → Repairs* and tells you what to do.
+  - **Map cameras**: their state is that of any camera, no longer the time of the map, which added a line to the history every few seconds during a cleaning. That time is still in the `updated_at` attribute.
+  - **`vacuum_set_obstacle_ignore` action** (ignore an obstacle): reserved for administrators when a user calls it, like the other map changes. Automations can still use it.
+  - **`vacuum_set_low_lying_area` action** removed: the robot always refused it.
+- **More responsive Home Assistant**: time zones, map icons, the list of models and Assist sentences are prepared in the background, instead of briefly blocking Home Assistant at startup or whenever a floor is added. Room settings no longer copy the whole map on every message from the robot.
+- **Connection**:
+  - An automation that updates the entities (`homeassistant.update_entity`) while the robot is out of Wi-Fi range no longer leaves it in error until the integration is reloaded.
+  - Account refused (password changed…): a robot controlled locally stays usable even after a Home Assistant restart. If it was off at that moment, sign in to the account again, or reload the integration once the robot is on.
+  - Account unreachable at startup, or map of a floor that cannot be downloaded: the entities of the floors and rooms no longer disappear, and what is missing is requested again at the next updates, then every ten minutes.
+  - Reloading, removing the robot or stopping Home Assistant: the robot is left right away. If Dreame's server did not answer, the wait could last 40 seconds. A failed load no longer leaves a connection open.
+  - Dreame, Mova and Trouver accounts: the server address is asked to your network's DNS, no longer to an outside service.
+  - Adding a robot with its address and token: an incomplete token is reported as such, and an unexpected error is no longer presented as an unreachable robot.
+- **Live map of recent robots**: it no longer loses the rest of an update (path, cleaned floor) when an obstacle is detected or a room could not be cleaned, and is read in full when the robot suggests thresholds or goes through waypoints. An obstacle or a low-lying area removed by the robot disappears at once.
+- **Privacy**:
+  - The floor plan and Wi-Fi details are no longer recorded in Home Assistant's history.
+  - The debug log and the diagnostics file, often attached to a public report, no longer contain the floor plan, the names of rooms, floors and zones, the Wi-Fi, the city, or the account identifiers hidden in file names. The map is only described there in figures.
+  - Links to the map images change every 5 minutes, as for any camera (every hour before).
+  - Downloaded map backup: the file is named after its floor and date, no longer after the identifiers of the account and robot.
+- **Entities and actions**:
+  - Vacuum: suction level and status translated in the Home Assistant dialog ("turbo" and "sleeping" were shown raw in every language).
+  - Shortcut: when the robot refused its new name, no entity was updated any more afterwards.
+  - Map restore, self-repair of the base or drying that the robot did not start: they are no longer shown in progress. After a restore left unanswered, the next one was refused.
+  - Robot controlled locally (Xiaomi Home app) that does not answer: the action says so, instead of an "unknown error".
+  - Actions that take one value per room (`vacuum_set_segment_type`, `vacuum_set_floor_material`, `vacuum_set_mop_type`, `vacuum_set_walls`): a room number written without quotes is understood. A malformed value has the whole action refused, instead of being ignored or applied in part.
+  - `vacuum.clean_area` with rooms of another floor: the action says so, instead of succeeding without the robot moving. While the map of a floor is missing, it is refused and says so, rather than possibly cleaning the rooms of another one.
+  - "Rooms have changed" repair: no longer raised by mistake at startup, and removed when the rooms are the same again (from Home Assistant 2027.1).
+  - Vacuums excluded from the target of an action (Home Assistant 2026.11): the cleaning of a named zone and the Agenda take it into account.
+  - Robot off when Home Assistant starts: the actions of the integration are known all the same. An automation running at that moment was reported as having an unknown action, to be removed.
+  - `vacuum_call_action` and `vacuum_set_property` only accept commands of the robot. Any internal function could be called by its name, even the one that cuts the connection. Their error messages give the name that was asked, no longer an internal number.
+  - About twenty actions had neither name nor description in the automation editor: they do now, in 6 languages. Dirty water channel reset: the proposed option was refused.
+  - Next cleaning: an automation with no day ticked is no longer announced, Home Assistant never starts it.
+  - Dates of the cleanings and of the map backups: in the time zone set in Home Assistant, no longer in that of the system (UTC in a container where it is not set). Those of the first and last cleaning are no longer one hour off when the clocks have changed since (summer, winter).
+  - Several robots: the limits of a setting (area before self-clean…) are those of each robot, and follow its changes.
+  - Map camera dialog: no more error when it opens. Volume: the icon is right from startup (it showed "muted").
+  - Robot removed: its notifications go with it.
+- **Interface**:
+  - Map change refused by the robot: it is said to be refused, instead of "sent, not confirmed yet".
+  - The next cleaning shown in the Agenda is the one of the "Next cleaning" sensor, for every user.
+  - Non-administrators: the Map & zones tab, empty for them, is no longer shown.
+  - Switching from Dreame Vacuum: an automation of yours containing a step copied from a Dreame Control schedule is no longer taken for one of its own. When interrupted (window closed, Home Assistant restarted), it resumes without forgetting what is left to fix; once finished, it is no longer offered. Voice aliases you had removed no longer come back. Automations that cannot be read right now (Home Assistant starting, connection lost): the card says so, and still offers to fix them.
+  - Backup to a file: refused if an automation of the robot cannot be read, instead of being incomplete without saying so. Import: additions made to a schedule in Home Assistant in the meantime are kept. Robot schedules: never rewritten from an old copy when the robot does not answer.
+  - Restoring a version of the zones: a tilted zone comes back straight, enlarged to the rectangle around it, and a message says so first. It came back lying flat, next to what it protected; this is still the case of versions kept before this update.
+  - Consumable to replace: the alert is no longer lost when no phone is chosen yet. A threshold changed in the Settings applies to the whole page at once.
+  - Connection to Home Assistant lost during an action: the error is stated clearly, instead of a code.
+  - "Update available" notice: it can be closed.
+- **Code**: the last remains of Dreame Vacuum's paid card and the unused code are gone; the map clean-up program and the table of the models, which the original driver keeps encoded, are shipped in clear. Log messages in English, like those of Home Assistant; they include the errors the original driver kept quiet about. Libraries: minimum versions stated. Licences of the map fonts added to the notices.
+
 ## 1.7.2 — 2026-12-27
 
 - **README redesigned**: shorter texts, one icon per feature (in the style of the header), installation in three steps (a direct link opens each of the first two in Home Assistant), brands and models at a glance. The details (already using Dreame Vacuum, what is tested, limitations, uninstalling, screenshots) unfold on demand.

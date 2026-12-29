@@ -52,10 +52,9 @@ limits, see the [README](README.md).
 - **Side by side**: Dreame Control can run next to Dreame Vacuum while you try
   it.
 - **Several robots** at once, with a robot selector.
-- **Diagnostics** downloadable from the device page (to report a problem).
-  Passwords and tokens are hidden, but the map is not: they contain your **floor
-  plan and room names**. Send them privately rather than attaching them to a
-  public issue.
+- **Diagnostics** downloadable from the device page, to attach to a problem
+  report. Passwords and tokens are hidden, and the map is only described in
+  figures: no floor plan, no room or zone names.
 
 ## 2. Where to show Dreame Control
 
@@ -524,18 +523,18 @@ Usable in automations and scripts (`dreame_control.*`):
 
 | Category | Actions |
 |---|---|
-| Cleaning | `vacuum_clean_segment` (rooms), `vacuum_clean_zone`, `vacuum_clean_spot`, `vacuum_goto`, `vacuum_follow_path`, `vacuum_start_shortcut`, `vacuum_remote_control_move_step` |
+| Cleaning | `vacuum_clean_segment` (rooms), `vacuum_clean_zone`, `vacuum_clean_named_zone` (your named zones), `vacuum_clean_spot`, `vacuum_goto`, `vacuum_follow_path`, `vacuum_start_shortcut`, `vacuum_remote_control_move_step` |
 | Maps | `vacuum_request_map`, `vacuum_select_map`, `vacuum_rename_map`, `vacuum_delete_map`, `vacuum_backup_map`, `vacuum_restore_map`, `vacuum_restore_map_from_file`, `vacuum_save_temporary_map`, `vacuum_discard_temporary_map`, `vacuum_replace_temporary_map` |
 | Rooms | `vacuum_rename_segment`, `vacuum_merge_segments`, `vacuum_split_segments`, `vacuum_set_cleaning_sequence`, `vacuum_set_custom_cleaning`, `vacuum_set_segment_type`, `vacuum_set_hidden_segments`, `vacuum_set_floor_material`, `vacuum_set_mop_type` |
 | Zones and objects | `vacuum_set_restricted_zone`, `vacuum_set_walls`, `vacuum_set_carpet_area`, `vacuum_set_carpet_type`, `vacuum_set_custom_carpet_cleaning`, `vacuum_set_threshold`, `vacuum_set_virtual_threshold`, `vacuum_set_furniture`, `vacuum_set_curtain`, `vacuum_set_predefined_points`, `vacuum_set_router_position` |
-| Other | `vacuum_reset_consumable`, `vacuum_rename_shortcut`, `vacuum_delete_shortcut`, `vacuum_set_obstacle_ignore`, `vacuum_install_voice_pack` |
+| Other | `vacuum_reset_consumable`, `vacuum_rename_shortcut`, `vacuum_delete_shortcut`, `vacuum_set_obstacle_ignore`, `vacuum_install_voice_pack`, `update` (refreshes a map camera) |
 | Advanced | `vacuum_set_property`, `vacuum_call_action` (direct access to the robot's properties and actions) |
 
 Home Assistant's standard actions work too: `vacuum.start`, `vacuum.pause`,
 `vacuum.stop`, `vacuum.return_to_base`, `vacuum.locate`, and
 `vacuum.clean_area`, which cleans by Home Assistant area once your areas are
-linked to the robot's rooms (rooms of another floor than the selected one: the
-action fails and says so).
+linked to the robot's rooms (rooms of another floor than the selected one, or
+map of a floor not received yet: the action fails and says so).
 
 Those that change the map or the robot deeply (Maps except `vacuum_request_map`
 and `vacuum_select_map`; renaming, merging, splitting, hiding rooms, room type
@@ -571,7 +570,10 @@ In *Settings → Devices & services → Dreame Control → Configure*:
   see the next run in the Agenda), renaming or deleting a shortcut, ignoring an
   obstacle, notifications, backups and the switch.
 - **One change at a time** per robot; refused at once when the robot is
-  **offline**; a command refused by the robot is reported as such.
+  **offline**.
+- **Command refused** by the robot, or left unanswered: it fails and says so, in
+  the interface as well as for the Home Assistant actions and entities. An
+  automation stops at that step, unless it has `continue_on_error: true`.
 - **Floor checked**: if the map changes while editing, the edit is dropped
   rather than written to the wrong map.
 - **Changed elsewhere** while editing (Dreame app, another screen): zones and
@@ -625,7 +627,9 @@ In *Settings → Devices & services → Dreame Control → Configure*:
   history wait.
 - **Account refused** (password changed…): Home Assistant asks you to sign in
   again. Meanwhile, a robot controlled locally stays usable, without its map,
-  even after a Home Assistant restart (unless "Prefer the cloud" is on).
+  even after a Home Assistant restart (unless "Prefer the cloud" is on). If it
+  was off at that moment: sign in to the account again, or reload the
+  integration once the robot is on.
 - **Progress with several passes**: the robot reports the *distinct* area
   cleaned and does its passes room by room; during a room's extra passes, the
   area no longer grows. Dreame Control keeps the number of passes requested
@@ -650,8 +654,7 @@ In *Settings → Devices & services → Dreame Control → Configure*:
   `vacuum.send_command`…) when a user calls them, directly or through a script
   they run; automations still can, and everyday actions (cleaning,
   rooms, go to a point) stay open to everyone; refused right away when the robot is offline; one at a
-  time per robot (double click, two tabs); a command refused by the robot is
-  reported as such. If the map changes while editing (another floor), the edit
+  time per robot (double click, two tabs). If the map changes while editing (another floor), the edit
   is dropped instead of being written to the wrong map. Before a merge, split or
   restore, the robot backs up its map when the model supports it (not the D10
   Plus); without a real confirmation of that backup, you choose whether to go

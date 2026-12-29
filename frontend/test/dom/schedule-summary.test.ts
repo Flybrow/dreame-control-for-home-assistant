@@ -35,6 +35,8 @@ const item = (name: string, s: SimpleSchedule | undefined, extra: Partial<RobotA
 const show = async (items: RobotAutomation[]) => {
   const el = document.createElement("dc-schedules-section") as Section;
   el.hass = {
+    config: { state: "RUNNING" },
+    connection: {},
     states: {
       "vacuum.robot": ent("vacuum.robot", "docked", { selected_map_id: 3, map_list: [3, 4] }),
       "binary_sensor.porte": ent("binary_sensor.porte", "off", { friendly_name: "Porte" }),

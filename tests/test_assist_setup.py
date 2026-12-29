@@ -1,9 +1,9 @@
-"""Phrases Assist inscrites auprès du gestionnaire de conversation : lesquelles, et quand."""
+"""Phrases Assist inscrites auprès de l'assistant vocal de Home Assistant : lesquelles, et quand.
+Avec le vrai assistant : test_assist_conversation.py."""
 
 import asyncio
-import sys
+import logging
 import threading
-from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -13,29 +13,41 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import Context
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import async_mock_service
 
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control import assist, assist_setup, assist_zones
 from custom_components.dreame_control.control.local_map import SIGNAL_ANY_UPDATED, get_local_map
 
+from tests.ha_tools import async_mock_service
 from tests.helpers import loaded_robot, robot_with_rooms
 
 
 class Conversation:
-    """Gestionnaire de conversation factice (le vrai exige les textes de toutes les intentions de HA) :
-    garde les phrases inscrites et ce qui y répond."""
+    """Déclencheurs « phrase » de Home Assistant, factices : garde les phrases inscrites et ce qui y répond."""
 
     def __init__(self):
         self.handlers = {}
         self.registrations = 0
+        self.broken = False
 
-    def register_trigger(self, sentences, callback):
-        key = tuple(sentences)
+    async def initialize(self, _hass, triggers, action, _domain, _name, log):
+        [trigger] = triggers
+        if self.broken:  # Comme Home Assistant : un message, pas d'erreur
+            log(logging.ERROR, "Got error 'pas maintenant' when setting up triggers for")
+            return None
+        assert trigger["platform"] == "conversation"
+        key = tuple(trigger["command"])
         assert key not in self.handlers
-        self.handlers[key] = callback
+        self.handlers[key] = action
         self.registrations += 1
+        await asyncio.sleep(0)
         return lambda: self.handlers.pop(key)
+
+    @staticmethod
+    async def answer(handler, text, language="fr", context=None):
+        """Réponse à une phrase, telle que Home Assistant la transmet."""
+        said = {"text": text, "language": language, "context": (context or Context()).as_dict()}
+        return (await handler({"trigger": {"user_input": said}})).conversation_response
 
     def _of(self, wanted):
         return [handler for sentences, handler in self.handlers.items() if wanted(sentences)]
@@ -60,7 +72,7 @@ class Conversation:
         for sentences, handler in list(self.handlers.items()):
             intents = hassil.Intents.from_dict({"language": language, "intents": {"t": {"data": [{"sentences": list(sentences)}]}}})
             if hassil.recognize(text, intents) is not None:
-                return await handler(SimpleNamespace(text=text, language=language, context=context), None)
+                return await self.answer(handler, text, language, context)
         return None
 
 
@@ -70,11 +82,7 @@ async def conversation(hass):
     assert await async_setup_component(hass, "homeassistant", {})
     hass.config.components.add("conversation")
     fake = Conversation()
-    package = ModuleType("homeassistant.components.conversation")
-    module = ModuleType("homeassistant.components.conversation.agent_manager")
-    module.get_agent_manager = lambda _hass: fake
-    package.agent_manager = module
-    with patch.dict(sys.modules, {package.__name__: package, module.__name__: module}):
+    with patch.object(assist_setup, "async_initialize_triggers", fake.initialize):
         yield fake
 
 
@@ -94,10 +102,11 @@ async def _add_zone(hass, entry, name):
 
 
 async def test_nothing_without_a_voice_assistant(hass):
-    """Home Assistant sans « conversation » : rien à inscrire, et rien d'importé pour rien."""
+    """Home Assistant sans « conversation » : rien à inscrire."""
     loaded_robot(hass, robot_with_rooms({4: "Cuisine"}))
-    with patch.dict(sys.modules, {"homeassistant.components.conversation": None}):
+    with patch.object(assist_setup, "async_initialize_triggers", side_effect=AssertionError("phrases inscrites")):
         assert assist_setup.async_setup_assist(hass) is None
+        await hass.async_block_till_done()
 
 
 async def test_general_orders(hass, conversation):
@@ -110,7 +119,8 @@ async def test_general_orders(hass, conversation):
     assert await conversation.say("stop the robot", language="en") == "Vacuum stopped."
     assert await conversation.say("renvoie-le à la base", language="fr-FR") == "Retour à la base."
     assert {s: [c.data for c in found] for s, found in calls.items()} == dict.fromkeys(calls, [{"entity_id": "vacuum.robot"}])
-    assert calls["start"][0].context is spoken
+    sent = calls["start"][0].context
+    assert (sent, sent.user_id) == (spoken, "u1")
     unregister()
     assert conversation.handlers == {}
 
@@ -199,7 +209,7 @@ async def test_room_sentence_cleans_the_rooms(hass, conversation):
     spoken = Context(user_id="u1")
     assert await conversation.say("Nettoie la cuisine et le séjour deux fois", context=spoken) == "C'est parti : Cuisine, Séjour."
     assert [c.data for c in clean] == [{"entity_id": "vacuum.robot", "segments": [4, 5], "repeats": 2}]
-    assert clean[0].context is spoken
+    assert (clean[0].context, clean[0].context.user_id) == (spoken, "u1")
     unregister()
 
 
@@ -216,8 +226,8 @@ async def test_zone_sentence_cleans_the_zone(hass, conversation):
         async for _ in _add_zone(hass, entry, "Canapé"):
             assert await conversation.say("nettoie la zone canapé deux fois", context=spoken) == "C'est parti : zone Canapé."
             [on_zone] = conversation.zones("Canapé")
-            said = SimpleNamespace(text="clean the sofa zone", language="en", context=spoken)
-            assert await on_zone(said, None) == "I can't find the zone “sofa”."
+            unknown = await conversation.answer(on_zone, "clean the sofa zone", "en")
+            assert unknown == "I can't find the zone “sofa”."
     assert calls == [(entry.entry_id, ["Canapé"], 2, spoken)]
     unregister()
 
@@ -234,8 +244,7 @@ async def test_unreachable_robot_is_never_announced_as_started(hass, conversatio
     else:
         hass.states.async_remove("vacuum.robot")
     unregister = await _setup(hass)
-    said = SimpleNamespace(text="nettoie la cuisine", language="fr", context=None)
-    answers = {await handler(said, None) for handler in conversation.handlers.values()}
+    answers = {await conversation.answer(handler, "nettoie la cuisine") for handler in conversation.handlers.values()}
     unregister()
     assert answers == {"L'aspirateur est injoignable : la commande n'est pas partie."}
     assert sent == [[], [], [], []]
@@ -275,11 +284,11 @@ async def test_unreadable_names_are_not_registered(hass, conversation):
 # --- Une seule mise à jour à la fois -------------------------------------------------------
 
 
-def _phrases(hass, conversation, wanted):
-    async def handler(_user_input, _result):
+def _phrases(hass, wanted):
+    async def answer(_text, _lang, _context):
         return "ok"
 
-    return assist_setup.Phrases(hass, conversation, handler, wanted)
+    return assist_setup.Phrases(hass, answer, wanted)
 
 
 async def test_requests_during_a_refresh_run_once_more(hass, conversation):
@@ -293,7 +302,7 @@ async def test_requests_during_a_refresh_run_once_more(hass, conversation):
             await release.wait()
         return [f"nettoie {n}" for n in names]
 
-    phrases = _phrases(hass, conversation, wanted)
+    phrases = _phrases(hass, wanted)
     phrases.refresh()
     names.append("bureau")
     phrases.refresh()
@@ -314,12 +323,52 @@ async def test_nothing_is_registered_after_the_end(hass, conversation):
         await release.wait()
         return ["nettoie canapé"]
 
-    phrases = _phrases(hass, conversation, wanted)
+    phrases = _phrases(hass, wanted)
     phrases.refresh()
     phrases.close()
     release.set()
     await hass.async_block_till_done()
     assert conversation.handlers == {}
+
+
+@pytest.mark.parametrize("turns", range(6))
+async def test_end_during_a_registration_leaves_nothing(hass, conversation, turns):
+    """Dernier robot retiré pendant que Home Assistant inscrit les phrases : elles ne restent pas."""
+
+    async def wanted():
+        return ["nettoie canapé"]
+
+    with patch.object(assist_setup, "sentences_compile", return_value=True):
+        phrases = _phrases(hass, wanted)
+        with patch.object(hass, "async_add_executor_job", new=lambda function, *args: asyncio.sleep(0, function(*args))):
+            phrases.refresh()
+            for _ in range(turns):
+                await asyncio.sleep(0)
+            phrases.close()
+            await hass.async_block_till_done()
+    assert conversation.handlers == {}
+
+
+async def test_failed_registration_is_tried_again(hass, conversation, caplog):
+    """Phrases refusées par Home Assistant : dites une fois au journal, reprises aux demandes suivantes même
+    inchangées."""
+
+    async def wanted():
+        return ["nettoie canapé"]
+
+    phrases = _phrases(hass, wanted)
+    conversation.broken = True
+    for _ in range(3):
+        phrases.refresh()
+        await hass.async_block_till_done()
+    assert conversation.handlers == {}
+    messages = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert messages == ["Got error 'pas maintenant' when setting up triggers for", "Assist sentences not updated"]
+    conversation.broken = False
+    phrases.refresh()
+    await hass.async_block_till_done()
+    assert list(conversation.handlers) == [("nettoie canapé",)]
+    phrases.close()
 
 
 async def test_failed_refresh_is_logged_once_and_retried(hass, conversation, caplog):
@@ -332,12 +381,12 @@ async def test_failed_refresh_is_logged_once_and_retried(hass, conversation, cap
             raise OSError("zones illisibles")
         return ["nettoie canapé"]
 
-    phrases = _phrases(hass, conversation, wanted)
+    phrases = _phrases(hass, wanted)
     for _ in range(3):
         phrases.refresh()
         await hass.async_block_till_done()
     assert conversation.handlers == {}
-    assert sum("phrases Assist non mises à jour" in r.getMessage() for r in caplog.records) == 1
+    assert sum("Assist sentences not updated" in r.getMessage() for r in caplog.records) == 1
     broken = False
     phrases.refresh()
     await hass.async_block_till_done()

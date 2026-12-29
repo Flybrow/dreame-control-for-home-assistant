@@ -29,7 +29,7 @@ async def test_unexpected_error_logged_with_traceback_expected_without(caplog):
         await buggy(SimpleNamespace(), connection, {"id": 1, "type": "dreame_control/rooms/edit"})
         await refused(SimpleNamespace(), connection, {"id": 2, "type": "dreame_control/rooms/edit"})
     assert connection.errors == [(1, "failed", "'segments'"), (2, "busy", "Robot busy")]
-    bug = [r for r in caplog.records if "a échoué" in r.getMessage()]
+    bug = [r for r in caplog.records if "failed" in r.getMessage()]
     assert len(bug) == 1 and bug[0].exc_info and bug[0].exc_info[0] is KeyError
 
 
@@ -42,5 +42,5 @@ async def test_expected_failure_logged_on_one_line(caplog):
 
     with caplog.at_level(logging.WARNING):
         await offline(SimpleNamespace(), Connection(), {"id": 1, "type": "dreame_control/maps/action"})
-    record = next(r for r in caplog.records if "a échoué" in r.getMessage())
+    record = next(r for r in caplog.records if "failed" in r.getMessage())
     assert not record.exc_info

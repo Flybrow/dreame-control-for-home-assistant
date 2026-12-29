@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from unittest.mock import patch
 
 import pytest
+from homeassistant.components.vacuum import StateVacuumEntity
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 
@@ -38,6 +39,12 @@ def _said_to_have_changed(hass, coordinator):
     return ir.async_get(hass).async_get_issue("vacuum", f"segments_changed_{entity.id}") is not None
 
 
+def _receive(maps, floors):
+    """Étages enregistrés, rangés comme le pilote les range."""
+    maps._saved_map_data = floors
+    maps._refresh_map_list()
+
+
 async def test_rooms_not_received_yet_are_not_a_change(hass):
     """Démarrage de HA : les cartes arrivent après les réglages, l'étage courant avant les autres. HA
     demandait d'associer de nouveau les pièces, et la demande restait jusqu'au redémarrage suivant."""
@@ -45,15 +52,36 @@ async def test_rooms_not_received_yet_are_not_a_change(hass):
         maps = robot._map_manager
         maps._map_list_object_name = "ali/liste"
         saved = maps._saved_map_data
-        maps._saved_map_data = {}
+        _receive(maps, {})
         assert not _said_to_have_changed(hass, coordinator)
-        maps._saved_map_data = {1: saved[1]}
+        _receive(maps, {1: saved[1]})
         assert not _said_to_have_changed(hass, coordinator)
-        maps._saved_map_data, maps._need_map_list_request = saved, False
+        _receive(maps, saved)
+        maps._need_map_list_request, maps._saved_maps_complete = False, True
         assert not _said_to_have_changed(hass, coordinator)
         # Vrai changement : une pièce de moins.
-        maps._saved_map_data = {1: floor(1, 2), 2: saved[2]}
+        _receive(maps, {1: floor(1, 2), 2: saved[2]})
         assert _said_to_have_changed(hass, coordinator)
+
+
+async def test_rooms_that_came_back_end_the_repair(hass, monkeypatch):
+    """Pièces de nouveau celles de l'association (carte restaurée) : rien n'est plus à réparer. HA sait retirer sa
+    demande depuis la 2027.1 ; avant, elle reste jusqu'au redémarrage."""
+
+    def delete(entity):
+        ir.async_delete_issue(entity.hass, "vacuum", f"segments_changed_{entity.registry_entry.id}")
+
+    if not hasattr(StateVacuumEntity, "async_delete_segments_issue"):
+        monkeypatch.setattr(StateVacuumEntity, "async_delete_segments_issue", delete, raising=False)
+    async with _associated(hass) as (coordinator, robot):
+        maps = robot._map_manager
+        saved = maps._saved_map_data
+        _receive(maps, {1: floor(1, 2), 2: saved[2]})
+        assert _said_to_have_changed(hass, coordinator)
+        _receive(maps, {})
+        assert _said_to_have_changed(hass, coordinator), "cartes pas encore lues : rien ne dit que c'est réparé"
+        _receive(maps, saved)
+        assert not _said_to_have_changed(hass, coordinator)
 
 
 async def test_new_map_waiting_for_a_decision_is_not_a_change(hass):

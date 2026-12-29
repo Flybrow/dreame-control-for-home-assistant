@@ -3,10 +3,11 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dreame_control import control
 from custom_components.dreame_control.const import DOMAIN
+
+from .ha_tools import MockConfigEntry
 
 
 def _entry(hass):
@@ -21,7 +22,7 @@ async def test_unreadable_settings_do_not_fail_the_entry(hass, caplog):
     entry = _entry(hass)
     with patch.object(control, "async_load_settings", side_effect=ValueError("fichier illisible")):
         await control.async_setup_entry_control(hass, entry)
-    assert "notifications non préparées" in caplog.text
+    assert "Notifications not set up" in caplog.text
 
 
 async def test_notifier_failure_does_not_prevent_assist(hass):
@@ -137,7 +138,7 @@ async def test_assist_failure_does_not_fail_the_entry(hass, caplog):
     entry.runtime_data = SimpleNamespace(device=SimpleNamespace(mac="aa:bb"), async_add_listener=lambda _cb: lambda: None)
     with patch.object(control, "async_setup_assist", side_effect=RuntimeError("conversation absente")):
         await control.async_setup_entry_control(hass, entry)
-    assert "phrases Assist non préparées" in caplog.text
+    assert "Assist sentences not set up" in caplog.text
     assert "conversation absente" in caplog.text
     assert control.DATA_ASSIST not in hass.data
     assert entry.entry_id in hass.data[control.DATA_NOTIFIERS]

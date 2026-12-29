@@ -20,6 +20,7 @@ def patch_camera() -> None:
             "camera.py",
             2,
         )
+        t = drop(t, "camera.py", "async_unload_entry")  # HA ne l'appelle que pour l'intégration
         # Une seule inscription des vues, même avec plusieurs appareils.
         t = replace_once(
             t,
@@ -31,7 +32,15 @@ def patch_camera() -> None:
             "        hass.http.register_view(CameraObstacleView(camera))",
             "camera.py",
         )
-        for change in (our_cameras_only, usual_tokens, prepared_like_any_camera, drawn_on_demand, live_map_in_reach):
+        for change in (
+            our_cameras_only,
+            numbers_from_one,
+            usual_tokens,
+            prepared_like_any_camera,
+            state_of_any_camera,
+            drawn_on_demand,
+            live_map_in_reach,
+        ):
             t = change(t)
         return t
 
@@ -71,6 +80,33 @@ def our_cameras_only(t: str) -> str:
     if count != 4 or views.count("    async def handle(self, request: web.Request, camera: Camera) -> web.Response:\n") != count:
         fail("camera.py : vues HTTP inattendues")
     return head + views.replace("(CameraView):\n", "(MapCameraView):\n").replace("    async def handle(", "    async def serve(")
+
+
+def numbers_from_one(t: str) -> str:
+    """Numéro d'un nettoyage ou d'une version de la carte, dans l'adresse : des chiffres, à partir de 1. Autre
+    chose donnait une erreur 500 et sa trace au journal, et « 0 » la plus ancienne version."""
+    where = "camera.py"
+    t = replace_once(
+        t,
+        "class CameraObstacleView(MapCameraView):\n",
+        "def asked_number(request: web.Request) -> int:\n"
+        '    """Number of a cleaning, or of a version of the map: 1 is the first. Anything else does not exist."""\n'
+        '    number = request.query.get("index", "1")\n'
+        '    if not re.fullmatch("[1-9][0-9]{0,5}", number):\n'
+        "        raise web.HTTPNotFound()\n"
+        "    return int(number)\n"
+        "\n\n"
+        "class CameraObstacleView(MapCameraView):\n",
+        where,
+    )
+    t = replace_once(
+        t,
+        '            result = await camera.history_map_image(\n                request.query.get("index", 1),\n',
+        "            result = await camera.history_map_image(\n                asked_number(request),\n",
+        where,
+    )
+    t = replace_once(t, '        index = request.query.get("index", 1)\n', "        index = asked_number(request)\n", where)
+    return replace_once(t, "from enum import IntEnum\nimport time\n", "from enum import IntEnum\nimport re\nimport time\n", where)
 
 
 def usual_tokens(t: str) -> str:
@@ -123,6 +159,50 @@ def prepared_like_any_camera(t: str) -> str:
     )
 
 
+def state_of_any_camera(t: str) -> str:
+    """État laissé à Home Assistant, qui se le réserve (`Camera.state`) : au repos, ou indisponible sans
+    carte à montrer. L'amont y mettait l'heure de la carte : pendant un nettoyage, un état de plus toutes les
+    quelques secondes dans l'historique et le journal d'activité. L'heure reste dans l'attribut `updated_at`."""
+    where = "camera.py"
+    shown = "map_data and self.device.cloud_connected and (self.map_index > 0 or self.device.status.located)"
+    dated = (
+        "            if map_data.last_updated:\n"
+        "                self._state = datetime.fromtimestamp(int(map_data.last_updated))\n"
+        "            elif map_data.timestamp_ms:\n"
+        "                self._state = datetime.fromtimestamp(int(map_data.timestamp_ms / 1000))\n"
+    )
+    active = "            self._device_active = self.device.status.active\n"
+    for old, new in (
+        ("        self._attr_is_streaming = True\n", ""),
+        ("        self.map_index = map_index\n        self._state = STATE_UNAVAILABLE\n", "        self.map_index = map_index\n"),
+        (
+            f"        if {shown}:\n{dated}            else:\n                self._state = datetime.now()\n\n",
+            f"        if {shown}:\n",
+        ),
+        (
+            "            self.update()\n            self._state = STATE_UNAVAILABLE\n        self.async_write_ha_state()\n",
+            "            self.update()\n        self.async_write_ha_state()\n",
+        ),
+        (f"        if {shown}:\n{active}{dated}\n", f"        if {shown}:\n{active}"),
+        (
+            "        elif not self._default_map:\n            self._state = STATE_UNAVAILABLE\n",
+            "        elif not self._default_map:\n",
+        ),
+        (
+            "or (self._default_map != False and self._state != STATE_UNAVAILABLE):\n",
+            "or (self._default_map != False and self.available):\n",
+        ),
+        (
+            '        """Return True if entity is available."""\n        return True\n',
+            '        """The map of the robot is known, and up to date."""\n'
+            "        map_data = self._map_data\n"
+            f"        return bool({shown})\n",
+        ),
+    ):
+        t = replace_once(t, old, new, where)
+    return drop(t, where, "DreameVacuumCameraEntity.state")
+
+
 def drawn_on_demand(t: str) -> str:
     """Image d'attente, et carte floutée d'un robot déconnecté : dessinées quand un écran les demande,
     dans l'exécuteur. Elles l'étaient dans la boucle d'événements : la première au chargement, la
@@ -145,10 +225,8 @@ def drawn_on_demand(t: str) -> str:
     t = drop(t, "camera.py", "DreameVacuumCameraEntity.__del__")
     t = replace_once(
         t,
-        "            self._state = STATE_UNAVAILABLE\n"
-        "            self._image = self._default_map_image\n",
-        "            self._state = STATE_UNAVAILABLE\n"
-        "            self._image = None  # Drawn on demand (async_camera_image)\n",
+        "        elif not self._default_map:\n            self._image = self._default_map_image\n",
+        "        elif not self._default_map:\n            self._image = None  # Drawn on demand (async_camera_image)\n",
         "camera.py",
     )
     t = replace_once(

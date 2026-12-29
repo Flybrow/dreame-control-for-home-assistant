@@ -17,7 +17,8 @@
       "no_devices": "Aucun appareil compatible n'a été trouvé sur ce compte pour le pays sélectionné.{devices}",
       "2fa_send_failed": "Échec de l'envoi du code de vérification. Veuillez réessayer.",
       "2fa_limit_reached": "La limite quotidienne d'envoi de codes de vérification a été atteinte. Veuillez réessayer demain.",
-      "2fa_cooldown_active": "Trop de requêtes consécutives. Veuillez patienter quelques minutes avant de réessayer."
+      "2fa_cooldown_active": "Trop de requêtes consécutives. Veuillez patienter quelques minutes avant de réessayer.",
+      "unknown": "Erreur inattendue : le détail est dans le journal de Home Assistant."
     },
     "step": {
       "user": {
@@ -3021,7 +3022,7 @@
       "message": "Les pièces à nettoyer sont sur un autre étage que celui sélectionné sur le robot."
     },
     "rooms_floor_unknown": {
-      "message": "L'étage du robot n'est pas connu (carte pas encore reçue, ou nouvelle carte en attente d'une décision) : aucune pièce n'a été lancée."
+      "message": "L'étage du robot n'est pas connu (carte d'un étage pas encore reçue, ou nouvelle carte en attente d'une décision) : aucune pièce n'a été lancée."
     }
   }
 }

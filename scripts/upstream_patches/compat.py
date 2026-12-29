@@ -151,6 +151,14 @@ CHANGES = {
     ),
     "diagnostics.py": (
         (
+            '    component = (hass.data.get("entity_components") or {}).get(Platform.VACUUM)\n',
+            "    component = hass.data.get(DATA_COMPONENT)\n",
+        ),
+        (
+            "from homeassistant.config_entries import ConfigEntry\n",
+            "from homeassistant.components.vacuum import DATA_COMPONENT\nfrom homeassistant.config_entries import ConfigEntry\n",
+        ),
+        (
             "from homeassistant.helpers import entity_registry as er\n",
             "from homeassistant.helpers import entity_registry as er\n"
             "from homeassistant.helpers.device_registry import DeviceEntry\n",

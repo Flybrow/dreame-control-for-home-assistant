@@ -7,10 +7,11 @@ from aiohttp.web_request import FileField
 from homeassistant.components.image_upload import ImageStorageCollection
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from PIL import Image
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control import local_map as local_map_api
+
+from .ha_tools import MockConfigEntry
 
 IMG_A = "a" * 32
 IMG_B = "b" * 32
@@ -345,7 +346,7 @@ async def test_failed_image_deletion_does_not_block(hass, caplog):
     await local.async_set_background(1, background())
     await local.async_set_background(1, None)
     assert await local.async_floors() == {}
-    assert f"image de fond {IMG_A} non supprimée : disque plein" in caplog.text
+    assert f"Background image {IMG_A} not deleted: disque plein" in caplog.text
 
 
 async def test_zone_changes_reach_the_voice_sentences(hass):

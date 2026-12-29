@@ -3,9 +3,6 @@
 from __future__ import annotations
 from typing import Any
 import re
-import zlib
-import base64
-import json
 import voluptuous as vol
 from collections.abc import Mapping
 from homeassistant.const import (
@@ -32,7 +29,8 @@ from homeassistant.config_entries import (
     OptionsFlow,
 )
 
-from .dreame import DreameVacuumProtocol, MAP_COLOR_SCHEME_LIST, MAP_ICON_SET_LIST, DEVICE_INFO, VERSION
+from .dreame import DreameVacuumProtocol, MAP_COLOR_SCHEME_LIST, MAP_ICON_SET_LIST, load_device_info, VERSION
+from .dreame.exceptions import DeviceException
 from .const import (
     DOMAIN,
     CONF_NOTIFY,
@@ -51,6 +49,7 @@ from .const import (
     CONF_VERSION,
     MAP_OBJECTS,
     NOTIFICATION,
+    LOGGER,
 )
 
 COLOR_SCHEME_KEYS = {name.lower().replace(" ", "_"): name for name in MAP_COLOR_SCHEME_LIST}
@@ -192,8 +191,8 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
         if self.protocol is not None:
             try:
                 self.protocol.disconnect()
-            except:
-                pass
+            except Exception:
+                LOGGER.debug("Error while disconnecting", exc_info=True)
             self.protocol = None
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
@@ -242,7 +241,7 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
     async def async_step_connect(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Connect to a Dreame Vacuum device."""
         error = None
-        if self.prefer_cloud or (self.token and len(self.token) == 32):
+        if (self.prefer_cloud and self.username) or re.fullmatch("[0-9a-fA-F]{32}", self.token or ""):
             try:
                 if (
                     self.account_type != ACCOUNT_TYPE_DREAME
@@ -270,8 +269,12 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
                         self.model = info["model"]
 
                     self.protocol.disconnect()
-            except:
+            except (DeviceException, OSError) as ex:
+                LOGGER.debug("Connection failed: %s", ex)
                 error = "cannot_connect"
+            except Exception:
+                LOGGER.exception("Unexpected error while connecting")
+                error = "unknown"
             else:
                 if self.reauth:
                     entry = self._get_reauth_entry()
@@ -331,7 +334,7 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
             self._async_abort_entries_match(user_input)
 
             self.host = user_input[CONF_HOST]
-            self.token = user_input[CONF_TOKEN]
+            self.token = user_input[CONF_TOKEN].strip()
             self.mac = None
             return await self.async_step_connect()
         elif error:
@@ -728,7 +731,7 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
     def load_devices(self):
         if self.models is None:
             models = {}
-            device_info = json.loads(zlib.decompress(base64.b64decode(DEVICE_INFO), zlib.MAX_WBITS | 32))
+            device_info = load_device_info()
             for k in device_info[3]:
                 info = device_info[0][device_info[3][k]]
                 if info:

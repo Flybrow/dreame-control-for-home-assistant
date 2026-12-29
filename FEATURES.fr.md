@@ -53,10 +53,10 @@ l'installation et les limites connues, voir le [README](README.fr.md).
 - **Cohabitation** : Dreame Control peut tourner à côté de Dreame Vacuum le
   temps de l'essayer.
 - **Plusieurs robots** gérés en même temps, avec un sélecteur de robot.
-- **Diagnostics** téléchargeables depuis la page de l'appareil (pour signaler
-  un problème). Mots de passe et jetons y sont masqués, mais pas la carte :
-  **plan du logement et noms des pièces** s'y trouvent. À envoyer en privé
-  plutôt qu'à joindre à un signalement public.
+- **Diagnostics** téléchargeables depuis la page de l'appareil, à joindre à un
+  signalement de problème. Mots de passe et jetons y sont masqués, et la carte
+  n'y est décrite qu'en chiffres : ni plan du logement, ni noms des pièces ou
+  des zones.
 
 ## 2. Où afficher Dreame Control
 
@@ -561,18 +561,18 @@ Utilisables dans les automatisations et scripts (`dreame_control.*`) :
 
 | Catégorie | Actions |
 |---|---|
-| Nettoyage | `vacuum_clean_segment` (pièces), `vacuum_clean_zone`, `vacuum_clean_spot`, `vacuum_goto`, `vacuum_follow_path`, `vacuum_start_shortcut`, `vacuum_remote_control_move_step` |
+| Nettoyage | `vacuum_clean_segment` (pièces), `vacuum_clean_zone`, `vacuum_clean_named_zone` (vos zones nommées), `vacuum_clean_spot`, `vacuum_goto`, `vacuum_follow_path`, `vacuum_start_shortcut`, `vacuum_remote_control_move_step` |
 | Cartes | `vacuum_request_map`, `vacuum_select_map`, `vacuum_rename_map`, `vacuum_delete_map`, `vacuum_backup_map`, `vacuum_restore_map`, `vacuum_restore_map_from_file`, `vacuum_save_temporary_map`, `vacuum_discard_temporary_map`, `vacuum_replace_temporary_map` |
 | Pièces | `vacuum_rename_segment`, `vacuum_merge_segments`, `vacuum_split_segments`, `vacuum_set_cleaning_sequence`, `vacuum_set_custom_cleaning`, `vacuum_set_segment_type`, `vacuum_set_hidden_segments`, `vacuum_set_floor_material`, `vacuum_set_mop_type` |
 | Zones et objets | `vacuum_set_restricted_zone`, `vacuum_set_walls`, `vacuum_set_carpet_area`, `vacuum_set_carpet_type`, `vacuum_set_custom_carpet_cleaning`, `vacuum_set_threshold`, `vacuum_set_virtual_threshold`, `vacuum_set_furniture`, `vacuum_set_curtain`, `vacuum_set_predefined_points`, `vacuum_set_router_position` |
-| Divers | `vacuum_reset_consumable`, `vacuum_rename_shortcut`, `vacuum_delete_shortcut`, `vacuum_set_obstacle_ignore`, `vacuum_install_voice_pack` |
+| Divers | `vacuum_reset_consumable`, `vacuum_rename_shortcut`, `vacuum_delete_shortcut`, `vacuum_set_obstacle_ignore`, `vacuum_install_voice_pack`, `update` (actualise une caméra de carte) |
 | Avancé | `vacuum_set_property`, `vacuum_call_action` (accès direct aux propriétés et actions du robot) |
 
 Les actions standard de Home Assistant marchent aussi : `vacuum.start`,
 `vacuum.pause`, `vacuum.stop`, `vacuum.return_to_base`, `vacuum.locate`, et
 `vacuum.clean_area`, qui nettoie selon vos pièces de Home Assistant une fois
-associées à celles du robot (pièces d'un autre étage que celui sélectionné :
-l'action échoue et le dit).
+associées à celles du robot (pièces d'un autre étage que celui sélectionné, ou
+carte d'un étage pas encore reçue : l'action échoue et le dit).
 
 Celles qui modifient la carte ou le robot en profondeur (Cartes sauf
 `vacuum_request_map` et `vacuum_select_map` ; renommer, fusionner, diviser,
@@ -612,8 +612,11 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
   dans l'Agenda), renommer ou supprimer un raccourci, ignorer un obstacle,
   notifications, sauvegardes et bascule.
 - **Une modification à la fois** par robot ; refusée tout de suite si le robot
-  est **hors ligne** ; une commande refusée par le robot est signalée comme
-  telle.
+  est **hors ligne**.
+- **Commande refusée** par le robot, ou restée sans réponse : elle échoue et le
+  dit, dans l'interface comme pour les actions et les entités de Home
+  Assistant. Une automatisation s'arrête à cette étape, sauf avec
+  `continue_on_error: true`.
 - **Étage vérifié** : si la carte change pendant l'édition, l'édition est
   abandonnée plutôt qu'écrite sur la mauvaise carte.
 - **Modifiée ailleurs** pendant l'édition (appli Dreame, autre écran) : les
@@ -670,7 +673,8 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
 - **Compte refusé** (mot de passe changé…) : Home Assistant demande de se
   reconnecter. En attendant, un robot commandé en local reste utilisable, sans
   sa carte, même après un redémarrage de Home Assistant (sauf si « Préférer le
-  cloud » est activé).
+  cloud » est activé). S'il était éteint à ce moment-là : se reconnecter au
+  compte, ou recharger l'intégration une fois le robot allumé.
 - **Progression avec plusieurs passages** : le robot annonce la surface
   *distincte* nettoyée et fait ses passages pièce par pièce ; pendant les
   passages supplémentaires d'une pièce, la surface ne bouge plus. Dreame
@@ -699,7 +703,7 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
   peuvent toujours, et les actions de tous les jours (nettoyer, pièces, aller
   à un point) restent ouvertes à tous ; refusées tout de suite si le
   robot est hors ligne ; une seule à la fois par robot (double clic, deux
-  onglets) ; une commande refusée par le robot est signalée comme telle. Si la
+  onglets). Si la
   carte change pendant l'édition (autre étage), l'édition est abandonnée plutôt
   qu'écrite sur la mauvaise carte. Avant une fusion, une division ou une
   restauration, la carte est sauvegardée par le robot quand le modèle le permet

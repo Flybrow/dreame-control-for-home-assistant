@@ -39,12 +39,13 @@ afterEach(() => {
 it("bascule faite : la page est prévenue (entités renommées), sinon elle viserait les anciens identifiants", async () => {
   vi.stubGlobal("confirm", () => true);
   const { el, run } = await mount(async () => []);
-  // Écouté au-dessus de la carte, comme le fait la vue (DevicesController).
+  // Écouté sur la page, comme le font chaque carte (DevicesController) et la fenêtre.
   const changed = vi.fn();
-  document.body.addEventListener(DEVICES_CHANGED, changed, { once: true });
+  window.addEventListener(DEVICES_CHANGED, changed);
   run().click();
   await settle(el, 10);
   expect(changed).toHaveBeenCalledTimes(1);
+  window.removeEventListener(DEVICES_CHANGED, changed);
 });
 
 it("registre pas encore lu : bascule pas encore proposée (appareil Dreame Vacuum inconnu)", async () => {

@@ -21,13 +21,15 @@ sont les bienvenus dans les [issues](https://github.com/Flybrow/dreame-control-f
   (types, tests de l'interface avec Vitest — dont des tests de composants dans
   un DOM, `frontend/test/dom/` — et leur couverture, bundle à jour, analyse statique ruff, tests
   pytest ; `CHECK_SYNC=1` ajoute le contrôle du code amont généré).
-  Le CI fait de même, plus hassfest et la validation HACS, avec les tests Python sur la version minimale annoncée
-  (2026.10) et sur la plus récente que l'outil de test de Home Assistant
-  propose (il suit HA avec retard), charge l'intégration avec la **dernière**
-  version publiée de Home Assistant (`scripts/import_check.py`, qui échoue si pip n'a pas pu installer cette
-  dernière version), et vérifie que
-  le code amont généré correspond au script de synchro ; il tourne aussi chaque
-  semaine sans nouveau commit.
+  Pour les tests Python : `pip install -r requirements_test.txt pytest-homeassistant`, qui installe aussi Home
+  Assistant, puis `pip install $(python scripts/import_check.py --conversation)` pour ceux des commandes
+  vocales (ignorés sans cela).
+  Le CI fait de même, plus hassfest et la validation HACS, avec les tests Python
+  sur la **dernière** version publiée de Home Assistant et sur la version
+  minimale annoncée (2026.10). Il charge aussi l'intégration avec cette dernière
+  version et les seules bibliothèques annoncées (`scripts/import_check.py`), et
+  vérifie que le code amont généré correspond au script de synchro ; il tourne
+  aussi chaque semaine sans nouveau commit.
   Couverture des tests : `npm run coverage` (dans `frontend/`) affiche celle de
   l'interface par fichier, `pytest --cov` celle du serveur (code propre au
   projet, pas le code amont généré) ; `scripts/check.sh` et le CI échouent sous

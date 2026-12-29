@@ -20,13 +20,15 @@ Build, tests and checks. For the features, see the [README](README.md) and
 - **Checks**: `scripts/check.sh` runs the local checks (types, interface tests
   with Vitest — including component tests in a DOM, `frontend/test/dom/` — and
   their coverage, bundle up to date, ruff static analysis, pytest; `CHECK_SYNC=1`
-  adds the generated upstream code check). CI does the same, plus hassfest and
-  HACS validation,
-  with the Python tests on the announced minimum version (2026.10) and on the
-  newest one the Home Assistant test tooling offers (it lags behind HA), loads
-  the integration with the **latest** Home Assistant release
-  (`scripts/import_check.py`, which fails if pip could not install that latest
-  release), and checks that the generated upstream code
+  adds the generated upstream code check). For the Python tests:
+  `pip install -r requirements_test.txt pytest-homeassistant`, which also
+  installs Home Assistant, then
+  `pip install $(python scripts/import_check.py --conversation)` for those of the
+  voice commands (skipped without it). CI does the same, plus hassfest and HACS validation,
+  with the Python tests on the **latest** Home Assistant release and on the
+  announced minimum version (2026.10). It also loads the integration with that
+  latest release and only the libraries it declares
+  (`scripts/import_check.py`), and checks that the generated upstream code
   matches the sync script; it also runs weekly without new commits.
   Test coverage: `npm run coverage` (in `frontend/`) shows the interface's per
   file, `pytest --cov` the server's (project code only, not the generated

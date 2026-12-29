@@ -1,13 +1,17 @@
 """Transformations du code amont (scripts/sync_upstream.py) vérifiées sur le code généré."""
 
+import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.components import persistent_notification
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.coordinator import DreameVacuumDataUpdateCoordinator
+
+from .ha_tools import MockConfigEntry, async_capture_events
 
 
 def _coordinator(not_performed: bool):
@@ -81,23 +85,6 @@ def test_dust_notification_not_recreated_at_startup():
     fake._remove_persistent_notification.assert_called_once()
 
 
-def test_restricted_zone_passes_acknowledgement_callback():
-    # Zones : le rappel d'accusé de réception est transmis à l'envoi asynchrone amont
-    # (sans lui, Dreame Control ne pourrait pas savoir si le robot a accepté les zones).
-    from custom_components.dreame_control.dreame.device import DreameVacuumDevice
-
-    sent = []
-    fake = SimpleNamespace(
-        _map_manager=None,
-        status=SimpleNamespace(current_map=None),
-        update_map_data_async=lambda payload, cb=None: sent.append((payload, cb)),
-    )
-    marker = object()
-    DreameVacuumDevice.set_restricted_zone(fake, [], [[0, 0, 1, 1]], [], marker)
-    assert sent and sent[0][1] is marker
-    assert sent[0][0] == {"vw": {"line": [], "rect": [[0, 0, 1, 1]], "mop": []}}
-
-
 def test_restore_without_robot_answer_raises_a_real_refusal():
     # Sans réponse du robot, l'amont lisait response[0] sur None (TypeError illisible) :
     # la restauration lève maintenant son vrai refus, et l'état de restauration est rétabli.
@@ -125,7 +112,7 @@ def test_restore_without_robot_answer_raises_a_real_refusal():
         with pytest.raises(InvalidActionException) as err:
             DreameVacuumDevice.restore_map_from_file(fake, "https://example.invalid/map", 3)
         assert err.value.translation_key == "map_recovery_failed"
-        assert err.value.translation_placeholders == {"error": "no response"}
+        assert err.value.translation_placeholders == {"error": "no answer"}
         # Statut « en cours » posé puis remis à sa valeur d'avant.
         assert update_property.call_args_list[-1].args == (DreameVacuumProperty.MAP_RECOVERY_STATUS, 0, False)
 
@@ -328,3 +315,49 @@ def test_one_cleaning_end_is_announced_once():
         assert fake._create_persistent_notification.call_count == 1
         assert f"{area} m² en 25 min" in fake._create_persistent_notification.call_args.args[0]
         assert len(ends()) == 1
+
+
+@pytest.mark.parametrize(
+    ("shown", "warning", "state"),
+    [
+        ("_has_warning", "warning", "has_warning"),
+        ("_low_water", "low_water", "low_water"),
+        ("_drainage_status", "drainage_status", "draining_complete"),
+    ],
+)
+async def test_warning_dismissed_in_home_assistant_is_forgotten_by_the_robot(hass, shown, warning, state):
+    """Avertissement retiré de la cloche (seul, ou avec tous les autres messages) : le robot l'oublie aussi.
+    Pas quand un autre message est retiré."""
+    coordinator, device = _real_coordinator(hass)
+    device.mac = "AA:BB"
+    setattr(device.status, state, False)
+    for remove in (persistent_notification.async_dismiss, lambda hass, _id: persistent_notification.async_dismiss_all(hass)):
+        device.clear_warning.reset_mock()
+        setattr(coordinator, shown, True)
+        for notification_id in ("autre", f"{DOMAIN}_AA:BB_{warning}"):
+            persistent_notification.async_create(hass, "Bac plein", notification_id=notification_id)
+        persistent_notification.async_dismiss(hass, "autre")
+        await hass.async_block_till_done()
+        device.clear_warning.assert_not_called()
+        remove(hass, f"{DOMAIN}_AA:BB_{warning}")
+        await hass.async_block_till_done()
+        device.clear_warning.assert_called_once()
+        assert not getattr(coordinator, shown)
+    await coordinator.async_shutdown()
+
+
+async def test_events_of_the_robot_are_prepared_in_the_event_loop(hass):
+    """Le pilote signale depuis son fil ; le registre des entités, lui, ne se lit que dans la boucle de HA."""
+    coordinator, device = _real_coordinator(hass)
+    device.mac, device.name, read = "AA:BB", "Robot", []
+    events = async_capture_events(hass, f"{DOMAIN}_error")
+    registry = er.async_get(hass)
+    with patch("custom_components.dreame_control.coordinator.er.async_get", side_effect=lambda _: read.append(threading.get_ident()) or registry):
+        await hass.async_add_executor_job(coordinator._fire_event, "error", {"code": 1})
+        await hass.async_block_till_done()
+    assert read == [threading.get_ident()]
+    # Intégration déchargée juste après : l'événement part quand même, avec son robot.
+    coordinator._fire_event("error", {"code": 2})
+    await coordinator.async_shutdown()
+    await hass.async_block_till_done()
+    assert [event.data for event in events] == [{"entity_id": "vacuum.robot", "code": code} for code in (1, 2)]

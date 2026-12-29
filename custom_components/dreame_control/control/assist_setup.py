@@ -1,16 +1,23 @@
-"""Commandes vocales Assist : phrases inscrites auprès du gestionnaire de conversation de Home
-Assistant et tenues à jour (pièces et ordres simples : assist.py ; zones nommées : assist_zones.py)."""
+"""Commandes vocales Assist : phrases inscrites auprès de l'assistant vocal de Home Assistant et tenues à
+jour (pièces et ordres simples : assist.py ; zones nommées : assist_zones.py).
+
+Chaque groupe de phrases est un déclencheur « phrase » (`conversation`), comme dans une automatisation."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 from homeassistant.components.homeassistant.exposed_entities import async_listen_entity_updates
 from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.const import CONF_COMMAND, CONF_PLATFORM
+from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import TrackStates, async_track_state_change_filtered
+from homeassistant.helpers.script import ScriptRunResult
+from homeassistant.helpers.trigger import async_initialize_triggers
 
 from ..const import DOMAIN, LOGGER
 from .assist import (
@@ -42,9 +49,14 @@ def sentences_compile(sentences: list[str]) -> bool:
             for data in intent.data:
                 _ = data.sentences
     except Exception as err:  # noqa: BLE001 - toute erreur de hassil
-        LOGGER.warning("Assist : phrases ignorées (noms de pièces ou de zones illisibles) : %s", err)
+        # Le type seulement : le texte de l'erreur cite la phrase, donc le nom des pièces.
+        LOGGER.warning("Assist sentences skipped (unreadable room or zone names): %s", type(err).__name__)
         return False
     return True
+
+
+# Réponse à une phrase : son texte, sa langue (« fr » ou « en ») et la personne qui parle.
+type Answer = Callable[[str, str, Context], Awaitable[str]]
 
 
 class Phrases:
@@ -52,16 +64,16 @@ class Phrases:
     vide. `wanted` rend les phrases voulues. Un seul calcul à la fois ; une ou plusieurs demandes
     pendant un calcul en relancent un seul après."""
 
-    def __init__(self, hass: HomeAssistant, manager, handler, wanted: Callable[[], Awaitable[list[str]]]) -> None:
+    def __init__(self, hass: HomeAssistant, answer: Answer, wanted: Callable[[], Awaitable[list[str]]]) -> None:
         self._hass = hass
-        self._manager = manager
-        self._handler = handler
+        self._answer = answer
         self._wanted = wanted
         self._sentences: list[str] = []
         self._unregister: CALLBACK_TYPE | None = None
         self._task: asyncio.Task[None] | None = None
         self._asked = False
         self._failed = False
+        self._closed = False
 
     @callback
     def refresh(self, *_args) -> None:
@@ -71,18 +83,20 @@ class Phrases:
 
     @callback
     def close(self) -> None:
-        if self._task:
-            self._task.cancel()
+        # Le calcul en cours se termine sans rien inscrire. Annulé, il pourrait laisser des phrases inscrites sans
+        # de quoi les retirer.
+        self._closed = True
         self._withdraw()
 
     @callback
     def _withdraw(self) -> None:
+        self._sentences = []
         if self._unregister:
             self._unregister()
             self._unregister = None
 
     async def _async_refresh(self) -> None:
-        while self._asked:
+        while self._asked and not self._closed:
             self._asked = False
             try:
                 await self._async_update(await self._wanted())
@@ -90,7 +104,7 @@ class Phrases:
             except Exception:  # noqa: BLE001 - les autres phrases restent
                 # Une fois, pas à chaque demande.
                 if not self._failed:
-                    LOGGER.exception("Dreame Control : phrases Assist non mises à jour")
+                    LOGGER.exception("Assist sentences not updated")
                 self._failed = True
 
     async def _async_update(self, sentences: list[str]) -> None:
@@ -99,13 +113,28 @@ class Phrases:
         # Compilation de quelques dizaines de noms : trop longue pour la boucle d'événements.
         valid = bool(sentences) and await self._hass.async_add_executor_job(sentences_compile, sentences)
         self._withdraw()
+        if valid and not self._closed:
+            trigger = {CONF_PLATFORM: "conversation", CONF_COMMAND: sentences}
+            self._unregister = await async_initialize_triggers(
+                self._hass, [trigger], self._async_said, DOMAIN, "Assist", self._log
+            )
+            if self._unregister is None:
+                raise HomeAssistantError("Home Assistant did not register them")
+            if self._closed:
+                self._withdraw()
         self._sentences = sentences
-        if valid:
-            self._unregister = self._manager.register_trigger(sentences, self._handler)
 
+    @callback
+    def _log(self, level: int, message: str, **kwargs: Any) -> None:
+        """Ce que Home Assistant dit de l'inscription : une fois, comme ci-dessus."""
+        if not self._failed:
+            LOGGER.log(level, message, **kwargs)
 
-def _lang(user_input) -> str:
-    return "fr" if str(user_input.language or "").startswith("fr") else "en"
+    async def _async_said(self, variables: dict[str, Any], _context: Context | None = None) -> ScriptRunResult:
+        """Phrase reconnue : ce que l'assistant répond, sous la forme que rend une automatisation."""
+        said = variables["trigger"]["user_input"]
+        lang = "fr" if str(said["language"] or "").startswith("fr") else "en"
+        return ScriptRunResult(await self._answer(said["text"], lang, Context(**said["context"])), None, variables)
 
 
 @callback
@@ -114,34 +143,31 @@ def async_setup_assist(hass: HomeAssistant) -> CALLBACK_TYPE | None:
     # Chargé avant nous quand il est présent (« after_dependencies »).
     if "conversation" not in hass.config.components:
         return None
-    from homeassistant.components.conversation.agent_manager import get_agent_manager
 
-    manager = get_agent_manager(hass)
-
-    async def on_rooms(user_input, _result) -> str:
-        return await rooms_reply(hass, rooms_text(user_input.text), ANSWERS[_lang(user_input)], user_input.context)
+    async def on_rooms(text: str, lang: str, context: Context) -> str:
+        return await rooms_reply(hass, rooms_text(text), ANSWERS[lang], context)
 
     async def wanted_rooms() -> list[str]:
         return room_sentences(known_room_names(hass))
 
-    async def on_zone(user_input, _result) -> str:
-        return await zones_reply(hass, user_input.text, ZONE_ANSWERS[_lang(user_input)], user_input.context)
+    async def on_zone(text: str, lang: str, context: Context) -> str:
+        return await zones_reply(hass, text, ZONE_ANSWERS[lang], context)
 
     async def wanted_zones() -> list[str]:
         return zone_sentences(await known_zone_names(hass))
 
     def order(service: str, reply: str, sentences: list[str]) -> Phrases:
-        async def on_order(user_input, _result) -> str:
-            return await order_reply(hass, service, reply, ANSWERS[_lang(user_input)], user_input.context)
+        async def on_order(_text: str, lang: str, context: Context) -> str:
+            return await order_reply(hass, service, reply, ANSWERS[lang], context)
 
         async def wanted() -> list[str]:
             return sentences if only_vacuum(hass) else []
 
-        return Phrases(hass, manager, on_order, wanted)
+        return Phrases(hass, on_order, wanted)
 
-    zones = Phrases(hass, manager, on_zone, wanted_zones)
+    zones = Phrases(hass, on_zone, wanted_zones)
     others = (
-        Phrases(hass, manager, on_rooms, wanted_rooms),
+        Phrases(hass, on_rooms, wanted_rooms),
         order("start", "start", START),
         order("stop", "stop", STOP),
         order("return_to_base", "dock", DOCK),

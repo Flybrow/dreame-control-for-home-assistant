@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import Any, Dict
 from dataclasses import dataclass
 from collections.abc import Callable
-from functools import partial
 
 from homeassistant.core import callback
 from homeassistant.const import EVENT_CORE_CONFIG_UPDATE
@@ -15,6 +14,7 @@ from homeassistant.helpers.entity import async_generate_entity_id
 
 from .coordinator import DreameVacuumDataUpdateCoordinator
 from .const import DOMAIN, LOGGER
+from .control.robot_ops import answered
 from .dreame import (
     ATTR_VALUE,
     SEGMENT_TYPE_CODE_TO_NAME,
@@ -29,6 +29,7 @@ from .dreame import (
     PROPERTY_AVAILABILITY,
     ACTION_AVAILABILITY,
 )
+from .dreame.exceptions import CommandFailedException
 
 
 def remove_entities(hass, entry, coordinator, domain, descriptions):
@@ -39,10 +40,8 @@ def remove_entities(hass, entry, coordinator, domain, descriptions):
         entity_id = entry.entity_id
         if (
             entity_id.startswith(f"{domain}.")
-            and ("_map_" not in entity_id or domain == "button")
-            and "_room_" not in entity_id
-            and "_shortcut_" not in entity_id
-            and not any(p in (entry.unique_id or "") for p in ("_cleaning_zone_", "_next_cleaning"))
+            and ("_map_" not in entry.unique_id or domain == "button")
+            and not any(p in entry.unique_id for p in ("_room_", "_shortcut_", "_cleaning_zone_", "_next_cleaning"))
         ):
             if entry.translation_key is not None:
                 found = False
@@ -217,7 +216,8 @@ class DreameVacuumEntity(CoordinatorEntity[DreameVacuumDataUpdateCoordinator]):
             self._raise_error(DeviceUnavailableException())
 
         try:
-            await self.hass.async_add_executor_job(partial(func, *args, **kwargs))
+            if not await answered(self.hass, func, *args, **kwargs):
+                raise CommandFailedException()
         except DeviceException as exc:
             LOGGER.debug(mask_error, exc)
             self._raise_error(exc)

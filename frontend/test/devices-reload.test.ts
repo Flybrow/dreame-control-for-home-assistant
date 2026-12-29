@@ -1,7 +1,8 @@
+// @vitest-environment happy-dom
 // Une demande de rechargement reçue pendant un chargement n'est pas perdue ; un panneau ou une
 // carte retirés de la page n'écoutent plus la connexion de Home Assistant.
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const calls: Array<(list: unknown[]) => void> = [];
 vi.mock("../src/api", () => ({
@@ -15,7 +16,6 @@ vi.mock("../src/update-check", () => ({ watchUpdates: () => undefined, unwatchUp
 const { DevicesController } = await import("../src/devices-controller");
 
 const host = () => {
-  const listeners = new Map<string, () => void>();
   /** Écouteurs « ready » posés sur la connexion (reconnexion à HA). */
   const ready = new Set<() => void>();
   return {
@@ -24,20 +24,29 @@ const host = () => {
     isConnected: true,
     addController: () => undefined,
     requestUpdate: (): void => undefined,
-    addEventListener: (type: string, fn: () => void) => listeners.set(type, fn),
-    removeEventListener: () => undefined,
-    fire: (type: string) => listeners.get(type)?.(),
   };
 };
+
+/** Contrôleurs du test : ils écoutent la page, comme ceux des tests d'avant sinon. */
+const started: InstanceType<typeof DevicesController>[] = [];
+const control = (h: ReturnType<typeof host>) => {
+  const ctrl = new DevicesController(h as never);
+  started.push(ctrl);
+  return ctrl;
+};
+afterEach(() => {
+  started.splice(0).forEach((ctrl) => ctrl.hostDisconnected());
+  calls.length = 0;
+});
 
 describe("DevicesController", () => {
   it("demande explicite pendant un chargement : la liste est relue ensuite", async () => {
     const h = host();
-    const ctrl = new DevicesController(h as never);
+    const ctrl = control(h);
     ctrl.hostConnected();
     ctrl.hostUpdate(); // premier chargement
     expect(calls).toHaveLength(1);
-    h.fire("dc-devices-changed"); // la bascule a renommé les entités pendant ce chargement
+    window.dispatchEvent(new Event("dc-devices-changed")); // la bascule a renommé les entités pendant ce chargement
     expect(calls).toHaveLength(1);
     calls[0](["ancienne liste"]);
     await vi.waitFor(() => expect(calls).toHaveLength(2));
@@ -46,9 +55,8 @@ describe("DevicesController", () => {
   });
 
   it("connexion à Home Assistant rétablie (redémarrage) : la liste est relue", async () => {
-    calls.length = 0;
     const h = host();
-    const ctrl = new DevicesController(h as never);
+    const ctrl = control(h);
     ctrl.hostConnected();
     ctrl.hostUpdate();
     calls[0](["avant"]);
@@ -59,10 +67,26 @@ describe("DevicesController", () => {
     await vi.waitFor(() => expect(ctrl.devices).toEqual(["après"]));
   });
 
-  it("retiré de la page avant l'arrivée de la liste : la connexion n'est plus écoutée, sauf s'il revient", async () => {
-    calls.length = 0;
+  it("retiré de la page : une demande de rechargement ne le concerne plus, jusqu'à son retour", async () => {
     const h = host();
-    const ctrl = new DevicesController(h as never);
+    const ctrl = control(h);
+    ctrl.hostConnected();
+    ctrl.hostUpdate();
+    calls[0](["liste"]);
+    await vi.waitFor(() => expect(ctrl.devices).toEqual(["liste"]));
+    h.isConnected = false;
+    ctrl.hostDisconnected();
+    window.dispatchEvent(new Event("dc-devices-changed"));
+    expect(calls).toHaveLength(1);
+    h.isConnected = true;
+    ctrl.hostConnected();
+    window.dispatchEvent(new Event("dc-devices-changed"));
+    expect(calls).toHaveLength(2);
+  });
+
+  it("retiré de la page avant l'arrivée de la liste : la connexion n'est plus écoutée, sauf s'il revient", async () => {
+    const h = host();
+    const ctrl = control(h);
     // Rendu de l'hôte à chaque demande, comme le fait Lit (même hors de la page).
     h.requestUpdate = () => ctrl.hostUpdate();
     ctrl.hostConnected();

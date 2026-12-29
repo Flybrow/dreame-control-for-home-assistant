@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives import padding, serialization, hashes
 from PIL import (
     Image,
+    ImageColor,
     ImageDraw,
     ImageOps,
     ImageFont,
@@ -103,9 +104,10 @@ from .resources import (
     SEGMENT_ICONS_MATERIAL,
     SEGMENT_ICONS_MIJIA,
 )
-from .protocol import DreameVacuumProtocol
+from .protocol import DreameVacuumProtocol, refusal
 from .exceptions import DeviceException
 from .types import (
+    local_time,
     PIID,
     DIID,
     DreameVacuumProperty,
@@ -247,6 +249,10 @@ class DreameMapVacuumMapManager:
         self._need_map_request: bool = False
         self._need_new_map: bool = False
         self._need_map_list_request: bool = None
+        self._saved_maps_complete = False
+        self._listed_maps: int = None
+        self._map_list_retries = 0
+        self._map_list_time = 0
         self._need_recovery_map_list_request: bool = None
         self._map_data_queue: dict[int, MapData] = {}
         self._updated_frame_id: int = None
@@ -263,6 +269,7 @@ class DreameMapVacuumMapManager:
         self._map_request_time: int = None
         self._map_request_count: int = 0
         self._new_map_request_time: int = None
+        self.map_request_refused = False  # Last answer of the robot to a map request
         self._aes_key: str = None
 
     def _request_map_from_cloud(self) -> bool:
@@ -355,10 +362,12 @@ class DreameMapVacuumMapManager:
         try:
             _LOGGER.debug("Request map from device %s", payload)
             mapping = DreameVacuumActionMapping[DreameVacuumAction.REQUEST_MAP]
-            return self._protocol.action(mapping["siid"], mapping["aiid"], payload, 0)
+            response = self._protocol.action(mapping["siid"], mapping["aiid"], payload, 0)
         except Exception as ex:
             _LOGGER.warning("Send request map failed: %s", ex)
-        return None
+            response = None
+        self.map_request_refused = bool(refusal(response))
+        return response
 
     def _request_i_map(self, start_time: int = None) -> bool:
         if not self._request_i_map_available and not self._protocol.dreame_cloud:
@@ -626,11 +635,11 @@ class DreameMapVacuumMapManager:
 
             url = self._get_file_url(object_name)
             if url:
-                _LOGGER.debug("Request map data from cloud %s", url)
+                _LOGGER.debug("Request map data from cloud")
                 response = self._protocol.cloud.get_file(url)
                 if response is not None:
                     return response
-                _LOGGER.warning("Request map data from cloud failed %s", url)
+                _LOGGER.warning("Request map data from cloud failed")
                 if self._file_urls.get(object_name):
                     del self._file_urls[object_name]
 
@@ -710,7 +719,7 @@ class DreameMapVacuumMapManager:
 
         if object_name is not None:
             self._need_new_map = False
-            _LOGGER.debug("New object name received: %s", object_name)
+            _LOGGER.debug("New object name received")
             response, key = self._get_object_file_data(object_name, object_name_timestamp)
             if response:
                 partial_map = self._decode_map_partial(response.decode(), object_name_timestamp, key)
@@ -766,7 +775,6 @@ class DreameMapVacuumMapManager:
             self._current_frame_id = None
             self._current_map_id = None
             self._updated_frame_id = None
-            # self.request_next_map_list()
 
         if partial_map.map_id != self._latest_map_id:
             _LOGGER.debug(
@@ -774,7 +782,6 @@ class DreameMapVacuumMapManager:
                 partial_map.map_id,
                 self._latest_map_id,
             )
-            # self._add_next_map_data()
             return True
 
         if (
@@ -793,7 +800,6 @@ class DreameMapVacuumMapManager:
                     self._current_map_id,
                     self._current_frame_id,
                 )
-                # self._add_next_map_data()
                 return True
 
         if partial_map.frame_type == MapFrameType.P.value:
@@ -913,13 +919,10 @@ class DreameMapVacuumMapManager:
                         if not self._protocol.dreame_cloud:
                             self.request_next_map_list()
 
-                        _LOGGER.debug(
-                            "Decode saved map %s: %s",
-                            saved_map_data.map_id,
-                            saved_map_data.map_name,
-                        )
+                        _LOGGER.debug("Decode saved map %s", saved_map_data.map_id)
                 elif not map_data.temporary_map:
-                    if not self._map_list:
+                    if not self._map_list or self.floors_known is False:  ## This one may be the missing one
+                        self._selected_map_id = saved_map_data.map_id
                         saved_map_data.last_updated = time.time()
                         if saved_map_data.wifi_map_data:
                             saved_map_data.wifi_map_data.last_updated = saved_map_data.last_updated
@@ -966,7 +969,6 @@ class DreameMapVacuumMapManager:
                         map_data.virtual_walls = saved_map_data.virtual_walls
                         map_data.robot_position = None
                         map_data.docked = True
-                        # map_data.restored_map = True
                         map_data.path = None
                         map_data.need_optimization = False
                         map_data.saved_map_status = 2
@@ -1225,9 +1227,6 @@ class DreameMapVacuumMapManager:
                             if len(values) == 3:
                                 object_name = f"{object_name},{values[2]}"
 
-        # if has_map:
-        #     self._map_request_time = None
-
         if object_name or raw_map_data:
             partial_map_data = None
             timestamp = int(time.time() * 1000)
@@ -1301,15 +1300,12 @@ class DreameMapVacuumMapManager:
             ):
                 try:
                     if self._protocol.dreame_cloud and self._capability.local_storage:
-                        _LOGGER.debug(
-                            "Obstacle image local file name: %s",
-                            obstacle.file_name,
-                        )
+                        _LOGGER.debug("Get obstacle image from device")
                         file = self._protocol.cloud.get_device_file(obstacle.file_name, "obstacle")
                         if file:
                             key = self.get_aes_key()
                             if not key:
-                                _LOGGER.warning("Failed to get obstacle aes key! (%s)", obstacle.file_name)
+                                _LOGGER.warning("Failed to get obstacle aes key!")
                                 return None, None
 
                             cipher = Cipher(
@@ -1328,10 +1324,7 @@ class DreameMapVacuumMapManager:
                             if self._protocol.dreame_cloud and obstacle.object_id
                             else obstacle.file_name
                         )
-                        _LOGGER.debug(
-                            "Obstacle image object name: %s",
-                            object_name,
-                        )
+                        _LOGGER.debug("Get obstacle image from cloud")
                         response = self._get_file_url(object_name, False)
                         if response:
                             response = self._protocol.cloud.get_file(response)
@@ -1357,7 +1350,7 @@ class DreameMapVacuumMapManager:
                                     ),
                                     obstacle,
                                 )
-                except:
+                except Exception:
                     _LOGGER.warning(
                         "Obstacle (%s) image decryption failed: %s",
                         index,
@@ -1368,10 +1361,7 @@ class DreameMapVacuumMapManager:
     def get_history_map(self, object_name, key=None):
         if object_name and len(object_name):
             try:
-                _LOGGER.debug(
-                    "History map object name: %s",
-                    object_name,
-                )
+                _LOGGER.debug("Get history map")
                 response = self._get_file_url(object_name, self._protocol.cloud.dreame_cloud)
                 if response:
                     response = self._protocol.cloud.get_file(response)
@@ -1460,15 +1450,11 @@ class DreameMapVacuumMapManager:
             if recovery_map_list and len(recovery_map_list) > index:
                 object_name = recovery_map_list[index].object_name
                 if object_name and object_name != "":
-                    _LOGGER.debug(
-                        "Recovery map object name: %s",
-                        object_name,
-                    )
+                    _LOGGER.debug("Get recovery map file")
                     map_url = self._get_file_url(
                         object_name,
                         not (object_name.endswith("mb.tbz2") and not self._protocol.dreame_cloud),
                     )
-                    _LOGGER.debug("Recovery map file url: %s = %s", object_name, map_url)
                     if map_url:
                         return (
                             self._protocol.cloud.get_file(map_url),
@@ -1513,6 +1499,10 @@ class DreameMapVacuumMapManager:
 
         _LOGGER.debug("Map update: %s", self._update_interval)
         try:
+            if self._need_map_list_request is False and not self._saved_maps_complete:
+                if time.monotonic() - self._map_list_time > 600:
+                    self._need_map_list_request = None
+
             if (self._map_list_object_name and self._need_map_list_request is None) or (
                 self._need_map_list_request and not self._device_running
             ):
@@ -1593,6 +1583,8 @@ class DreameMapVacuumMapManager:
                 self._available = False
                 if self._error_callback:
                     self._error_callback(DeviceException(ex))
+            else:
+                _LOGGER.debug("Map update still failing", exc_info=True)
 
         self._ready = True
         self._update_running = False
@@ -1629,7 +1621,6 @@ class DreameMapVacuumMapManager:
                     self._map_data.virtual_walls = saved_map_data.virtual_walls
                     self._map_data.robot_position = self._map_data.charger_position
                     self._map_data.docked = True
-                    # self._map_data.restored_map = True
                     self._map_data.path = None
                     self._map_data.need_optimization = False
                     self._map_data.saved_map_status = 2
@@ -1667,7 +1658,9 @@ class DreameMapVacuumMapManager:
         self.schedule_update(delay)
 
     def request_next_map_list(self) -> None:
-        self._need_map_list_request = True
+        if self._need_map_list_request is not None:  ## None: read at the next update anyway, even while cleaning
+            self._need_map_list_request = True
+            self._map_list_retries = 0
 
     def request_next_recovery_map_list(self) -> None:
         self._need_recovery_map_list_request = True
@@ -1692,8 +1685,19 @@ class DreameMapVacuumMapManager:
         return False
 
     def request_map_list(self) -> None:
+        """Read the saved maps. When one could not be: again at the next three updates, then every ten minutes."""
+        self._map_list_time = time.monotonic()
+        try:
+            self._read_map_list()
+        finally:
+            if self._need_map_list_request is False and not self._saved_maps_complete:
+                if self._map_list_retries < 3:
+                    self._map_list_retries += 1
+                    self._need_map_list_request = None
+
+    def _read_map_list(self) -> None:
         if self._map_list_object_name and self._protocol.cloud.logged_in:
-            _LOGGER.debug("Get Map List: %s", self._map_list_object_name)
+            _LOGGER.debug("Get Map List")
             try:
                 response = self._get_interim_file_data(self._map_list_object_name)
             except Exception as ex:
@@ -1702,9 +1706,11 @@ class DreameMapVacuumMapManager:
 
             if response:
                 self._need_map_list_request = False
+                self._saved_maps_complete = False
+                missing = 0
                 try:
                     map_info = json.loads(response.decode())
-                except:
+                except ValueError:
                     _LOGGER.warning("Get Map List json parse failed")
                     return
 
@@ -1724,7 +1730,8 @@ class DreameMapVacuumMapManager:
                                     raw_map = response.decode()
                             except Exception as ex:
                                 _LOGGER.warning("Get Saved Map Object failed: %s", ex)
-                                return
+                            if not raw_map:
+                                missing += 1
 
                         if raw_map:
                             try:
@@ -1736,7 +1743,7 @@ class DreameMapVacuumMapManager:
                                 )
                             except Exception:
                                 _LOGGER.error("Parse saved map failed: %s", traceback.format_exc())
-                                return
+                                saved_map_data = None
 
                             if saved_map_data is not None:
                                 name = v.get(MAP_PARAMETER_NAME)
@@ -1753,6 +1760,8 @@ class DreameMapVacuumMapManager:
                                         self._map_data.low_lying_areas or saved_map_data.low_lying_areas
                                     )
                                 map_list[saved_map_data.map_id] = saved_map_data
+                            else:
+                                missing += 1
 
                     for map_id, saved_map_data in sorted(map_list.items()):
                         DreameVacuumMapDecoder.set_capability(saved_map_data, self._capability)
@@ -1835,7 +1844,7 @@ class DreameMapVacuumMapManager:
                 selected_map_id = map_info[MAP_PARAMETER_CURR_ID]
                 current_map_list = self._saved_map_data.copy()
                 for map_id in current_map_list.keys():
-                    if map_id not in map_list and map_id != selected_map_id:
+                    if not missing and map_id not in map_list and map_id != selected_map_id:
                         del self._saved_map_data[map_id]
                         changed = True
 
@@ -1843,6 +1852,8 @@ class DreameMapVacuumMapManager:
                     self._selected_map_id = selected_map_id
                     changed = True
 
+                self._saved_maps_complete = not missing
+                self._listed_maps = len(map_list) + missing
                 if changed == True:
                     self._refresh_map_list()
                     if self._map_data:
@@ -1854,7 +1865,7 @@ class DreameMapVacuumMapManager:
             if self.map_version == 0:
                 self._need_recovery_map_list_request = False
                 return
-            _LOGGER.debug("Get Recovery Map List: %s", self._recovery_map_list_object_name)
+            _LOGGER.debug("Get Recovery Map List")
             response = self._get_file_url(self._recovery_map_list_object_name)
             if response:
                 self._need_recovery_map_list_request = False
@@ -1862,7 +1873,7 @@ class DreameMapVacuumMapManager:
                 if response:
                     try:
                         recovery_map_list = json.loads(response.decode())
-                    except:
+                    except ValueError:
                         _LOGGER.warning("Get Recovery Map List json parse failed")
                         return
 
@@ -1950,9 +1961,19 @@ class DreameMapVacuumMapManager:
         return self._ready
 
     @property
+    def floors_known(self) -> bool | None:
+        """Floors are numbered in order: while one of the list is missing, the numbers of the next ones are wrong.
+        None: no list, or not read yet."""
+        if self._listed_maps is None:
+            return None
+        return self._saved_maps_complete or len(self._saved_map_data) >= self._listed_maps
+
+    @property
     def saved_maps_read(self) -> bool:
-        """False while the list of saved maps is still to be read."""
-        return not self._map_list_object_name or self._need_map_list_request is False
+        """False until every saved map of the list was read: one that is not there may not be deleted."""
+        if self._map_list_object_name:
+            return self._saved_maps_complete
+        return self._map_data is not None  ## No list: the saved map comes with the live one
 
     @property
     def map_list(self) -> list[int] | None:
@@ -2842,7 +2863,6 @@ class DreameMapVacuumMapEditor:
             self.refresh_map(recovery_map_info.map_id)
             if recovery_map_info.map_id == self._selected_map_id:
                 self.set_current_map(recovery_map_info.map_id)
-                # self._map_data.restored_map = False
 
             self.map_manager._map_request_count = 0
             self.map_manager._map_request_time = None
@@ -4278,7 +4298,6 @@ class DreameVacuumMapDecoder:
 
     @staticmethod
     def decode_map_partial(raw_data, version=1, iv=None, key=None) -> MapDataPartial | None:
-        # _LOGGER.debug("raw_map: %s", raw_data)
         raw_map = raw_data.replace("_", "/").replace("-", "+")
 
         if len(raw_map) < 3:
@@ -4312,7 +4331,7 @@ class DreameVacuumMapDecoder:
         except Exception as ex:
             if key is not None and not iv:
                 _LOGGER.error(
-                    f"Map data decryption failed: {ex}. Private key might be missing, please report this issue with your device model https://github.com/Flybrow/dreame-control-for-home-assistant/issues"
+                    "Map data decryption failed: %s. Private key might be missing, please report this issue with your device model https://github.com/Flybrow/dreame-control-for-home-assistant/issues", ex
                 )
             else:
                 _LOGGER.error("Map data decompression failed: %s (%d characters)", ex, len(raw_data))
@@ -4402,7 +4421,7 @@ class DreameVacuumMapDecoder:
         if data_json is None:
             data_json = {}
 
-        _LOGGER.debug("Map Data Json: %s", data_json)
+        _LOGGER.debug("Map Data Json: %s", list(data_json))
 
         saved_map_data = None
         try:
@@ -4681,8 +4700,8 @@ class DreameVacuumMapDecoder:
                                     if pixel > 0:
                                         map_data.empty_map = False
                                         map_data.pixel_type[x, y] = MapPixelType(pixel)
-                        except:
-                            pass
+                        except Exception:
+                            _LOGGER.debug("Wifi map not understood", exc_info=True)
                     elif map_data.frame_type == MapFrameType.I.value:
                         if map_data.version == 3:
                             for y in range(height):
@@ -4965,15 +4984,6 @@ class DreameVacuumMapDecoder:
                                         )
                                         clean_value = int(raw_clean & 3)
 
-                                    # is_carpet = False
-                                    # if clean_value == 3:
-                                    #    is_carpet = True
-                                    # elif saved_value is not None and (saved_value & 0x40) == 64:
-                                    #    is_carpet = True
-                                    #
-                                    # if is_carpet:
-                                    #    carpet_pixels.append((i, j))
-
                                     if segment_id != 0 or map_data.empty_map:
                                         if restored_map and saved_value is not None:
                                             is_border = (saved_value >> 7) == 1
@@ -5010,7 +5020,6 @@ class DreameVacuumMapDecoder:
                             elif restored_map:
                                 map_data.carpet_pixels = DreameVacuumMapDecoder.get_carpets(map_data, saved_map_data)
                         else:
-                            # map_data.data = saved_map_data.data
                             map_data.combined_pixel_type = saved_map_data.pixel_type
                             map_data.combined_dimensions = saved_map_data.dimensions
                             map_data.carpet_pixels = saved_map_data.carpet_pixels
@@ -5065,9 +5074,6 @@ class DreameVacuumMapDecoder:
                     map_data.walls = saved_map_data.walls
                     map_data.walls_version = saved_map_data.walls_version
                     map_data.doors = saved_map_data.doors
-                    # map_data.ai_outborders_ar_origin = saved_map_data.ai_outborders_ar_origin
-                    # map_data.ai_furniture_ar_origin = saved_map_data.ai_furniture_ar_origin
-                    # map_data.ai_furniture_ar_origin_v2 = saved_map_data.ai_furniture_ar_origin_v2
 
                     if map_data.saved_map_status == 2:
                         map_data.no_go_areas = saved_map_data.no_go_areas
@@ -5467,12 +5473,12 @@ class DreameVacuumMapDecoder:
 
             recommended_virtual_thresholds = data_json.get("rec_vws")
             if recommended_virtual_thresholds:
-                map_data.recommended_threshold_type = recommended_virtual_walls.get("type")
+                map_data.recommended_threshold_type = recommended_virtual_thresholds.get("type")
                 map_data.recommended_virtual_thresholds = parse_areas(recommended_virtual_thresholds.get("vwsl"))
                 if "npthrsd" in recommended_virtual_thresholds:
                     map_data.recommended_passable_thresholds = map_data.recommended_virtual_thresholds
                     map_data.recommended_virtual_thresholds = None
-                    map_data.recommended_impassable_thresholds = parse_lines(recommended_virtual_thresholds["npthrsd"])
+                    map_data.recommended_impassible_thresholds = parse_lines(recommended_virtual_thresholds["npthrsd"])
                 map_data.recommended_ramps = parse_areas(recommended_virtual_thresholds.get("ramp"))
                 map_data.recommended_cliffs = parse_lines(recommended_virtual_thresholds.get("cliff"))
 
@@ -5633,8 +5639,7 @@ class DreameVacuumMapDecoder:
             if "tpointinfo" in data_json:
                 map_data.task_cruise_points = {}
 
-                for point in data_json["tpointinfo"]:
-                    index = index + 1
+                for index, point in enumerate(data_json["tpointinfo"], start=1):
                     map_data.task_cruise_points[index] = Coordinate(
                         point[0],
                         point[1],
@@ -5681,7 +5686,12 @@ class DreameVacuumMapDecoder:
                         else:
                             del map_data.obstacles[k]
 
-            if map_data.blocked_segments and not map_data.cleaning_map and not restored_map:
+            if (
+                map_data.blocked_segments
+                and map_data.segments is not None  ## An update does not have the rooms
+                and not map_data.cleaning_map
+                and not restored_map
+            ):
                 for k, v in map_data.blocked_segments.items():
                     if len(v) <= 4 or v[4] != 0:
                         found = False
@@ -5718,8 +5728,6 @@ class DreameVacuumMapDecoder:
                         map_data.deleted_obstacles = deleted_objects["ai_obstacle"]
                     if "sneak_areas" in deleted_objects:
                         map_data.deleted_low_lying_areas = deleted_objects["sneak_areas"]
-                    if "rec_vw" in deleted_objects:
-                        map_data.deleted_recommended_area_type = deleted_objects["rec_vw"]  ## TODO: Handle this
 
             if not map_data.walls and walls_info and "storeys" in walls_info:
                 map_data.walls_version = walls_info.get("version_flag")
@@ -5859,15 +5867,6 @@ class DreameVacuumMapDecoder:
                     map_data.cleaning_map_data.walls_version = map_data.walls_version
                     map_data.cleaning_map_data.doors = map_data.doors
                     map_data.cleaning_map_data.hidden_segments = map_data.hidden_segments
-            # map_data.ai_outborders_user = data_json.get("ai_outborders_user")
-            # map_data.ai_outborders = data_json.get("ai_outborders")
-            # map_data.ai_outborders_new = data_json.get("ai_outborders_new")
-            # map_data.ai_outborders_2d = data_json.get("ai_outborders_2d")
-            # map_data.ai_outborders_ar_origin = data_json.get("ai_outborders_ar_origin")
-
-            # map_data.ai_furniture_ar_origin = data_json.get("ai_furniture_ar_origin")
-            # map_data.ai_furniture_ar_origin_v2 = data_json.get("ai_furniture_ar_origin_v2")
-            # map_data.ai_furniture_warning = data_json.get("ai_furniture_warning")
 
             elif map_data.version == 0 and not map_data.saved_map:
                 map_data.need_optimization = not restored_map
@@ -5939,18 +5938,18 @@ class DreameVacuumMapDecoder:
                             current_map_data.obstacles[str(index)] = obstacle
                         else:
                             current_map_data.obstacles[str(len(current_map_data.obstacles) + 1)] = obstacle
-
-                    if map_data.deleted_obstacles:
-                        del_set = set(map(str, map_data.deleted_obstacles))
-                        current_map_data.obstacles = {
-                            str(i): item
-                            for i, item in enumerate(
-                                (x for x in current_map_data.obstacles.values() if str(x.index) not in del_set),
-                                start=1,
-                            )
-                        }
                 else:
                     current_map_data.obstacles = map_data.obstacles
+
+            if map_data.deleted_obstacles and current_map_data.obstacles:
+                del_set = set(map(str, map_data.deleted_obstacles))
+                current_map_data.obstacles = {
+                    str(i): item
+                    for i, item in enumerate(
+                        (x for x in current_map_data.obstacles.values() if str(x.index) not in del_set),
+                        start=1,
+                    )
+                }
 
             if map_data.detected_carpets is not None:
                 current_map_data.detected_carpets = map_data.detected_carpets
@@ -5972,14 +5971,14 @@ class DreameVacuumMapDecoder:
                             current_map_data.low_lying_areas[index] = area
                         else:
                             current_map_data.low_lying_areas.append(area)
-
-                    if map_data.deleted_low_lying_areas:
-                        del_set = set(map(str, map_data.deleted_low_lying_areas))
-                        current_map_data.low_lying_areas = list(
-                            filter(lambda item: str(item.id) not in del_set, current_map_data.low_lying_areas)
-                        )
                 else:
                     current_map_data.low_lying_areas = map_data.low_lying_areas
+
+            if map_data.deleted_low_lying_areas and current_map_data.low_lying_areas:
+                del_set = set(map(str, map_data.deleted_low_lying_areas))
+                current_map_data.low_lying_areas = list(
+                    filter(lambda item: str(item.id) not in del_set, current_map_data.low_lying_areas)
+                )
 
             if map_data.carpet_cleanset is not None:
                 current_map_data.carpet_cleanset = map_data.carpet_cleanset
@@ -6960,7 +6959,7 @@ class DreameVacuumMapDataJsonRenderer:
         self.render_complete: bool = True
         self._layers: dict[MapRendererLayer, dict[str, Any]] = {}
 
-        self._default_map_data: str = base64.b64decode(DEFAULT_MAP_DATA)
+        self._default_map_data: str = DEFAULT_MAP_DATA
 
     @cached_property
     def _default_map_image(self) -> Image.Image:
@@ -7229,7 +7228,6 @@ class DreameVacuumMapDataJsonRenderer:
                 s = map_data.path[0]
                 for point in map_data.path[1:]:
                     if point.path_type == PathType.LINE:
-                        point = point
                         a = DreameVacuumMapDataJsonRenderer._convert_coordinates(s.x, s.y)
                         b = DreameVacuumMapDataJsonRenderer._convert_coordinates(point.x, point.y)
 
@@ -8101,48 +8099,11 @@ class DreameVacuumMapRenderer:
 
     @staticmethod
     def color_to_tuple(color: str):
-        if not color or len(color) < 3:
+        """Color of the box drawn on the photo of an obstacle; None, the usual one, if it cannot be read."""
+        try:
+            return ImageColor.getcolor(color.strip(), "RGBA") if color else None
+        except ValueError:
             return None
-
-        color = color.strip().lower()
-        if color.startswith("#"):
-            hex_value = color[1:]
-            if len(hex_value) == 3:
-                r = int(hex_value[0] * 2, 16)
-                g = int(hex_value[1] * 2, 16)
-                b = int(hex_value[2] * 2, 16)
-                return (r, g, b, 255)
-            if len(hex_value) == 4:
-                r = int(hex_value[0] * 2, 16)
-                g = int(hex_value[1] * 2, 16)
-                b = int(hex_value[2] * 2, 16)
-                a = int(hex_value[3] * 2, 16)
-                return (r, g, b, a)
-            if len(hex_value) == 6:
-                r = int(hex_value[0:2], 16)
-                g = int(hex_value[2:4], 16)
-                b = int(hex_value[4:6], 16)
-                return (r, g, b, 255)
-            if len(hex_value) == 8:
-                r = int(hex_value[0:2], 16)
-                g = int(hex_value[2:4], 16)
-                b = int(hex_value[4:6], 16)
-                a = int(hex_value[6:8], 16)
-                return (r, g, b, a)
-            return None
-
-        rgb_match = re.match(r"rgba?\((.*?)\)", color)
-        if rgb_match:
-            parts = [p.strip() for p in rgb_match.group(1).split(",")]
-            if len(parts) == 3:
-                r, g, b = map(int, parts)
-                return (r, g, b, 255)
-            if len(parts) == 4:
-                r, g, b = map(int, parts[:3])
-                a = float(parts[3])
-                return (r, g, b, a)
-            return None
-        return None
 
     @staticmethod
     def get_data(
@@ -8412,11 +8373,6 @@ class DreameVacuumMapRenderer:
                     else None
                 ),
                 station_segment=map_data.station_segment,
-                # ai_outborders_user=map_data.ai_outborders_user,
-                # ai_outborders=map_data.ai_outborders,
-                # ai_outborders_new=map_data.ai_outborders_new,
-                # ai_outborders_2d=map_data.ai_outborders_2d,
-                # ai_furniture_warning=map_data.ai_furniture_warning,
                 startup_method=map_data.startup_method if map_data.history_map else None,
                 cleanup_method=map_data.cleanup_method if map_data.history_map else None,
                 second_cleaning=map_data.second_cleaning,
@@ -9377,10 +9333,6 @@ class DreameVacuumMapRenderer:
                     segment_mask = segment_mask.repeat(scale, axis=0).repeat(scale, axis=1)
 
                 if map_data.dimensions.bounds:
-                    # min_x = max(0, min(map_data.dimensions.bounds[0], min_x))
-                    # max_x = min((map_data.dimensions.width - 1), max(map_data.dimensions.bounds[2], max_x))
-                    # min_y = max(0, min(map_data.dimensions.bounds[1], min_y))
-                    # max_y = min((map_data.dimensions.height - 1), max(map_data.dimensions.bounds[3], max_y))
                     min_x = max(min(map_data.dimensions.bounds[0], min_x), min_x)
                     max_x = min(max(map_data.dimensions.bounds[2], max_x), max_x)
                     min_y = max(min(map_data.dimensions.bounds[1], min_y), min_y)
@@ -9528,7 +9480,7 @@ class DreameVacuumMapRenderer:
                         Image.Resampling.LANCZOS,
                     )
 
-                header_text = f"{time.strftime(('%Y.%m.%d %H:%M:%S' if bool(map_data.saved_map or map_data.recovery_map or map_data.wifi_map) else '%m/%d %H:%M'), time.localtime(map_data.last_updated))}"
+                header_text = f"{local_time(map_data.last_updated).strftime('%Y.%m.%d %H:%M:%S' if bool(map_data.saved_map or map_data.recovery_map or map_data.wifi_map) else '%m/%d %H:%M')}"
                 if map_data.history_map:
                     if map_data.task_cruise_points is None:
                         if map_data.startup_method is not None:
@@ -10222,124 +10174,6 @@ class DreameVacuumMapRenderer:
                 or self._station_status != station_status
                 or not cached_layers.get(layer)
             ):
-                # def correct_charger_position(chargerPos, pixel_type, width, height, x, y, gridWidth, borderValue):
-                #    newChargerPos = copy.deepcopy(chargerPos)
-                #    tmpAngle = newChargerPos.a % 360
-
-                #    if tmpAngle < 0:
-                #        tmpAngle += 360
-
-                #    chargerX = int((newChargerPos.x - x) / gridWidth)
-                #    chargerY = int((newChargerPos.y - y) / gridWidth)
-                #    value = pixel_type[chargerX, chargerY]
-
-                #    if value == borderValue or chargerX < 0 or chargerX >= width or chargerY < 0 or chargerY >= height:
-                #        return chargerPos
-
-                #    isChargerInMap = value != 0
-                #    delta = 3
-
-                #    for crossDelta in range(4):
-                #        if tmpAngle > 45 and tmpAngle < 135 or tmpAngle > 225 and tmpAngle < 315:
-                #            startY = 0 if ((chargerY - delta) < 0) else (chargerY - delta)
-                #            endY = (height - 1) if ((chargerY + delta) > (height - 1)) else (chargerY + delta)
-
-                #            if tmpAngle > 45 and tmpAngle < 135:
-                #                if isChargerInMap:
-                #                    endY = chargerY
-                #                else:
-                #                    startY = chargerY
-                #            else:
-                #                if isChargerInMap:
-                #                    startY = chargerY
-                #                else:
-                #                    endY = chargerY
-
-                #            findY = -1
-
-                #            for j in range(startY, endY + 1):
-                #                startX = -1
-
-                #                for i in range(width):
-                #                    leftIndex = (i - 1) if ((i - 1) >= 0) else -1
-                #                    rightIndex = (i + 1) if ((i + 1) < width) else -1
-
-                #                    if pixel_type[i, j] == borderValue and (i == 0 or leftIndex != -1 and pixel_type[leftIndex, j] != borderValue):
-                #                        startX = i
-
-                #                        if pixel_type[i + 1, j] != borderValue:
-                #                            if (chargerX + crossDelta) >= startX and (chargerX - crossDelta) <= i:
-                #                                if findY == -1:
-                #                                    findY = j
-                #                                elif abs(chargerY - j) < abs(findY - j):
-                #                                    findY = j
-                #                            startX = -1
-
-                #                        continue
-
-                #                    if pixel_type[i, j] == borderValue and startX != -1 and (i == (width - 1) or rightIndex != -1 and pixel_type[rightIndex, j] != borderValue):
-                #                        if (chargerX + crossDelta) >= startX and (chargerX - crossDelta) <= i:
-                #                            if findY == -1:
-                #                                findY = j
-                #                            elif abs(chargerY - j) < abs(findY - j):
-                #                                findY = j
-
-                #                        startX = -1
-                #            if findY != -1:
-                #                newChargerPos.y = y + findY * gridWidth
-                #                break
-                #        else:
-                #            _startX = 0 if ((chargerX - delta) < 0) else (chargerX - delta)
-                #            endX = (width - 1) if ((chargerX + delta) > (width - 1)) else (chargerX + delta)
-
-                #            if tmpAngle >= 0 and tmpAngle <= 45 or tmpAngle >= 315 and tmpAngle < 360:
-                #                if isChargerInMap:
-                #                    endX = chargerX
-                #                else:
-                #                    _startX = chargerX
-                #            else:
-                #                if isChargerInMap:
-                #                    _startX = chargerX
-                #                else:
-                #                    endX = chargerX
-
-                #            findX = -1
-
-                #            for _i in range(_startX, endX + 1):
-                #                _startY = -1
-
-                #                for _j in range(height):
-                #                    topIndex = (_j - 1) if ((_j - 1) >= 0) else -1
-                #                    bottomIndex = (_j + 1) if ((_j + 1) < height) else -1
-
-                #                    if pixel_type[_i, _j] == borderValue and (_j == 0 or topIndex != -1 and pixel_type[_i, topIndex] != borderValue):
-                #                        _startY = _j
-
-                #                        if pixel_type[_i, (_j + 1)] != borderValue:
-                #                            if ((chargerY + crossDelta) >= _startY) and ((chargerY - crossDelta) <= _j):
-                #                                if findX == -1:
-                #                                    findX = _i
-                #                                elif abs(chargerX - _i) < abs(findX - _i):
-                #                                    findX = _i
-                #                            _startY = -1
-
-                #                        continue
-
-                #                    if pixel_type[_i, _j] == borderValue and _startY != -1 and (_j == height - 1 or bottomIndex != -1 and pixel_type[_i, bottomIndex] != borderValue):
-                #                        if ((chargerY + crossDelta) >= _startY) and ((chargerY - crossDelta) <= _j):
-                #                            if findX == -1:
-                #                                findX = _i
-                #                            elif abs(chargerX - _i) < abs(findX - _i):
-                #                                findX = _i
-
-                #                        _startY = -1
-
-                #            if findX != -1:
-                #                newChargerPos.x = x + findX * gridWidth
-                #                break
-
-                #    return newChargerPos
-
                 charger_position = map_data.charger_position
                 offset = 0
                 if self._robot_type != RobotType.VSLAM and self.icon_set == 2:
@@ -12808,7 +12642,7 @@ class DreameVacuumMapOptimizer:
                     map_data.frame_id,
                     time.time() - now,
                 )
-            except:
+            except Exception:
                 _LOGGER.warning("Optimize map failed: %s", traceback.format_exc())
 
                 self._merge_saved_map_data(map_data, saved_map_data)

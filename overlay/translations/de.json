@@ -17,6 +17,9 @@
         }
       }
     },
+    "error": {
+      "unknown": "Unerwarteter Fehler: Einzelheiten stehen im Protokoll von Home Assistant."
+    },
     "abort": {
       "nothing_to_import": "Kein Dreame-Vacuum-Gerät mehr zum Importieren vorhanden."
     }
@@ -378,7 +381,7 @@
       "message": "Die zu reinigenden Räume liegen auf einer anderen Etage als der am Roboter ausgewählten."
     },
     "rooms_floor_unknown": {
-      "message": "Die Etage des Roboters ist nicht bekannt (Karte noch nicht empfangen, oder eine neue Karte wartet auf eine Entscheidung): Es wurde kein Raum gestartet."
+      "message": "Die Etage des Roboters ist nicht bekannt (Karte einer Etage noch nicht empfangen, oder eine neue Karte wartet auf eine Entscheidung): Es wurde kein Raum gestartet."
     }
   }
 }

@@ -6,7 +6,6 @@ Ce paquet est propre au projet : la synchronisation avec le backend amont
 
 from __future__ import annotations
 
-from homeassistant.components import persistent_notification
 from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntry, ConfigEntryChange
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import instance_id
@@ -21,7 +20,7 @@ from .const import DATA_CONTROL, DATA_STREAMS
 from .devices import DATA_ROBOT_SALT
 from .history import async_remove_history
 from .local_map import async_remove_local_map
-from .log_redact import async_redact_signed_urls
+from .messages import async_dismiss_messages, async_follow_messages
 from .migration import async_remove_migration
 from .notifier import Notifier
 from .panel import DATA_PANEL_SHOWN, async_hide_panel, async_setup_panel, async_show_panel
@@ -52,8 +51,7 @@ async def async_setup_control(hass: HomeAssistant) -> None:
     if hass.data.get(DATA_CONTROL):
         return
     hass.data[DATA_CONTROL] = True
-    # Adresses de fichiers signées (plan du logement) jamais écrites en entier dans le journal.
-    async_redact_signed_urls()
+    async_follow_messages(hass)
     # Sel de l'identifiant stable des robots (fichiers de sauvegarde).
     hass.data[DATA_ROBOT_SALT] = await instance_id.async_get(hass)
     async_setup_websocket(hass)
@@ -95,19 +93,19 @@ async def async_setup_entry_control(hass: HomeAssistant, entry: ConfigEntry) -> 
         hass.data.setdefault(DATA_NOTIFIERS, {})[entry.entry_id] = notifier
         notifier.start(entry.runtime_data)
     except Exception:  # noqa: BLE001 - le robot reste utilisable
-        LOGGER.exception("Dreame Control : notifications non préparées pour %s", entry.title)
+        LOGGER.exception("Notifications not set up for %s", entry.title)
     # Indépendant des notifications : une erreur de l'un ne prive pas de l'autre.
     try:
         task = TaskPasses(hass, entry.entry_id)
         hass.data.setdefault(DATA_TASKS, {})[entry.entry_id] = task
         task.start()
     except Exception:  # noqa: BLE001 - le robot reste utilisable
-        LOGGER.exception("Dreame Control : suivi des passages non préparé pour %s", entry.title)
+        LOGGER.exception("Cleaning passes not tracked for %s", entry.title)
     try:
         if DATA_ASSIST not in hass.data:
             hass.data[DATA_ASSIST] = async_setup_assist(hass)
     except Exception:  # noqa: BLE001 - le robot reste utilisable
-        LOGGER.exception("Dreame Control : phrases Assist non préparées")
+        LOGGER.exception("Assist sentences not set up")
 
 
 @callback
@@ -126,10 +124,7 @@ def async_unload_entry_control(hass: HomeAssistant, entry: ConfigEntry) -> None:
 async def async_remove_entry_control(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Appareil supprimé : ses réglages, son historique de zones, sa bascule, son image de fond, ses
     zones de nettoyage et ses messages dans la cloche de HA aussi."""
-    prefix = f"{DOMAIN}_{entry.unique_id}_".lower()
-    for notification_id in list(hass.data.get(persistent_notification.DOMAIN) or ()):
-        if notification_id.lower().startswith(prefix):
-            persistent_notification.async_dismiss(hass, notification_id)
+    async_dismiss_messages(hass, entry.unique_id or "")
     await async_remove_settings(hass, entry.entry_id)
     await async_remove_history(hass, entry.entry_id)
     await async_remove_migration(hass, entry.entry_id)

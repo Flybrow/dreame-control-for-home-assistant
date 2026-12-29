@@ -1,7 +1,7 @@
 """Outils communs aux commandes qui modifient le robot (cartes, pièces, zones).
 
 - Robot hors ligne : refus immédiat, avec un message clair.
-- Réponse du robot vérifiée : une commande refusée n'est plus annoncée réussie.
+- Réponse du robot attendue et vérifiée : une commande refusée n'est jamais annoncée réussie.
 - Un seul changement de carte à la fois par robot (double envoi, deux onglets).
 - Sauvegarde et restauration de la carte par le robot, attendues jusqu'à leur vrai résultat.
 """
@@ -14,6 +14,7 @@ import time
 import weakref
 from collections import deque
 from collections.abc import AsyncIterator, Callable
+from concurrent.futures import Future
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -73,25 +74,23 @@ def check_response(response: Any, what: str) -> None:
             raise RobotError("refused", f"The robot refused the command ({what}): code {item.get('code')}")
 
 
-# Attente de l'accusé de réception du robot après un envoi asynchrone (s).
-ACK_TIMEOUT = 15
+# Attente de la réponse du robot (s). Le pilote renonce après trois essais de 6 s ; les tapis partent en
+# deux envois.
+ANSWER_TIMEOUT = 60
+# Dans l'interface : passé ce délai, elle dit la modification envoyée, pas encore confirmée.
+CONFIRM_TIMEOUT = 15
 
 
-async def send_acknowledged(hass: HomeAssistant, fn, *args, wait: float | None = None) -> bool:
-    """Envoi asynchrone amont (`fn(*args, cb=…)`) ; True si le robot a accusé réception.
+async def answered(hass: HomeAssistant, fn, *args, wait: float = ANSWER_TIMEOUT, **kwargs) -> bool:
+    """Commande du pilote, jusqu'à la réponse du robot : True s'il l'a acceptée, False s'il n'a encore rien
+    répondu au bout de `wait` secondes. Refusée, ou sans réponse après tous les essais : l'erreur du pilote.
 
-    L'amont n'appelle le rappel que sur une réponse « code 0 » du robot (refus et absence de
-    réponse : seulement un journal). Sans accusé dans le délai : False (envoyé, non confirmé).
-    """
-    accepted = asyncio.Event()
-
-    def on_accepted() -> None:
-        # Appelé dans un fil de l'amont : retour dans la boucle de HA.
-        hass.loop.call_soon_threadsafe(accepted.set)
-
-    await hass.async_add_executor_job(functools.partial(fn, *args, cb=on_accepted))
+    Une commande que le pilote envoie sans attendre (changement de carte) rend la réponse à venir."""
+    answer = await hass.async_add_executor_job(functools.partial(fn, *args, **kwargs))
+    if not isinstance(answer, Future):
+        return True
     try:
-        await asyncio.wait_for(accepted.wait(), ACK_TIMEOUT if wait is None else wait)
+        await asyncio.wait_for(asyncio.wrap_future(answer), wait)
     except TimeoutError:
         return False
     return True

@@ -17,7 +17,8 @@
       "no_devices": "Atlasītajā valstī šajā kontā netika atrasta neviena atbalstīta ierīce.{devices}",
       "2fa_send_failed": "Neizdevās nosûtît verifikâcijas kodu. Lûdzu, mçìiniet vçlreiz.",
       "2fa_limit_reached": "Ir sasniegts dienas limits verifikācijas kodu sūtīšanai. Lūdzu, mēģiniet vēlreiz rīt.",
-      "2fa_cooldown_active": "Pārāk daudz secīgu pieprasījumu. Lūdzu, uzgaidiet dažas minūtes pirms mēģināt vēlreiz."
+      "2fa_cooldown_active": "Pārāk daudz secīgu pieprasījumu. Lūdzu, uzgaidiet dažas minūtes pirms mēģināt vēlreiz.",
+      "unknown": "Unexpected error: the details are in the Home Assistant log."
     },
     "step": {
       "user": {
@@ -3021,7 +3022,7 @@
       "message": "The rooms to clean are on another floor than the one selected on the robot."
     },
     "rooms_floor_unknown": {
-      "message": "The robot's floor is not known (map not received yet, or a new map is waiting for a decision): no room was started."
+      "message": "The robot's floor is not known (map of a floor not received yet, or a new map is waiting for a decision): no room was started."
     }
   }
 }

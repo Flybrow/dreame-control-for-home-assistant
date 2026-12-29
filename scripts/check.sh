@@ -4,7 +4,7 @@
 #
 # Variables facultatives (environnement de test local, par ex. sous Windows) :
 #   CHECK_SYNC=1      relance aussi la synchro amont et vérifie qu'elle ne change rien (comme le CI)
-#   CHECK_PYTHON      interpréteur qui a pytest-homeassistant-custom-component
+#   CHECK_PYTHON      interpréteur qui a requirements_test.txt et pytest-homeassistant
 #   CHECK_PYTHONPATH  dossiers ajoutés à PYTHONPATH pour pytest
 #   CHECK_PYTEST_ARGS options pytest supplémentaires
 set -euo pipefail

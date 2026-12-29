@@ -123,7 +123,7 @@ def _open_stream(
         connection.send_error(msg_id, ERR_NOT_FOUND, "No map camera")
         return
     except Exception as err:  # noqa: BLE001 - carte illisible : le client réessaiera
-        log_failure("abonnement à la carte impossible", err)
+        log_failure("Map subscription failed", err)
         connection.send_error(msg_id, "failed", error_text(err))
         return
 

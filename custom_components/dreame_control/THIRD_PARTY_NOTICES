@@ -76,9 +76,10 @@ The device backend, taken from Tasshack/dreame-vacuum, embeds icons and map imag
 Dreame app (dreame/resources.py). They remain the property of their respective owners and
 are redistributed as provided by the upstream project.
 
-The map clean-up program (dreame/map_optimizer.js) and the table of the models (DEVICE_INFO
-in dreame/const.py) also come from that project, which ships both encoded: the program is
-decoded and laid out here, to be readable.
+The map clean-up program (dreame/map_optimizer.js), the table of the models
+(dreame/device_info.json) and the map shown when there is none (DEFAULT_MAP_DATA in
+dreame/resources.py) also come from that project, which ships them encoded: they are decoded
+and laid out here, to be readable.
 
 
 -----------------------------------------------------------------------------------------

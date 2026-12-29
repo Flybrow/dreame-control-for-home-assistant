@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeviceInfo } from "../src/api";
 import type { HomeAssistant } from "../src/ha-types";
+import { en } from "../src/i18n/en";
 import {
   buildConfig,
   deleteAutomation,
@@ -86,7 +87,23 @@ describe("liste des automatisations du robot", () => {
     });
     const items = await listRobotAutomations(hass, { entry_id: "e", device_ids: ["d1", "d2"], entities: {} } as unknown as DeviceInfo);
     expect(items).toHaveLength(1);
-    expect(items).toEqual([{ entityId: "automation.x", id: undefined, name: "automation.x", enabled: false, config: undefined }]);
+    // Illisible, et non supprimée : la bascule ne doit pas croire qu'il n'y a rien à corriger.
+    expect(items).toEqual([{ entityId: "automation.x", id: undefined, name: "automation.x", enabled: false, unread: true }]);
+  });
+
+  it("pas encore chargée par Home Assistant et fichier illisible sur le moment : illisible, pas supprimée", async () => {
+    const { hass } = makeHass({
+      states: { "automation.x": autoState("automation.x", "x", { friendly_name: "Matin" }) },
+      ws: (msg) => {
+        if (msg.type === "search/related") return { automation: ["automation.x"] };
+        throw { code: "not_found", message: "Entity not found" };
+      },
+      api: () => {
+        throw { status_code: 503, body: null };
+      },
+    });
+    const items = await listRobotAutomations(hass, { entry_id: "e", device_ids: ["d1"], entities: {} } as unknown as DeviceInfo);
+    expect(items).toEqual([{ entityId: "automation.x", id: "x", name: "Matin", enabled: true, unread: true }]);
   });
 
   it("non-administrateur : liste vide, sans aucune commande (configuration réservée aux administrateurs)", async () => {
@@ -256,6 +273,13 @@ describe("enregistrement et rangement", () => {
       },
     });
     expect(await saveAutomation(hass2, { id: "dc1" })).toBe("panne");
+    // Liaison perdue juste après l'enregistrement : dite en clair (HA rejette un objet sans message).
+    const { hass: hass3 } = makeHass({
+      ws: () => {
+        throw { type: "result", success: false, error: { code: 3, message: "Connection lost" } };
+      },
+    });
+    expect(await saveAutomation(hass3, { id: "dc1" })).toBe(en.error_connection_lost);
   });
 });
 

@@ -17,6 +17,9 @@
         }
       }
     },
+    "error": {
+      "unknown": "Erreur inattendue : le détail est dans le journal de Home Assistant."
+    },
     "abort": {
       "nothing_to_import": "Aucun appareil Dreame Vacuum à importer."
     }
@@ -378,7 +381,7 @@
       "message": "Les pièces à nettoyer sont sur un autre étage que celui sélectionné sur le robot."
     },
     "rooms_floor_unknown": {
-      "message": "L'étage du robot n'est pas connu (carte pas encore reçue, ou nouvelle carte en attente d'une décision) : aucune pièce n'a été lancée."
+      "message": "L'étage du robot n'est pas connu (carte d'un étage pas encore reçue, ou nouvelle carte en attente d'une décision) : aucune pièce n'a été lancée."
     }
   }
 }

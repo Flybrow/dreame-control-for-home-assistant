@@ -149,7 +149,7 @@ from .const import (
     STATE_IDLE,
     STATE_PAUSED,
     STATE_RETURNING,
-    DEVICE_INFO,
+    load_device_info,
     SUCTION_LEVEL_CODE_TO_NAME,
     WATER_VOLUME_CODE_TO_NAME,
     MOP_PAD_HUMIDITY_CODE_TO_NAME,

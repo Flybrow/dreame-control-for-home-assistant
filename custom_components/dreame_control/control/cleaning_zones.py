@@ -9,7 +9,6 @@ comparés sans accents ni majuscules (names.norm) : c'est par eux qu'on les dés
 
 from __future__ import annotations
 
-import inspect
 import math
 import secrets
 from collections.abc import Iterator
@@ -27,6 +26,7 @@ from ..const import DOMAIN
 from .devices import DeviceNotFound, get_coordinator, on_floor, selected_floor, vacuum_entity_id
 from .legacy_names import LEGACY_NAMES, LEGACY_OTHER
 from .names import norm
+from .targets import spared
 
 # Comme l'ancienne limite des meubles gardés par HA (repris sans rien perdre).
 MAX_ZONES = 200
@@ -223,13 +223,6 @@ SERVICE_SCHEMA = cv.make_entity_service_schema(
 )
 
 
-async def _target_entities(hass: HomeAssistant, call: ServiceCall) -> set[str]:
-    """Entités visées (appareils, pièces… développés) ; signature de HA selon sa version."""
-    if "hass" in inspect.signature(async_extract_entity_ids).parameters:
-        return await async_extract_entity_ids(hass, call)
-    return await async_extract_entity_ids(call)
-
-
 @callback
 def register_service(hass: HomeAssistant) -> None:
     """Action dreame_control.vacuum_clean_named_zone : zones désignées par leur nom."""
@@ -246,13 +239,14 @@ def register_service(hass: HomeAssistant) -> None:
         named = call.data.get("entity_id")
         if isinstance(named, list) and any(dreame_entry(e) is None for e in named):
             raise _error("zone_no_vacuum")
-        # « all » : tous les aspirateurs (« none » : aucun). Appareil, pièce, étiquette :
+        # « all » : tous les aspirateurs, sauf ceux écartés (« none » : aucun). Appareil, pièce, étiquette :
         # développés en toutes leurs entités (boutons, capteurs, lumières…) ; seuls les
         # aspirateurs Dreame Control comptent.
         if named == ENTITY_MATCH_ALL:
-            candidates = [e.entity_id for e in registry.entities.values() if e.domain == "vacuum" and e.platform == DOMAIN]
+            ours = {e.entity_id for e in registry.entities.values() if e.domain == "vacuum" and e.platform == DOMAIN}
+            candidates = ours - spared(hass, call.data)
         else:
-            candidates = await _target_entities(hass, call)
+            candidates = await async_extract_entity_ids(call)
         entries = sorted({entry_id for e in candidates if (entry_id := dreame_entry(e))})
         if not entries:
             raise _error("zone_no_vacuum")

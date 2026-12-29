@@ -321,11 +321,13 @@ export abstract class ViewBase extends DcElement {
    * Flux de l'image native : ouvert tant que la carte en direct l'est, que la carte native
    * est choisie (robot avec caméra de carte) et qu'elle peut s'afficher (pas en 3D, où le
    * serveur la calculerait pour rien). Un échec n'est pas réessayé en boucle : le prochain
-   * abonnement à la carte (reconnexion, retour sur la page) le relance.
+   * abonnement à la carte (reconnexion, retour sur la page) le relance. Liaison coupée : rien
+   * n'est demandé, une demande mise en attente s'ajouterait à celle de la reconnexion.
    */
   private _syncNative(): void {
-    const want = this._native && !this._tilted && !!this._mapCamera && this._feed.active && !!this.hass && !!this.device;
     const hass = this.hass;
+    const online = !!hass && hass.connection.connected !== false;
+    const want = online && this._native && !this._tilted && !!this._mapCamera && this._feed.active && !!this.device;
     const entry = this.device?.entry_id;
     this._nativeFeed.sync(want, (cb) => subscribeNativeMap(hass!, entry!, cb));
     // Carte native quittée : l'image n'est plus gardée (elle pourrait dater au retour).

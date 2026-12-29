@@ -7,7 +7,6 @@ from types import SimpleNamespace
 
 import pytest
 import voluptuous as vol
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.core import Context
 from homeassistant.exceptions import ServiceValidationError
@@ -16,6 +15,8 @@ from homeassistant.helpers import entity_registry as er
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control import cleaning_zones, local_map, zone_buttons
 from custom_components.dreame_control.control.legacy_names import LEGACY_NAMES, LEGACY_OTHER
+
+from .ha_tools import MockConfigEntry, with_exclude
 
 ROOT = Path(__file__).resolve().parents[1]
 SOFA = {"id": "a1b2c3", "name": "Canapé", "x": 1000, "y": -500, "width": 1500, "height": 900, "angle": 0, "show_name": False}
@@ -163,6 +164,22 @@ async def test_clean_named_zone_action(hass, monkeypatch):
     assert calls[-1]["entity_id"] == "vacuum.robot" and len(calls) == 3
 
 
+@with_exclude
+async def test_a_spared_robot_does_not_clean_the_zone(hass, monkeypatch):
+    """« Tous les aspirateurs, sauf celui-ci » : il partait quand même."""
+    device = _device()
+    monkeypatch.setattr(cleaning_zones, "get_coordinator", lambda _hass, _entry: SimpleNamespace(device=device))
+    _entry, calls = await _setup(hass, device)
+    everything = {"entity_id": "all", "zone": "Canapé"}
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN, "vacuum_clean_named_zone", {**everything, "exclude": {"entity_id": ["vacuum.robot"]}}, blocking=True
+        )
+    assert err.value.translation_key == "zone_no_vacuum" and calls == []
+    await hass.services.async_call(DOMAIN, "vacuum_clean_named_zone", {**everything, "exclude": {"entity_id": ["vacuum.x"]}}, blocking=True)
+    assert len(calls) == 1
+
+
 class FakeCoordinator:
     """Assez pour CoordinatorEntity : appareil et écouteurs."""
 
@@ -276,28 +293,6 @@ async def test_zone_of_an_unreachable_robot_is_an_error(hass, monkeypatch):
     assert err.value.translation_key == "zone_offline" and calls == []
 
 
-async def test_target_entities_with_both_home_assistant_signatures(hass):
-    """async_extract_entity_ids avec ou sans `hass` selon la version de HA : appelée correctement."""
-    from unittest.mock import patch
-
-    received = []
-
-    async def without_hass(call):
-        received.append(("call", call))
-        return {"vacuum.robot"}
-
-    async def with_hass(hass, call):  # même nom que le paramètre de HA
-        received.append((hass, call))
-        return {"vacuum.autre"}
-
-    call = SimpleNamespace(data={})
-    with patch.object(cleaning_zones, "async_extract_entity_ids", without_hass):
-        assert await cleaning_zones._target_entities(hass, call) == {"vacuum.robot"}
-    with patch.object(cleaning_zones, "async_extract_entity_ids", with_hass):
-        assert await cleaning_zones._target_entities(hass, call) == {"vacuum.autre"}
-    assert received == [("call", call), (hass, call)]
-
-
 async def test_zone_button_unavailable_while_robot_offline(hass):
     device = _device()
     button = zone_buttons.CleaningZoneButton(FakeCoordinator(device), "e", 3, SOFA)
@@ -333,7 +328,7 @@ async def test_unreadable_zones_create_no_button(hass, caplog):
     with patch.object(local, "async_floors", broken):
         await zone_buttons.async_setup_zone_buttons(hass, entry, FakeCoordinator(_device()), added.extend)
     assert added == []
-    assert "boutons des zones de nettoyage non créés" in caplog.text
+    assert "Cleaning zone buttons not created" in caplog.text
 
 
 async def test_named_zone_action_limits_and_context(hass, monkeypatch):

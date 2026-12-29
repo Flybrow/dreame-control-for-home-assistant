@@ -19,6 +19,7 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.components import websocket_api
+from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.storage import Store
@@ -156,12 +157,15 @@ def _set_area(hass: HomeAssistant, entity_id: str, area_id: str) -> None:
     """Pièce choisie pour une entité. Sans nom à elle (l'aspirateur), l'entité représente son
     appareil et Home Assistant la refuse : la pièce va à l'appareil, s'il n'en a pas déjà une."""
     registry, devices = er.async_get(hass), dr.async_get(hass)
-    entry = registry.async_get(entity_id)
-    device = devices.async_get(entry.device_id) if entry.device_id else None
-    if device is None or er.async_get_unprefixed_name(hass, entry):
+    try:
         registry.async_update_entity(entity_id, area_id=area_id)
-    elif device.area_id is None:
-        devices.async_update_device(device.id, area_id=area_id)
+    except ValueError:
+        entry = registry.async_get(entity_id)
+        device = devices.async_get(entry.device_id) if entry.device_id else None
+        if device is None:
+            raise
+        if device.area_id is None:
+            devices.async_update_device(device.id, area_id=area_id)
 
 
 def _apply(hass: HomeAssistant, entry_id: str, pending: dict[str, Any]) -> tuple[list[str], list[dict[str, str]]]:
@@ -190,10 +194,13 @@ def _apply(hass: HomeAssistant, entry_id: str, pending: dict[str, Any]) -> tuple
             if area_id:
                 _set_area(hass, entity_id, area_id)
             for domain, options in (custom.get("options") or {}).items():
+                if "should_expose" in options:
+                    # Les assistants en sont prévenus (nos phrases Assist) ; par l'option seule, non.
+                    async_expose_entity(hass, domain, entity_id, options["should_expose"])
                 registry.async_update_entity_options(entity_id, domain, options)
             done.append(entity_id)
         except Exception as err:  # noqa: BLE001 - on continue et on rend compte
-            LOGGER.warning("Dreame Control : bascule de %s impossible : %s", entity_id, err)
+            LOGGER.warning("%s not migrated: %s", entity_id, err)
             failed.append({"entity": entity_id, "error": str(err)})
 
     if device_custom := pending["custom"]["device"]:
@@ -202,7 +209,7 @@ def _apply(hass: HomeAssistant, entry_id: str, pending: dict[str, Any]) -> tuple
             try:
                 devices.async_update_device(device.id, **_changes(device_custom))
             except Exception as err:  # noqa: BLE001 - on continue et on rend compte
-                LOGGER.warning("Dreame Control : personnalisation de l'appareil impossible : %s", err)
+                LOGGER.warning("Device name and area not migrated: %s", err)
                 failed.append({"entity": device.name_by_user or device.name or device.id, "error": str(err)})
     return done, failed
 
@@ -216,15 +223,20 @@ async def ws_migration_plan(hass, connection, msg) -> None:
     except DeviceNotFound:
         send_unknown_device(connection, msg["id"])
         return
-    if not plan["available"] and (pending := await _store(hass, msg["entry_id"]).async_load()):
-        # Bascule interrompue après la suppression de Dreame Vacuum : à terminer.
-        plan = {
-            "available": True,
-            "resume": True,
-            "source_title": pending.get("source_title"),
-            "renames": pending["renames"],
-            "unmatched": [],
-        }
+    store = _store(hass, msg["entry_id"])
+    if not plan["available"] and (pending := await store.async_load()):
+        if pending["renames"]:
+            # Bascule interrompue après la suppression de Dreame Vacuum : à terminer.
+            plan = {
+                "available": True,
+                "resume": True,
+                "source_title": pending.get("source_title"),
+                "renames": pending["renames"],
+                "unmatched": [],
+            }
+        else:
+            # Gardée par une version d'avant la 1.7.3 alors qu'il ne reste rien à renommer.
+            await store.async_remove()
     connection.send_result(msg["id"], plan)
 
 
@@ -267,16 +279,16 @@ async def _run(hass, connection, msg, entry_id: str) -> None:
         if not pending:
             connection.send_error(msg["id"], "not_found", "Dreame Vacuum is not configured for this device")
             return
-        LOGGER.info("Dreame Control : reprise d'une bascule interrompue")
+        LOGGER.info("Resuming an interrupted migration")
 
     # 3. et 4. Identifiants d'origine, personnalisations des entités et de l'appareil.
     done, failed = _apply(hass, entry_id, pending)
-    if failed:
+    left = {f["entity"] for f in failed}
+    pending["renames"] = [r for r in pending["renames"] if left & {r["from"], r["to"]}]
+    if pending["renames"]:
         # Reprise possible plus tard (après un redémarrage) pour les seules entités restantes.
-        left = {f["entity"] for f in failed}
-        pending["renames"] = [r for r in pending["renames"] if left & {r["from"], r["to"]}]
         await store.async_save(pending)
     else:
         await store.async_remove()
-    LOGGER.info("Dreame Control : bascule terminée (%d renommées, %d en échec)", len(done), len(failed))
+    LOGGER.info("Migration finished (%d renamed, %d failed)", len(done), len(failed))
     connection.send_result(msg["id"], {"renamed": len(done), "failed": failed})

@@ -15,6 +15,7 @@ import struct
 import warnings
 import errno
 import gzip
+from concurrent.futures import Future
 from threading import Thread, Lock
 from time import sleep
 import time, locale
@@ -32,11 +33,12 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from cryptography.utils import CryptographyDeprecationWarning
 from cryptography.x509.verification import PolicyBuilder, Store
 from OpenSSL.crypto import X509, X509Store, X509StoreContext
+from miio.exceptions import DeviceError, DeviceException as MiioException
 from miio.miioprotocol import MiIOProtocol
 from urllib.parse import urlparse, parse_qs, quote, urljoin, urlsplit
 import re
 
-from .exceptions import DeviceException
+from .exceptions import CommandFailedException, DeviceException
 from .types import RestartableTimer
 
 # Adresses d'un relais du réseau vers le vrai serveur (proxy « fake-ip », NAT64 local).
@@ -178,6 +180,44 @@ z0PJitlGIfun4TuQQhVCf5B2aA==
 _LOGGER = logging.getLogger(__name__)
 
 
+def refusal(response) -> str | None:
+    """Why the robot did not do what it was asked: no answer, or another code than 0. None when it did."""
+    answer = response[0] if isinstance(response, list) and response else response
+    if not answer:
+        return "no answer"
+    return None if answer.get("code") == 0 else f"code {answer.get('code')}"
+
+
+def refusals(response, count: int) -> list[str | None]:
+    """The same for each of the properties sent together: they have an answer each, or one for all."""
+    answers = response if isinstance(response, list) and len(response) == count else [response] * count
+    return [refusal(answer) for answer in answers]
+
+
+def accepted(response):
+    """The answer of the robot to a command that it did; an error otherwise."""
+    if refusal(response):
+        raise CommandFailedException()
+    return response
+
+
+def answering(callback=None):
+    """For a command sent without waiting: its answer to come, and what the sending calls with it."""
+    answer = Future()
+    answer.set_running_or_notify_cancel()  ## Whoever stops waiting does not cancel the command
+
+    def answered(response) -> None:
+        try:
+            if callback:
+                callback(response)
+            answer.set_result(accepted(response))
+        except Exception as ex:
+            answer.set_exception(ex)
+            raise
+
+    return answer, answered
+
+
 def _run_callback(callback, response) -> None:
     """Run an async request callback without letting it kill the worker thread."""
     if not callback:
@@ -244,6 +284,14 @@ class DreameVacuumDeviceProtocol(MiIOProtocol):
 
 class DreameVacuumDreameHomeCloudProtocol:
     class DreameTLSSocket:
+        """TLS 1.2 and 1.3 client that opens the connection like the Dreame app does.
+
+        The current app uses BoringSSL, and its servers can recognize it by its ClientHello; the older way still
+        works, only for the old versions of the app. Python's ssl gives no control over that message, hence this
+        client. The rest is up to the cryptography library, and the server is checked like ssl does: chain and
+        name (_verify_chain), signature of the handshake (_verify_signature), Finished message.
+        """
+
         @staticmethod
         def _expand_label(secret, label, context, length, h):
             lbl = b"tls13 " + label
@@ -308,8 +356,8 @@ class DreameVacuumDreameHomeCloudProtocol:
                         ).verify_certificate()
                         if self._private_ca_names_server(chain[0]):
                             return chain[0].public_key()
-                    except Exception:
-                        pass
+                    except Exception as ex:
+                        _LOGGER.debug("Not a certificate of the private authority: %s", ex)
                 cls = type(self)
                 with cls._store_lock:
                     if cls._store is None:
@@ -412,6 +460,7 @@ class DreameVacuumDreameHomeCloudProtocol:
             ext += struct.pack("!HH", 10, len(g) + 2) + struct.pack("!H", len(g)) + g
             ext += struct.pack("!HH", 11, 2) + b"\x01\x00"
             ext += struct.pack("!HH", 35, 0)
+            ## Same list as the Dreame app. SHA-1 (0x0201) is only named: _verify_signature refuses it
             sa = b"".join(
                 struct.pack("!H", x) for x in [0x0403, 0x0804, 0x0401, 0x0503, 0x0805, 0x0501, 0x0806, 0x0601, 0x0201]
             )
@@ -851,6 +900,7 @@ class DreameVacuumDreameHomeCloudProtocol:
             return sock
 
         def _packet_queue(self, command, packet, *args, **kwargs):
+            ## CONNECT: the app sets a bit of the flags that paho leaves at 0 (QoS of a will, without a will)
             if command == 0x10:
                 packet = bytearray(packet)
                 i = 1
@@ -894,7 +944,6 @@ class DreameVacuumDreameHomeCloudProtocol:
         self._connected_callback = None
         self._logged_in = False
         self._auth_failed = False
-        self._stream_key = None
         self._client_key = None
         self._secondary_key = auth_key
         self._key_expire = None
@@ -1035,8 +1084,8 @@ class DreameVacuumDreameHomeCloudProtocol:
         if sock is not None:
             try:
                 sock.close()
-            except Exception:
-                pass
+            except Exception as ex:
+                _LOGGER.debug("Connection already lost: %s", type(ex).__name__)
 
     def _api_task(self):
         while True:
@@ -1048,7 +1097,7 @@ class DreameVacuumDreameHomeCloudProtocol:
             try:
                 response = self._api_call(item[1], item[2], item[3])
             except Exception as ex:
-                _LOGGER.warning("Async api call %s failed: %s", item[1], ex)
+                _LOGGER.warning("Async api call failed: %s", type(ex).__name__)
                 response = None
             _run_callback(item[0], response)
             sleep(0.1)
@@ -1110,7 +1159,7 @@ class DreameVacuumDreameHomeCloudProtocol:
     def _auth_failure(self, text) -> int:
         try:
             code = json.loads(text).get("code")
-        except:
+        except (AttributeError, TypeError, ValueError):
             return 1
         return 1 if code is None or code == 401 else 2
 
@@ -1280,19 +1329,14 @@ class DreameVacuumDreameHomeCloudProtocol:
                 response = json.loads(message.payload.decode("utf-8"))
                 if "data" in response and response["data"]:
                     self._client_queue.put((self._message_callback, response["data"]))
-            except:
-                pass
+            except Exception as ex:
+                _LOGGER.debug("Message from the device client not understood: %s", type(ex).__name__)
 
     def _handle_device_info(self, info):
         self._uid = info[self._strings[7]]
         self._did = info["did"]
         self._model = info[self._strings[30]]
         self._host = info[self._strings[8]]
-        prop = info[self._strings[9]]
-        if prop and prop != "":
-            prop = json.loads(prop)
-            if self._strings[10] in prop:
-                self._stream_key = prop[self._strings[10]]
 
     def connect(self, message_callback=None, connected_callback=None):
         if self._logged_in:
@@ -1415,15 +1459,15 @@ class DreameVacuumDreameHomeCloudProtocol:
                         if "error_description" in data and "refresh token" in data["error_description"]:
                             self._secondary_key = None
                             return self.login()
-                    except:
-                        pass
+                    except Exception as ex:
+                        _LOGGER.debug("Answer to the login not understood: %s", type(ex).__name__)
                 self._logged_in = False
                 self._auth_failed = True
-                _LOGGER.error("Login failed: %s", content.decode("utf-8", "replace"))
+                _LOGGER.error("Login failed: %s", content[:200].decode("utf-8", "replace"))
             else:
                 # Server side or rate limit errors are not credential errors, retry on next update
                 self._logged_in = False
-                _LOGGER.warning("Login failed (%s): %s", status, content.decode("utf-8", "replace"))
+                _LOGGER.warning("Login failed (%s): %s", status, content[:200].decode("utf-8", "replace"))
         except TimeoutError:
             self._logged_in = False
             _LOGGER.warning("Login Failed: Read timed out. (read timeout=10)")
@@ -1507,7 +1551,7 @@ class DreameVacuumDreameHomeCloudProtocol:
                         **data,
                     }
                 else:
-                    _LOGGER.debug("Get Device OTC Info Retrying with fallback... (%s)", response)
+                    _LOGGER.debug("Get Device OTC Info Retrying with fallback... (%s)", response["code"])
                     devices = self.get_devices()
                     if devices is not None:
                         found = list(
@@ -1600,7 +1644,7 @@ class DreameVacuumDreameHomeCloudProtocol:
                 ## Success is true but no data, retry once
                 if api_response.get("success") is True and retry_count > 0:
                     return self.send(method, parameters, 0)
-                _LOGGER.warning("Failed to execute api call: %s", api_response)
+                _LOGGER.warning("Failed to execute api call: %s %s", api_response.get("code"), api_response.get("msg"))
             return None
         return api_response["data"]["result"]
 
@@ -1628,11 +1672,11 @@ class DreameVacuumDreameHomeCloudProtocol:
                 if self._auth_failure(content.decode("utf-8", "replace")) == 2:
                     self._logged_in = False
                     self._auth_failed = True
-                    _LOGGER.error("Get device file failed: Session invalid (%s)", content.decode("utf-8", "replace"))
+                    _LOGGER.error("Get device file failed: Session invalid (%s)", content[:200].decode("utf-8", "replace"))
                     return None
                 if not retried and self.login():
                     return self.get_device_file(file_name, file_type, True)
-            _LOGGER.warning("Get device file failed! (%s)", content.decode("utf-8", "replace"))
+            _LOGGER.warning("Get device file failed! (%s)", content[:200].decode("utf-8", "replace"))
 
         except TimeoutError:
             _LOGGER.warning("Error while executing request: Read timed out. (timeout=15)")
@@ -1656,7 +1700,7 @@ class DreameVacuumDreameHomeCloudProtocol:
                 if status == 200:
                     return content
             except Exception as ex:
-                _LOGGER.warning("Unable to get file at %s: %s", url, ex)
+                _LOGGER.warning("Unable to get file: %s", type(ex).__name__)
             retries = retries + 1
         return None
 
@@ -1738,15 +1782,6 @@ class DreameVacuumDreameHomeCloudProtocol:
             return None
         return api_response["data"]
 
-    def set_batch_device_datas(self, props) -> Any:
-        api_response = self._api_call(
-            f"{self._strings[18]}/{self._strings[21]}/{self._strings[40]}",
-            {"did": self._did, self._strings[30]: props},
-        )
-        if api_response is None or "result" not in api_response:
-            return None
-        return api_response["result"]
-
     def request(self, url: str, data, retry_count=2, timeout=None, retried=False) -> Any:
         retries = 0
         if not timeout:
@@ -1767,7 +1802,7 @@ class DreameVacuumDreameHomeCloudProtocol:
             except TimeoutError:
                 retries = retries + 1
                 if self._connected:
-                    _LOGGER.warning(f"Error while executing request: Read timed out. (timeout={timeout})")
+                    _LOGGER.warning("Error while executing request: Read timed out. (timeout=%s)", timeout)
                 continue
             except Exception as ex:
                 retries = retries + 1
@@ -1796,11 +1831,11 @@ class DreameVacuumDreameHomeCloudProtocol:
                 if self._auth_failure(content.decode("utf-8", "replace")) == 2:
                     self._logged_in = False
                     self._auth_failed = True
-                    _LOGGER.error("Execute api call failed: Session invalid (%s)", content.decode("utf-8", "replace"))
+                    _LOGGER.error("Execute api call failed: Session invalid (%s)", content[:200].decode("utf-8", "replace"))
                 elif not retried and self.login():
                     return self.request(url, data, retry_count, timeout, True)
             else:
-                _LOGGER.warning("Execute api call failed with response: %s", content.decode("utf-8", "replace"))
+                _LOGGER.warning("Execute api call failed with response: %s", content[:200].decode("utf-8", "replace"))
 
         if self._fail_count == 5:
             self._connected = False
@@ -1882,7 +1917,7 @@ class DreameVacuumMiHomeCloudProtocol:
             self._timezone = "GMT{}{:02d}:{:02d}".format(
                 "+" if offset >= 0 else "-", abs(int(offset / 60)), int(offset % 60)
             )
-        except:
+        except Exception:
             self._timezone = "GMT+00:00"
 
     def _get_session(self) -> requests.Session:
@@ -1916,7 +1951,7 @@ class DreameVacuumMiHomeCloudProtocol:
                     self._auth_failed = True
                     response = None
             except Exception as ex:
-                _LOGGER.warning("Async api call %s failed: %s", item[1], ex)
+                _LOGGER.warning("Async api call failed: %s", type(ex).__name__)
                 response = None
             _run_callback(item[0], response)
 
@@ -2010,7 +2045,8 @@ class DreameVacuumMiHomeCloudProtocol:
                             url, headers=headers, cookies=cookies, data=fields, timeout=6
                         )
                         break
-                    except Exception:
+                    except Exception as ex:
+                        _LOGGER.debug("Login check without an answer: %s", type(ex).__name__)
                         retries += 1
                         http_response = None
 
@@ -2034,8 +2070,8 @@ class DreameVacuumMiHomeCloudProtocol:
                 ):
                     return False
                 return True
-        except:
-            pass
+        except Exception as ex:
+            _LOGGER.debug("Login check failed: %s", type(ex).__name__)
         return False
 
     def login_step_1(self) -> bool:
@@ -2063,7 +2099,7 @@ class DreameVacuumMiHomeCloudProtocol:
                     return True
                 self._auth_failed = not _server_side(response.status_code)
         except Exception as ex:
-            _LOGGER.debug("Login step 1 failed: %s", ex)
+            _LOGGER.debug("Login step 1 failed: %s", type(ex).__name__)
         return False
 
     def login_step_2(self) -> bool:
@@ -2133,7 +2169,7 @@ class DreameVacuumMiHomeCloudProtocol:
                                 self.captcha_img = base64.b64encode(response.content).decode()
                 self._auth_failed = refused
         except Exception as ex:
-            _LOGGER.debug("Login step 2 failed: %s", ex)
+            _LOGGER.debug("Login step 2 failed: %s", type(ex).__name__)
         return False
 
     def login_step_3(self) -> bool:
@@ -2162,7 +2198,7 @@ class DreameVacuumMiHomeCloudProtocol:
                 else:
                     self._auth_failed = not _server_side(response.status_code)
         except Exception as ex:
-            _LOGGER.debug("Login step 3 failed: %s", ex)
+            _LOGGER.debug("Login step 3 failed: %s", type(ex).__name__)
         return False
 
     def login(self) -> bool:
@@ -2303,7 +2339,7 @@ class DreameVacuumMiHomeCloudProtocol:
                             )
                             return True
                 except Exception as ex:
-                    _LOGGER.warning("Failed to send 2FA code: %s", ex)
+                    _LOGGER.warning("Failed to send 2FA code: %s", type(ex).__name__)
         return False
 
     def verify_code(self, code) -> bool:
@@ -2331,7 +2367,7 @@ class DreameVacuumMiHomeCloudProtocol:
                 _LOGGER.error("2FA failed: identity/list endpoint failed!")
                 return False
             elif response.status_code != 200:
-                _LOGGER.error(f"2FA failed: identity/list endpoint returned HTTP {response.status_code}!")
+                _LOGGER.error("2FA failed: identity/list endpoint returned HTTP %s!", response.status_code)
                 return False
 
             try:
@@ -2344,7 +2380,7 @@ class DreameVacuumMiHomeCloudProtocol:
                 else:
                     flag = data.get("flag", 4)
             except Exception as e:
-                _LOGGER.error(f"2FA failed: Could not parse identity/list JSON. Error: {e}")
+                _LOGGER.error("2FA failed: Could not parse identity/list JSON. Error: %s", type(e).__name__)
                 return False
 
             if not self._cookie_value(session.cookies, "identity_session"):
@@ -2411,7 +2447,7 @@ class DreameVacuumMiHomeCloudProtocol:
                             else:
                                 _LOGGER.warning("2FA: Ignoring unexpected phone confirmation redirect.")
                         except Exception as ex:
-                            _LOGGER.warning("2FA: Could not follow phone confirmation step. Error: %s", ex)
+                            _LOGGER.warning("2FA: Could not follow phone confirmation step. Error: %s", type(ex).__name__)
 
                 if response is not None and response.status_code == 200:
                     for c in session.cookies:
@@ -2421,7 +2457,6 @@ class DreameVacuumMiHomeCloudProtocol:
 
                     if self.login_step_1() and self.login_step_3():
                         self.verification_url = None
-                        self.captcha_url = None
                         self._logged_in = True
                         self._auth_failed = False
                         self._fail_count = 0
@@ -2445,7 +2480,7 @@ class DreameVacuumMiHomeCloudProtocol:
                 location_url = self.to_json(response.text).get("location")
 
             if not location_url:
-                _LOGGER.error(f"2FA failed: 'location_url' missing from check API. HTTP {response.status_code}")
+                _LOGGER.error("2FA failed: 'location_url' missing from check API. HTTP %s", response.status_code)
                 return False
 
             response = session.get(location_url, headers=headers, allow_redirects=False, timeout=10)
@@ -2481,7 +2516,7 @@ class DreameVacuumMiHomeCloudProtocol:
                 _LOGGER.error("2FA failed: Final STS connection failed!")
                 return False
             elif response.status_code != 200:
-                _LOGGER.error(f"2FA failed: Final STS connection returned HTTP {response.status_code}!")
+                _LOGGER.error("2FA failed: Final STS connection returned HTTP %s!", response.status_code)
                 return False
 
             self._service_token = self._cookie_value(session.cookies, "serviceToken", ".sts.api.io.mi.com")
@@ -2501,7 +2536,6 @@ class DreameVacuumMiHomeCloudProtocol:
 
             self._auth_key = f"{self._service_token} {self._ssecurity} {self._userId} {self._client_id}"
             self.verification_url = None
-            self.captcha_url = None
             self._logged_in = True
             self._auth_failed = False
             self._fail_count = 0
@@ -2509,7 +2543,7 @@ class DreameVacuumMiHomeCloudProtocol:
             return True
 
         except Exception as ex:
-            _LOGGER.error(f"2FA Exception: {ex}")
+            _LOGGER.error("2FA Exception: %s", type(ex).__name__)
             return False
 
     def verify_captcha(self, code) -> bool:
@@ -2525,7 +2559,7 @@ class DreameVacuumMiHomeCloudProtocol:
                 response = self._get_session().get(url, timeout=6)
             except Exception as ex:
                 response = None
-                _LOGGER.warning("Unable to get file at %s: %s", url, ex)
+                _LOGGER.warning("Unable to get file: %s", type(ex).__name__)
             if response is not None and response.status_code == 200:
                 return response.content
             retries = retries + 1
@@ -2533,7 +2567,7 @@ class DreameVacuumMiHomeCloudProtocol:
 
     def get_file_url(self, object_name: str = "") -> Any:
         api_response = self._api_call(f'home/getfileurl{("_v3" if self._v3 else "")}', {"obj_name": object_name})
-        _LOGGER.debug("Get file url result: %s = %s", object_name, api_response)
+        _LOGGER.debug("Get file url result: %s", (api_response or {}).get("code"))
         if api_response is None or not api_response.get("result") or "url" not in api_response["result"]:
             if api_response and api_response.get("code") == -8 and self._v3:
                 _LOGGER.debug("get_file_url fallback to V2")
@@ -2548,7 +2582,7 @@ class DreameVacuumMiHomeCloudProtocol:
             f'v2/home/get_interim_file_url{("_pro" if self._v3 else "")}',
             {"obj_name": object_name},
         )
-        _LOGGER.debug("Get interim file url result: %s = %s", object_name, api_response)
+        _LOGGER.debug("Get interim file url result: %s", (api_response or {}).get("code"))
         if api_response is None or not api_response.get("result") or "url" not in api_response["result"]:
             if api_response and api_response.get("code") == -8 and self._v3:
                 _LOGGER.debug("get_interim_file_url fallback to V2")
@@ -2723,12 +2757,6 @@ class DreameVacuumMiHomeCloudProtocol:
             return None
         return api_response[self._did]
 
-    def set_batch_device_datas(self, props) -> Any:
-        api_response = self._api_call("v2/device/batch_set_props", [{"did": self._did, "props": props}])
-        if api_response is None or "result" not in api_response:
-            return None
-        return api_response["result"]
-
     def request(self, url: str, params: Dict[str, str], retry_count=2, timeout=None) -> Any:
         retries = 0
         if not retry_count or retry_count < 0:
@@ -2765,7 +2793,7 @@ class DreameVacuumMiHomeCloudProtocol:
                 retries = retries + 1
                 response = None
                 if self._connected:
-                    _LOGGER.warning("Error while executing request: %s %s", url, str(ex))
+                    _LOGGER.warning("Error while executing request: %s", type(ex).__name__)
 
         if response is not None:
             if response.status_code == 200:
@@ -2773,7 +2801,7 @@ class DreameVacuumMiHomeCloudProtocol:
                 self._connected = True
                 decoded = self.decrypt_rc4(self.signed_nonce(fields["_nonce"]), response.text)
                 return json.loads(decoded) if decoded else None
-            _LOGGER.warning("Execute api call failed with response: %s", response.text)
+            _LOGGER.warning("Execute api call failed with response: %s", response.text[:200])
 
         if self._fail_count == 5:
             self._connected = False
@@ -2983,7 +3011,12 @@ class DreameVacuumProtocol:
             return response
 
         if self.device:
-            return self.device.send(method, parameters=parameters, retry_count=retry_count)
+            try:
+                return self.device.send(method, parameters=parameters, retry_count=retry_count)
+            except DeviceError as ex:  ## The robot answered that it did not do it
+                raise CommandFailedException(str(ex)) from ex
+            except MiioException as ex:
+                raise DeviceException(str(ex) or "no answer", key="device_unavailable") from ex
 
     def get_properties(self, parameters: Any = None, retry_count: int = 1, timeout=None) -> Any:
         return self.send("get_properties", parameters=parameters, retry_count=retry_count, timeout=timeout)
@@ -3015,31 +3048,14 @@ class DreameVacuumProtocol:
             retry_count=retry_count,
         )
 
-    def set_property_async(self, callback, siid: int, piid: int, value: Any = None, retry_count: int = 2) -> Any:
-        return self._set_properties_async(
-            callback,
-            [
-                {
-                    "did": f"{siid}.{piid}" if not self.dreame_cloud else str(self.cloud.device_id),
-                    "siid": siid,
-                    "piid": piid,
-                    "value": value,
-                }
-            ],
-            retry_count=retry_count,
-        )
-
     def _set_properties(self, parameters: Any = None, retry_count: int = 2) -> Any:
         return self.send("set_properties", parameters=parameters, retry_count=retry_count)
-
-    def _set_properties_async(self, callback, parameters: Any = None, retry_count: int = 2) -> Any:
-        return self.send_async(callback, "set_properties", parameters=parameters, retry_count=retry_count)
 
     def action_async(self, callback, siid: int, aiid: int, parameters=None, retry_count: int = 2):
         if parameters is None:
             parameters = []
 
-        _LOGGER.debug("Send Action Async: %s.%s %s", siid, aiid, parameters)
+        _LOGGER.debug("Send Action Async: %s.%s", siid, aiid)
         self.send_async(
             callback,
             "action",
@@ -3056,7 +3072,7 @@ class DreameVacuumProtocol:
         if parameters is None:
             parameters = []
 
-        _LOGGER.debug("Send Action: %s.%s %s", siid, aiid, parameters)
+        _LOGGER.debug("Send Action: %s.%s", siid, aiid)
         return self.send(
             "action",
             parameters={

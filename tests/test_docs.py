@@ -198,11 +198,17 @@ def test_readme_stays_in_its_language(name, lang):
 
 @pytest.mark.parametrize("name", ["FEATURES.md", "FEATURES.fr.md"])
 def test_documented_actions_are_the_real_ones(name):
-    registered = re.findall(r'async_register_entity_service\(\s*"(\w+)"', (PACKAGE / "vacuum.py").read_text(encoding="utf-8"))
-    described = yaml.safe_load((PACKAGE / "services.yaml").read_text(encoding="utf-8"))
-    # « update » : caméras de carte (camera.py), comme `homeassistant.update_entity`.
-    actions = {*registered, *described} - {"update"}
+    # Décrites = inscrites : test_actions.py. « update » : caméras de carte, comme `homeassistant.update_entity`.
+    actions = set(yaml.safe_load((PACKAGE / "services.yaml").read_text(encoding="utf-8"))) - {"update"}
     assert set(re.findall(r"`(?:dreame_control\.)?(vacuum_\w+)`", _read(name))) == actions
+
+
+@pytest.mark.parametrize("name", ["FEATURES.md", "FEATURES.fr.md"])
+def test_every_action_has_its_place_in_the_table(name):
+    section = _read(name).split("\n## 16. ")[1].split("\n## ")[0]
+    rows = [line.split("|")[2] for line in section.splitlines() if line.startswith("| ")][1:]
+    listed = re.findall(r"`(\w+)`", " ".join(rows))
+    assert Counter(listed) == Counter(yaml.safe_load((PACKAGE / "services.yaml").read_text(encoding="utf-8")).keys())
 
 
 def _drawing(path: Path, largest: int) -> tuple[ElementTree.Element, Counter[str]]:

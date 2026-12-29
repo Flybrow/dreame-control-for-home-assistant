@@ -1,4 +1,4 @@
-"""Pilote amont (dreame/device.py) : accusés de réception, relève, fin de tâche, changements de carte."""
+"""Pilote amont (dreame/device.py) : relève, fin de tâche, changements de carte, connexion."""
 
 from __future__ import annotations
 
@@ -7,54 +7,6 @@ from .tools import WORK, edit, regex_sub, replace_once
 
 def patch_device() -> None:
     def fn(t: str) -> str:
-        # Zones : rappel facultatif sur accusé de réception du robot. L'éditeur amont applique
-        # les zones localement avant l'envoi asynchrone : relire la carte ne prouve rien ; seul
-        # ce rappel (appelé par update_map_data_async uniquement sur une réponse « code 0 ») le
-        # prouve. Sans rappel, comportement amont inchangé.
-        t = replace_once(
-            t,
-            "    def set_restricted_zone(self, walls=None, zones=None, no_mops=None) -> dict[str, Any] | None:\n",
-            "    def set_restricted_zone(self, walls=None, zones=None, no_mops=None, cb=None) -> dict[str, Any] | None:\n",
-            "dreame/device.py",
-        )
-        t = replace_once(
-            t,
-            '        return self.update_map_data_async({"vw": payload})\n',
-            '        return self.update_map_data_async({"vw": payload}, cb)\n',
-            "dreame/device.py",
-        )
-        # Renommer une carte ou une pièce : même rappel facultatif d'accusé de réception
-        # (envoi asynchrone, sans réponse à vérifier autrement).
-        t = replace_once(
-            t,
-            '    def rename_map(self, map_id: int, map_name: str = "") -> dict[str, Any] | None:\n',
-            '    def rename_map(self, map_id: int, map_name: str = "", cb=None) -> dict[str, Any] | None:\n',
-            "dreame/device.py",
-        )
-        t = replace_once(
-            t,
-            '        return self.update_map_data_async({"nrism": {map_id: {"name": map_name if len(map_name) else None}}})\n',
-            '        return self.update_map_data_async({"nrism": {map_id: {"name": map_name if len(map_name) else None}}}, cb)\n',
-            "dreame/device.py",
-        )
-        t = replace_once(
-            t,
-            "    def set_segment_name(self, segment_id: int, segment_type: int, custom_name: str = None) -> dict[str, Any] | None:\n",
-            "    def set_segment_name(\n"
-            "        self, segment_id: int, segment_type: int, custom_name: str = None, cb=None\n"
-            "    ) -> dict[str, Any] | None:\n",
-            "dreame/device.py",
-        )
-        t = replace_once(
-            t,
-            "                if self.status.current_map:\n"
-            '                    data["mapid"] = self.status.current_map.map_id\n'
-            "                return self.update_map_data_async(data)\n",
-            "                if self.status.current_map:\n"
-            '                    data["mapid"] = self.status.current_map.map_id\n'
-            "                return self.update_map_data_async(data, cb)\n",
-            "dreame/device.py",
-        )
         # Suppression d'une programmation du robot : la spécification MIoT donne le paramètre
         # « timer-id » (8.3) au format chaîne ; envoyé en nombre, le robot répond « code 0 » mais
         # ne supprime rien (D10 Plus : la programmation revient à la relecture suivante).
@@ -149,26 +101,23 @@ def patch_device() -> None:
             "                and status == DreameVacuumStatus.BACK_HOME\n",
             "dreame/device.py",
         )
-        # Sauvegarde impossible à télécharger : l'erreur donnait l'adresse signée du plan (journal,
-        # interface) ; le nom du fichier suffit, comme dans l'erreur juste au-dessus.
-        t = replace_once(
-            t,
-            'raise InvalidActionException(key="map_recovery_failed", error=f"download {map_url}")\n',
-            'raise InvalidActionException(key="map_recovery_failed", error=f"download {object_name}")\n',
-            "dreame/device.py",
-        )
-        # Restauration sans réponse du robot : l'amont lit response[0] même quand response
-        # vaut None (TypeError incompréhensible) ; il lève maintenant son vrai refus.
-        return replace_once(
-            t,
-            '            raise InvalidActionException(key="map_recovery_failed", error=response[0]["code"])\n',
-            '            raise InvalidActionException(\n'
-            '                key="map_recovery_failed", error=response[0]["code"] if response else "no response"\n'
-            "            )\n",
-            "dreame/device.py",
-        )
+        # Sauvegarde impossible à télécharger : l'erreur (journal, interface) donnait l'adresse signée du plan,
+        # ou le nom du fichier, qui porte les identifiants du compte et du robot.
+        for detail, said in (('f"file url {object_name}"', '"file not found"'), ('f"download {map_url}"', '"download failed"')):
+            t = replace_once(
+                t,
+                f'raise InvalidActionException(key="map_recovery_failed", error={detail})\n',
+                f'raise InvalidActionException(key="map_recovery_failed", error={said})\n',
+                "dreame/device.py",
+            )
+        return t
 
-    edit(WORK / "dreame" / "device.py", lambda t: robot_answers(connection(refused_map_changes(end_task_once(fn(t))))))
+    def every(t: str) -> str:
+        for change in (fn, end_task_once, refused_map_changes, connection, robot_answers, without_a_map):
+            t = change(t)
+        return t
+
+    edit(WORK / "dreame" / "device.py", every)
 
 
 def connection(t: str) -> str:
@@ -438,7 +387,7 @@ def refused_map_changes(t: str) -> str:
         "    def _change_map(self, parameters: dict[str, Any], change: str, *args) -> dict[str, Any] | None:\n"
         '        """Envoie un changement de carte ; la copie locale ne suit que si le robot l\'accepte."""\n'
         "        response = self.update_map_data(parameters)\n"
-        "        if response and self._map_manager:\n"
+        "        if self._map_manager:\n"
         "            try:\n"
         "                getattr(self._map_manager.editor, change)(*args)\n"
         "            except Exception as ex:\n"
@@ -521,3 +470,23 @@ def refused_map_changes(t: str) -> str:
         '            return self._change_map(parameters, "replace_temporary_map", map_id)\n',
         where,
     )
+
+
+def without_a_map(t: str) -> str:
+    """Obstacle à ignorer alors que la carte n'est pas encore reçue, tapis d'un robot sans compte (donc sans
+    carte) : l'amont s'arrêtait sur une erreur interne, pour les tapis une fois reçus par le robot."""
+    where = "dreame/device.py"
+    t = replace_once(
+        t,
+        "        if not self.status.current_map and not self.status.current_map.obstacles:\n",
+        "        if not self.status.current_map:\n",
+        where,
+    )
+    refused = (
+        "                carpets, deleted_carpets\n"
+        "            )\n"
+        "        else:\n"
+        "            if not self.capability.carpet_recognition:\n"
+        '                raise NotSupportedException(feature="carpets")\n'
+    )
+    return replace_once(t, refused, refused + "            carpet_type = carpet_tassel = None\n", where)

@@ -6,11 +6,12 @@ from unittest.mock import patch
 import pytest
 
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control.notifier import EVENT_TASK, PAUSED_AFTER_TASK, Notifier
 from custom_components.dreame_control.control.settings import Settings
+
+from .ha_tools import MockConfigEntry, async_mock_service
 
 MAC = "AA:BB:CC:DD:EE:01"
 

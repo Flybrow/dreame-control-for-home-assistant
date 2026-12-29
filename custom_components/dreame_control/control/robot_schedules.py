@@ -26,7 +26,8 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
-from ..const import DOMAIN
+from ..const import DOMAIN, LOGGER
+from ..dreame.exceptions import DeviceException
 from ..dreame.types import DreameVacuumProperty
 from .devices import get_coordinator
 from .robot_ops import RobotError, check_response, ensure_connected
@@ -165,8 +166,13 @@ def _remember(hass: HomeAssistant, entry_id: str, value: str) -> None:
 
 
 async def _set(hass: HomeAssistant, device, value: str, what: str) -> None:
-    if not await hass.async_add_executor_job(device.set_property, DreameVacuumProperty.SCHEDULE, value):
-        raise RobotError("refused", f"The robot did not accept the {what}")
+    refused = RobotError("refused", f"The robot did not accept the {what}")
+    try:
+        if not await hass.async_add_executor_job(device.set_property, DreameVacuumProperty.SCHEDULE, value):
+            raise refused
+    except DeviceException as err:
+        LOGGER.warning("%s: %s", refused, err)
+        raise refused from err
 
 
 async def _sync_memory(hass: HomeAssistant, device, base: str, what: str) -> None:

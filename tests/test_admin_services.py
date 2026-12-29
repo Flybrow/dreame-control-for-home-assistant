@@ -1,195 +1,29 @@
 """Actions destructrices de l'aspirateur réservées aux administrateurs (control/admin_services.py)."""
 
-import re
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from homeassistant.core import Context, ServiceCall
-from homeassistant.exceptions import Unauthorized
+import voluptuous as vol
+import yaml
+from homeassistant.core import Context
+from homeassistant.exceptions import Unauthorized, UnknownUser
+from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.entity_platform import DATA_DOMAIN_PLATFORM_ENTITIES
 
-from custom_components.dreame_control.control.admin_services import ADMIN_SERVICES, admin_only, guarded
+from custom_components.dreame_control import services
+from custom_components.dreame_control.const import DOMAIN
+from custom_components.dreame_control.control.admin_services import ADMIN_SERVICES
+from custom_components.dreame_control.vacuum import DreameVacuum
 
-VACUUM = Path(__file__).parents[1] / "custom_components" / "dreame_control" / "vacuum.py"
-
-
-def _registrations() -> dict[str, str]:
-    """Actions enregistrées dans vacuum.py (généré) → premier argument de `guarded`."""
-    text = VACUUM.read_text(encoding="utf-8")
-    calls = re.findall(r'platform\.async_register_entity_service\(\s*"(\w+)",.*?guarded\("(\w+)", DreameVacuum\.\w+\.__name__\)', text, re.S)
-    assert len(calls) == text.count("platform.async_register_entity_service("), "chaque action passe par guarded()"
-    return dict(calls)
-
-
-def test_every_action_goes_through_guarded_with_its_own_name():
-    for service, name in _registrations().items():
-        assert service == name
-
-
-def test_admin_list_names_real_actions_and_keeps_everyday_ones_open():
-    registered = set(_registrations())
-    assert ADMIN_SERVICES <= registered, ADMIN_SERVICES - registered
-    for everyday in ("vacuum_clean_segment", "vacuum_clean_zone", "vacuum_clean_spot", "vacuum_goto", "vacuum_select_map"):
-        assert everyday not in ADMIN_SERVICES
-    for destructive in ("vacuum_delete_map", "vacuum_restore_map", "vacuum_merge_segments", "vacuum_set_restricted_zone", "vacuum_set_obstacle_ignore", "vacuum_set_property", "vacuum_call_action", "vacuum_rename_segment", "vacuum_set_segment_type"):
-        assert destructive in ADMIN_SERVICES
-
-
-async def test_the_map_to_delete_is_never_guessed(hass):
-    # Annoncé facultatif, son absence donnait « int() argument must be… » (TypeError).
-    import voluptuous as vol
-    import yaml
-    from homeassistant.helpers import entity_platform
-
-    from custom_components.dreame_control import vacuum
-
-    schemas = {}
-    platform = SimpleNamespace(async_register_entity_service=lambda name, schema, *_, **__: schemas.update({name: schema}))
-    token = entity_platform.current_platform.set(platform)
-    try:
-        with patch.object(vacuum.DreameVacuum, "__init__", lambda *_: None):
-            await vacuum.async_setup_entry(hass, SimpleNamespace(runtime_data=None), lambda *_: None)
-    finally:
-        entity_platform.current_platform.reset(token)
-    schema = vol.Schema(schemas["vacuum_delete_map"])
-    assert schema({"map_id": 3}) == {"map_id": 3}
-    with pytest.raises(vol.Invalid):
-        schema({})
-    described = yaml.safe_load((VACUUM.parent / "services.yaml").read_text(encoding="utf-8"))
-    assert described["vacuum_delete_map"]["fields"]["map_id"]["required"] is True
-
-
-def test_guarded_keeps_open_actions_as_method_names():
-    assert guarded("vacuum_clean_segment", "async_clean_segment") == "async_clean_segment"
-    assert callable(guarded("vacuum_delete_map", "async_delete_map"))
-
-
-def _call(user_id=None):
-    return ServiceCall(
-        SimpleNamespace(),
-        "dreame_control",
-        "vacuum_delete_map",
-        {"entity_id": ["vacuum.robot"], "map_id": 3},
-        context=Context(user_id=user_id),
-    )
-
-
-async def _member(hass):
-    """Utilisateur ordinaire du foyer : non administrateur, mais peut commander les entités.
-    (Le premier utilisateur créé devient propriétaire, donc administrateur : il en faut un avant.)"""
-    if not await hass.auth.async_get_users():
-        await hass.auth.async_create_user("Propriétaire")
-    member = await hass.auth.async_create_user("Membre", group_ids=["system-users"])
-    assert not member.is_admin
-    return member
-
-
-async def test_non_admin_user_is_refused(hass):
-    member = await _member(hass)
-    entity = SimpleNamespace(hass=hass, async_delete_map=AsyncMock())
-    with pytest.raises(Unauthorized):
-        await admin_only("async_delete_map")(entity, _call(member.id))
-    entity.async_delete_map.assert_not_called()
-
-
-async def test_admin_user_and_automations_are_allowed(hass, hass_admin_user):
-    for user_id in (hass_admin_user.id, None):
-        entity = SimpleNamespace(hass=hass, async_delete_map=AsyncMock())
-        await admin_only("async_delete_map")(entity, _call(user_id))
-        # Champs de ciblage retirés, comme pour une action enregistrée par son nom de méthode.
-        entity.async_delete_map.assert_awaited_once_with(map_id=3)
-
-
-async def test_through_home_assistant_entity_service(hass, hass_admin_user):
-    """Comme dans vacuum.py : action d'entité enregistrée avec guarded(), appelée par HA."""
-    import voluptuous as vol
-    from homeassistant.helpers import config_validation as cv
-    from homeassistant.helpers.entity import Entity
-    from homeassistant.helpers.service import async_register_entity_service
-
-    member = await _member(hass)
-    calls = []
-
-    class Robot(Entity):
-        entity_id = "vacuum.robot"
-
-        async def async_delete_map(self, map_id=None):
-            calls.append(map_id)
-
-        async def async_clean_segment(self, segments=None):
-            calls.append(segments)
-
-    robot = Robot()
-    robot.hass = hass
-    for service, method in (("vacuum_delete_map", "async_delete_map"), ("vacuum_clean_segment", "async_clean_segment")):
-        async_register_entity_service(
-            hass,
-            "dreame_control",
-            service,
-            entities={"vacuum.robot": robot},
-            func=guarded(service, method),
-            job_type=None,
-            schema=cv.make_entity_service_schema({vol.Optional("map_id"): int, vol.Optional("segments"): [int]}),
-        )
-    with pytest.raises(Unauthorized):
-        await hass.services.async_call(
-            "dreame_control", "vacuum_delete_map", {"entity_id": "vacuum.robot", "map_id": 3}, blocking=True, context=Context(user_id=member.id)
-        )
-    assert calls == []
-    # Action de tous les jours : permise à l'utilisateur non administrateur.
-    await hass.services.async_call(
-        "dreame_control", "vacuum_clean_segment", {"entity_id": "vacuum.robot", "segments": [1]}, blocking=True, context=Context(user_id=member.id)
-    )
-    await hass.services.async_call(
-        "dreame_control", "vacuum_delete_map", {"entity_id": "vacuum.robot", "map_id": 3}, blocking=True, context=Context(user_id=hass_admin_user.id)
-    )
-    assert calls == [[1], 3]
-
-
-def test_restricted_methods_are_coroutines():
-    """Le wrapper appelle la méthode dans la boucle : une méthode amont devenue synchrone y
-    bloquerait (HA l'aurait passée à l'exécuteur). Échec explicite si l'amont change."""
-    import inspect
-
-    from custom_components.dreame_control.vacuum import DreameVacuum
-
-    text = VACUUM.read_text(encoding="utf-8")
-    for service, method in re.findall(r'guarded\("(\w+)", DreameVacuum\.(\w+)\.__name__\)', text):
-        if service in ADMIN_SERVICES:
-            assert inspect.iscoroutinefunction(getattr(DreameVacuum, method)), method
-
-
-async def test_raw_send_command_needs_an_admin(hass, hass_admin_user):
-    """vacuum.send_command envoie une commande brute (comme vacuum_set_property) : mêmes droits."""
-    from custom_components.dreame_control.vacuum import DreameVacuum
-
-    member = await _member(hass)
-    for user_id, allowed in ((member.id, False), (hass_admin_user.id, True), (None, True)):
-        entity = SimpleNamespace(hass=hass, _context=Context(user_id=user_id), _try_command=AsyncMock(), device=SimpleNamespace(send_command=None))
-        if allowed:
-            await DreameVacuum.async_send_command(entity, "set_properties", [])
-            entity._try_command.assert_awaited_once()
-        else:
-            with pytest.raises(Unauthorized):
-                await DreameVacuum.async_send_command(entity, "set_properties", [])
-            entity._try_command.assert_not_called()
-
-
-async def test_unknown_user_is_refused(hass):
-    """Utilisateur introuvable (supprimé, jeton d'un autre système) : refus, action non lancée."""
-    from homeassistant.exceptions import UnknownUser
-
-    entity = SimpleNamespace(hass=hass, async_delete_map=AsyncMock())
-    with pytest.raises(UnknownUser):
-        await admin_only("async_delete_map")(entity, _call("0123456789abcdef0123456789abcdef"))
-    entity.async_delete_map.assert_not_called()
-
+PACKAGE = Path(__file__).parents[1] / "custom_components" / "dreame_control"
 
 # Actions laissées à tous (nettoyer, déplacer le robot, réglages de nettoyage). Liste explicite :
 # une action ajoutée par l'amont doit être classée ici ou dans ADMIN_SERVICES avant d'être publiée.
 EVERYDAY_SERVICES = frozenset(
     {
+        "update",
         "vacuum_clean_segment",
         "vacuum_clean_spot",
         "vacuum_clean_zone",
@@ -208,8 +42,103 @@ EVERYDAY_SERVICES = frozenset(
 )
 
 
-def test_every_action_is_classified():
+@pytest.fixture
+def registered(hass):
+    """Actions inscrites par services.py : nom → ce qui est demandé à Home Assistant."""
+    asked = {}
+    with patch.object(services, "async_register_platform_entity_service", lambda _hass, _domain, name, **how: asked.update({name: how})):
+        services.async_setup_services(hass)
+    return asked
+
+
+def test_every_action_is_classified(registered):
     """Une action sortie de ADMIN_SERVICES, ou nouvelle en amont, serait sinon ouverte à tous sans alerte."""
-    registered = set(_registrations())
     assert not ADMIN_SERVICES & EVERYDAY_SERVICES
-    assert registered == ADMIN_SERVICES | EVERYDAY_SERVICES, sorted(registered ^ (ADMIN_SERVICES | EVERYDAY_SERVICES))
+    assert set(registered) == ADMIN_SERVICES | EVERYDAY_SERVICES, sorted(set(registered) ^ (ADMIN_SERVICES | EVERYDAY_SERVICES))
+    assert {name for name, how in registered.items() if how["admin_only"]} == ADMIN_SERVICES
+
+
+def test_every_action_has_its_method_on_the_right_entity(registered):
+    assert {name: how["entity_domain"] for name, how in registered.items() if how["entity_domain"] != "vacuum"} == {"update": "camera"}
+    for name, how in registered.items():
+        assert name == "update" or hasattr(DreameVacuum, how["func"]), name
+
+
+def test_the_map_to_delete_is_never_guessed(registered):
+    # Annoncé facultatif, son absence donnait « int() argument must be… » (TypeError).
+    schema = vol.Schema(registered["vacuum_delete_map"]["schema"])
+    assert schema({"map_id": 3}) == {"map_id": 3}
+    with pytest.raises(vol.Invalid):
+        schema({})
+    described = yaml.safe_load((PACKAGE / "services.yaml").read_text(encoding="utf-8"))
+    assert described["vacuum_delete_map"]["fields"]["map_id"]["required"] is True
+
+
+async def _member(hass):
+    """Utilisateur ordinaire du foyer : non administrateur, mais peut commander les entités.
+    (Le premier utilisateur créé devient propriétaire, donc administrateur : il en faut un avant.)"""
+    if not await hass.auth.async_get_users():
+        await hass.auth.async_create_user("Propriétaire")
+    member = await hass.auth.async_create_user("Membre", group_ids=["system-users"])
+    assert not member.is_admin
+    return member
+
+
+@pytest.fixture
+def robot(hass):
+    """Entité factice du robot, à laquelle Home Assistant remet les appels des vraies actions."""
+
+    class Robot(Entity):
+        _attr_should_poll = False
+        entity_id = "vacuum.robot"
+        async_delete_map = AsyncMock()
+        async_clean_segment = AsyncMock()
+
+    entity = Robot()
+    entity.hass = hass
+    hass.data[DATA_DOMAIN_PLATFORM_ENTITIES] = {("vacuum", DOMAIN): {entity.entity_id: entity}}
+    services.async_setup_services(hass)
+    return entity
+
+
+async def _call(hass, action, user_id, **data):
+    target = {"entity_id": "vacuum.robot"}
+    await hass.services.async_call(DOMAIN, action, {**target, **data}, blocking=True, context=Context(user_id=user_id))
+
+
+async def test_non_admin_user_is_refused(hass, robot):
+    member = await _member(hass)
+    with pytest.raises(Unauthorized):
+        await _call(hass, "vacuum_delete_map", member.id, map_id=3)
+    robot.async_delete_map.assert_not_called()
+    # Action de tous les jours : permise.
+    await _call(hass, "vacuum_clean_segment", member.id, segments=[1])
+    robot.async_clean_segment.assert_awaited_once_with(segments=[1])
+
+
+async def test_admin_user_and_automations_are_allowed(hass, robot, hass_admin_user):
+    for user_id in (hass_admin_user.id, None):
+        robot.async_delete_map.reset_mock()
+        await _call(hass, "vacuum_delete_map", user_id, map_id=3)
+        robot.async_delete_map.assert_awaited_once_with(map_id=3)
+
+
+async def test_unknown_user_is_refused(hass, robot):
+    """Utilisateur introuvable (supprimé, jeton d'un autre système) : refus, action non lancée."""
+    with pytest.raises(UnknownUser):
+        await _call(hass, "vacuum_delete_map", "0123456789abcdef0123456789abcdef", map_id=3)
+    robot.async_delete_map.assert_not_called()
+
+
+async def test_raw_send_command_needs_an_admin(hass, hass_admin_user):
+    """vacuum.send_command (action de HA) envoie une commande brute, comme vacuum_set_property : mêmes droits."""
+    member = await _member(hass)
+    for user_id, refusal in ((member.id, Unauthorized), ("0123456789abcdef0123456789abcdef", UnknownUser), (hass_admin_user.id, None), (None, None)):
+        entity = SimpleNamespace(hass=hass, _context=Context(user_id=user_id), _try_command=AsyncMock(), device=SimpleNamespace(send_command=None))
+        if refusal:
+            with pytest.raises(refusal):
+                await DreameVacuum.async_send_command(entity, "set_properties", [])
+            entity._try_command.assert_not_called()
+        else:
+            await DreameVacuum.async_send_command(entity, "set_properties", [])
+            entity._try_command.assert_awaited_once()

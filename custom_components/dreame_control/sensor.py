@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 
 from homeassistant.components.sensor import (
     ENTITY_ID_FORMAT,
@@ -17,6 +16,7 @@ from homeassistant.helpers.icon import icon_for_battery_level
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .const import (
     UNIT_MINUTES,
@@ -505,9 +505,7 @@ SENSORS: tuple[DreameVacuumSensorEntityDescription, ...] = (
         icon="mdi:calendar-start",
         device_class=SensorDeviceClass.TIMESTAMP,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda value, entity: datetime.fromtimestamp(value).replace(
-            tzinfo=datetime.now().astimezone().tzinfo
-        ),
+        value_fn=lambda value, entity: dt_util.utc_from_timestamp(value),
     ),
     DreameVacuumSensorEntityDescription(
         property_key=DreameVacuumProperty.TOTAL_CLEANING_TIME,

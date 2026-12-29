@@ -7,15 +7,12 @@ et les vrais schémas de ses actions."""
 import inspect
 import re
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import pytest
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers import entity_platform
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.dreame_control import vacuum
-from custom_components.dreame_control.const import DOMAIN
+from custom_components.dreame_control import services, vacuum
 from custom_components.dreame_control.control.editor_api import MAP_OBJECTS, ROOM_SETTINGS
 from custom_components.dreame_control.dreame.device import DreameVacuumDevice
 from custom_components.dreame_control.dreame.types import MapData
@@ -35,7 +32,7 @@ SENT = {
     "history_map": ["index"],
     "merge_segments": ["map_id", "segments"],
     "recovery_map": ["map_id", "index"],
-    "rename_map": ["map_id", "map_name", "cb"],
+    "rename_map": ["map_id", "map_name"],
     "restore_map": ["recovery_map_index", "map_id"],
     "save_temporary_map": [],
     "set_carpet_area": ["carpets", "deleted_carpets"],
@@ -47,8 +44,8 @@ SENT = {
     "set_furniture": ["furnitures"],
     "set_hidden_segments": ["hidden_segments", "map_id"],
     "set_property": ["prop", "value"],
-    "set_restricted_zone": ["walls", "zones", "no_mops", "cb"],
-    "set_segment_name": ["segment_id", "segment_type", "custom_name", "cb"],
+    "set_restricted_zone": ["walls", "zones", "no_mops"],
+    "set_segment_name": ["segment_id", "segment_type", "custom_name"],
     "set_selected_map": ["map_id"],
     "set_virtual_threshold": ["virtual_thresholds"],
     "split_segments": ["map_id", "segment", "line"],
@@ -142,20 +139,9 @@ ACTIONS = {
 async def test_actions_accept_what_the_interface_sends(hass):
     used = set(CALL.findall(_frontend_text())) - {"vacuum_clean_named_zone"}  # la nôtre
     assert used == set(ACTIONS)
-    schemas = {}
-    platform = Mock()
-    platform.async_register_entity_service = lambda name, schema, func, **_kw: schemas.update({name: (schema, func)})
-    entry = MockConfigEntry(domain=DOMAIN)
-    entry.runtime_data = SimpleNamespace()
-    token = entity_platform.current_platform.set(platform)
-    try:
-        with patch.object(vacuum.DreameVacuum, "__init__", lambda *_args: None):
-            await vacuum.async_setup_entry(hass, entry, lambda _entities: None)
-    finally:
-        entity_platform.current_platform.reset(token)
+    asked = {}
+    with patch.object(services, "async_register_platform_entity_service", lambda *names, **how: asked.update({names[-1]: how})):
+        services.async_setup_services(hass)
     for name, data in ACTIONS.items():
-        schema, method = schemas[name]
-        assert cv.make_entity_service_schema(schema)({"entity_id": "vacuum.robot", **data})
-        # Action ouverte à tous : enregistrée par le nom de sa méthode, qui prend ces paramètres.
-        if isinstance(method, str):
-            inspect.signature(getattr(vacuum.DreameVacuum, method)).bind(None, **data)
+        assert cv.make_entity_service_schema(asked[name]["schema"])({"entity_id": "vacuum.robot", **data})
+        inspect.signature(getattr(vacuum.DreameVacuum, asked[name]["func"])).bind(None, **data)

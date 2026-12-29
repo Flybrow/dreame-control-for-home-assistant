@@ -210,8 +210,9 @@ def one_failure_is_not_the_end(t: str) -> str:
 
     - Un échec y déconnectait le robot pour de bon : une automatisation qui rafraîchit ses entités
       pendant que le robot est hors du Wi-Fi les mettait toutes en erreur jusqu'au rechargement.
-    - Compte refusé : le robot commandé par le réseau local reste utilisable, comme en cours de
-      route ; HA demande la reconnexion en même temps.
+    - Compte refusé : le robot qui répond sur le réseau local reste utilisable, comme en cours de
+      route ; HA demande la reconnexion en même temps. Éteint, ou joint par le compte, il l'attend :
+      HA renverrait sinon le mot de passe refusé à chaque nouvel essai, jusqu'au blocage du compte.
     - Robot éteint au démarrage : HA le dit en une ligne et réessaie. L'amont écrivait en plus la
       trace complète, à chaque essai."""
     where = "coordinator.py"

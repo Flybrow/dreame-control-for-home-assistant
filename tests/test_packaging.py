@@ -1,6 +1,7 @@
 """Paquet installé par HACS (seul custom_components/dreame_control/ est copié) : avis de
-licence présents et identiques aux originaux du dépôt, manifeste."""
+licence présents et identiques aux originaux du dépôt, manifeste, code et données lisibles."""
 
+import ast
 import base64
 import gzip
 import json
@@ -12,6 +13,7 @@ from pathlib import Path
 from packaging.requirements import Requirement
 from PIL import ImageFont
 
+from custom_components.dreame_control.dreame.const import load_device_info
 from custom_components.dreame_control.dreame.resources import MAP_FONT, MAP_FONT_LIGHT
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,6 +56,39 @@ def test_third_party_notices_cover_the_fonts_of_the_map():
         assert needle in notices, needle
 
 
+def _encoded(path: Path) -> list[bytes]:
+    """Textes en base64 d'un module, décodés."""
+    literals = (node.value for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(node, ast.Constant))
+    return [base64.b64decode(v) for v in literals if isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9+/]{100,}={0,2}", v)]
+
+
+def test_only_pictures_and_fonts_are_encoded():
+    """Code ou données en base64 : une relecture ne les voit pas. L'amont y garde un JavaScript, la table des
+    modèles et une carte ; ici, il ne reste que les images et les polices."""
+    found = {path.name: _encoded(path) for path in PACKAGE.rglob("*.py")}
+    pictures = found.pop("resources.py")
+    assert len(pictures) > 400
+    for data in pictures:
+        assert data.startswith(b"\x89PNG") or ImageFont.truetype(BytesIO(gzip.decompress(data)), 10)
+    assert not any(found.values()), [name for name, data in found.items() if data]
+
+
+def test_table_of_the_models():
+    """Lue par la configuration et par le robot : chaque modèle y a sa famille, ses capacités et sa clé."""
+    families, capabilities, keys, models = load_device_info()
+    assert len(models) > 700
+    for model, family in models.items():
+        _brand, _support, index, *key = families[family]
+        assert index < len(capabilities) and all(number < len(keys) for number in key), model
+    assert len((PACKAGE / "dreame" / "device_info.json").read_text(encoding="utf-8").splitlines()) > len(models)
+
+
+def test_debug_log_does_not_turn_on_the_library():
+    """Bibliothèque déclarée dans `loggers` : « Activer le journal de débogage » l'active aussi. Celle du robot écrit
+    ses messages entiers (jeton, Wi-Fi, plan, noms des pièces), et ce journal est joint aux rapports publics."""
+    assert "loggers" not in json.loads((PACKAGE / "manifest.json").read_text(encoding="utf-8"))
+
+
 def test_manifest_declares_what_the_code_uses():
     """Bibliothèques : jamais n'importe quelle version (une ancienne mini-racer ne se fermait pas), jamais une
     version figée, partagée avec HA et d'autres intégrations. Dépendances : celles dont le code se sert."""
@@ -66,5 +101,5 @@ def test_manifest_declares_what_the_code_uses():
     for name in manifest["dependencies"] + manifest["after_dependencies"]:
         assert re.search(rf'homeassistant\.components(\.| import [^\n]*\b){name}\b|"{name}"', code), name
     assert "lovelace" not in manifest["after_dependencies"]
-    assert (manifest["integration_type"], manifest["loggers"]) == ("device", ["miio"])
+    assert manifest["integration_type"] == "device"
     assert manifest["categories"] == ["appliances_cleaning.cleaning"]

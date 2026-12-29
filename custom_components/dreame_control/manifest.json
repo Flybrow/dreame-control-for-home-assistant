@@ -22,9 +22,6 @@
   "integration_type": "device",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/Flybrow/dreame-control-for-home-assistant/issues",
-  "loggers": [
-    "miio"
-  ],
   "requirements": [
     "numpy>=2.0.0",
     "pycryptodome>=3.6.6",
@@ -32,5 +29,5 @@
     "mini-racer>=0.12.2",
     "paho-mqtt>=2.0.0"
   ],
-  "version": "1.7.2"
+  "version": "1.7.3"
 }

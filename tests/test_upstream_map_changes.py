@@ -6,7 +6,7 @@ import pytest
 
 from custom_components.dreame_control.control import editor_api, maps_api
 from custom_components.dreame_control.control.devices import selected_floor
-from custom_components.dreame_control.dreame.exceptions import InvalidActionException
+from custom_components.dreame_control.dreame.exceptions import CommandFailedException, InvalidActionException, MapSelectFailedException
 from custom_components.dreame_control.dreame.types import DreameVacuumProperty as P
 
 from .helpers import serving
@@ -40,7 +40,8 @@ def test_accepted_floor_change_is_not_an_error_before_the_first_live_map(robot):
 
 def test_refused_floor_change_keeps_the_floor_displayed(robot):
     robot.refuses.add("sm")
-    assert robot.device.set_selected_map(UPSTAIRS) is None
+    with pytest.raises(MapSelectFailedException):
+        robot.device.set_selected_map(UPSTAIRS)
     assert (robot.displayed, selected_floor(robot.device)) == (GROUND, GROUND)
     robot.read_maps()
     assert (robot.current, robot.displayed, selected_floor(robot.device)) == (GROUND, GROUND, GROUND)
@@ -48,7 +49,8 @@ def test_refused_floor_change_keeps_the_floor_displayed(robot):
 
 def test_refused_deletion_keeps_the_map(robot):
     robot.refuses.add("cm")
-    assert robot.device.delete_map(GROUND) is None
+    with pytest.raises(CommandFailedException):
+        robot.device.delete_map(GROUND)
     assert set(robot.device.status.map_data_list) == {GROUND, UPSTAIRS}
     assert robot.displayed == GROUND
 
@@ -72,7 +74,8 @@ def test_accepted_deletion_without_multi_floor_forgets_every_map(robot):
 def test_refused_decision_on_a_new_map_can_be_taken_again(robot, decision):
     robot.shows(NEW_ID)
     robot.refuses.add("cw")
-    assert getattr(robot.device, decision)() is None
+    with pytest.raises(CommandFailedException):
+        getattr(robot.device, decision)()
     assert robot.device.status.has_temporary_map
     robot.refuses.clear()
     assert getattr(robot.device, decision)()
@@ -80,15 +83,18 @@ def test_refused_decision_on_a_new_map_can_be_taken_again(robot, decision):
     assert len(robot.orders) == 2
 
 
-
-def test_backup_that_cannot_be_downloaded_does_not_reveal_its_address(robot):
-    # Avant : l'adresse signée du plan (lisible sans compte) allait dans le journal et l'interface.
+@pytest.mark.parametrize("address", [None, "https://files.example/user/backup.mb?Signature=abc"])
+def test_backup_that_cannot_be_downloaded_does_not_reveal_its_file(robot, address):
+    # Avant : l'adresse signée du plan (lisible sans compte) allait dans le journal et l'interface, puis le nom
+    # du fichier, qui porte les identifiants du compte et du robot.
     robot.device.data[P.MAP_RECOVERY_STATUS.value] = 0
     robot.device.status.map_data_list[GROUND].recovery_map_list = [SimpleNamespace(object_name="user/backup.mb")]
-    robot.device.recovery_map_file = lambda *_: (None, "https://files.example/user/backup.mb?Signature=abc", "user/backup.mb")
+    robot.device.recovery_map_file = lambda *_: (None, address, "user/backup.mb")
     with pytest.raises(InvalidActionException) as refusal:
         robot.device.restore_map(1, GROUND)
-    assert refusal.value.translation_placeholders["error"] == "download user/backup.mb"
+    assert refusal.value.translation_key == "map_recovery_failed"
+    assert refusal.value.translation_placeholders["error"] == ("download failed" if address else "file not found")
+    assert "backup.mb" not in str(refusal.value)
 
 
 async def _calls(hass, hass_ws_client, robot):

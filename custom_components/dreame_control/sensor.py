@@ -19,7 +19,6 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (
-    DOMAIN,
     UNIT_MINUTES,
     UNIT_HOURS,
     UNIT_PERCENT,
@@ -35,6 +34,7 @@ from .dreame import (
     DreameVacuumRelocationStatus,
     DreameVacuumStreamStatus,
 )
+from .control.next_cleaning import async_setup_next_cleaning_sensor
 from .coordinator import DreameVacuumDataUpdateCoordinator
 from .entity import DreameVacuumEntity, DreameVacuumEntityDescription, remove_entities
 
@@ -669,7 +669,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up Dreame Vacuum sensor based on a config entry."""
-    coordinator: DreameVacuumDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator: DreameVacuumDataUpdateCoordinator = entry.runtime_data
 
     remove_entities(hass, entry, coordinator, "sensor", SENSORS)
     async_add_entities(
@@ -677,8 +677,6 @@ async def async_setup_entry(
         for description in SENSORS
         if description.exists_fn(description, coordinator.device)
     )
-
-    from .control.next_cleaning import async_setup_next_cleaning_sensor
 
     await async_setup_next_cleaning_sensor(hass, entry, coordinator, async_add_entities)
 

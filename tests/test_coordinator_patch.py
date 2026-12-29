@@ -81,15 +81,6 @@ def test_dust_notification_not_recreated_at_startup():
     fake._remove_persistent_notification.assert_called_once()
 
 
-def test_no_paid_card_link_left():
-    from pathlib import Path
-
-    package = Path(__file__).resolve().parent.parent / "custom_components" / "dreame_control"
-    for name in ("coordinator.py", "flow_base.py"):
-        text = (package / name).read_text(encoding="utf-8")
-        assert "tasshack.com" not in text, name
-
-
 def test_restricted_zone_passes_acknowledgement_callback():
     # Zones : le rappel d'accusé de réception est transmis à l'envoi asynchrone amont
     # (sans lui, Dreame Control ne pourrait pas savoir si le robot a accepté les zones).
@@ -211,45 +202,6 @@ async def test_upstream_cleanup_keeps_named_zone_buttons(hass):
     assert reg.async_get(gone.entity_id) is None
 
 
-async def test_map_responses_are_compressed_off_the_event_loop(hass):
-    # Cartes (JSON de plus de 1 Mo avec leurs ressources) : encodées et compressées dans
-    # l'exécuteur, pas dans la boucle d'événements.
-    import gzip
-    import threading
-    from types import SimpleNamespace as NS
-
-    from custom_components.dreame_control import camera as camera_module
-
-    loop_thread = threading.get_ident()
-    threads = []
-    real = gzip.compress
-
-    def compress(data, *args, **kwargs):
-        threads.append(threading.get_ident())
-        return real(data, *args, **kwargs)
-
-    async def wifi_map_data(data, resources):
-        return '{"wifi": 1}'
-
-    cam = NS(hass=hass, wifi_map_data=wifi_map_data)
-    with patch.object(camera_module.gzip, "compress", compress):
-        wifi = await camera_module.CameraWifiView.handle(None, NS(query={"data": "1"}), cam)
-    assert gzip.decompress(wifi.body) == b'{"wifi": 1}'
-    assert threads and loop_thread not in threads
-    # Réponse authentifiée : jamais gardée par un cache partagé (proxy inverse).
-    assert wifi.headers["Cache-Control"].startswith("private")
-
-
-def test_camera_views_need_a_login_and_stay_private():
-    # La vue des ressources d'icônes (sans authentification, pour la Dreame Vacuum Card non
-    # reprise) n'est plus inscrite ; aucune carte n'est marquée « public » pour les caches.
-    from pathlib import Path
-
-    source = (Path(__file__).resolve().parent.parent / "custom_components" / "dreame_control" / "camera.py").read_text(encoding="utf-8")
-    assert "register_view(CameraResourcesView" not in source
-    assert '"public, max-age' not in source
-
-
 def test_protocol_strings_in_plain_text_and_captcha_timeout():
     # Chaînes du protocole cloud en clair (plus de bloc base64 compressé) ; image du captcha
     # avec un délai.
@@ -258,12 +210,13 @@ def test_protocol_strings_in_plain_text_and_captcha_timeout():
     from custom_components.dreame_control.dreame import protocol
 
     assert isinstance(protocol.DREAME_STRINGS, tuple) and all(isinstance(s, str) for s in protocol.DREAME_STRINGS)
-    assert len(protocol.DREAME_STRINGS) == 103
+    assert len(protocol.DREAME_STRINGS) == 92
     assert protocol.DREAME_STRINGS[0] == ".iot.dreame.tech"
     assert protocol.DREAME_STRINGS[50] == ".iot.mova-tech.com"
     assert protocol.DREAME_STRINGS[52] == ".iot.trouver-tech.com"
-    # Serveur MQTT de l'appli (v2.0.4) et recherche de son adresse (v2.0.5).
-    assert protocol.DREAME_STRINGS[91:93] == ("app.mt.", "223.6.6.6")
+    # Serveur MQTT de l'appli (v2.0.4). Au-delà, l'amont a le compte et le secret du service qui lui
+    # donnait son adresse (v2.0.5) : le DNS du système suffit, ils ne sont pas repris.
+    assert protocol.DREAME_STRINGS[-1] == "app.mt."
     source = Path(protocol.__file__).read_text(encoding="utf-8")
     assert "b64decode(DREAME_STRINGS)" not in source
     assert "session.get(url, timeout=10)" in source

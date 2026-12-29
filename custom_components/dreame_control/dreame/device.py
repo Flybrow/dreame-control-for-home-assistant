@@ -567,7 +567,7 @@ class DreameVacuumDevice:
     def _connected_callback(self):
         if not self._ready or self._last_update_failed is not None:
             return
-        _LOGGER.info("Requesting properties after connect")
+        _LOGGER.debug("Requesting properties after connect")
         self.available = True
         self.schedule_update(2, True)
         self._property_changed()
@@ -576,7 +576,11 @@ class DreameVacuumDevice:
         if not self._ready:
             return
 
-        _LOGGER.debug("Message Callback: %s", message)
+        _LOGGER.debug(
+            "Message Callback: %s %s",
+            message.get("method"),
+            [f"{p.get('siid')}.{p.get('piid')}" for p in message.get("params") or [] if isinstance(p, dict)],
+        )
 
         if "method" in message and "params" in message:
             if self._last_update_failed is None:
@@ -639,7 +643,7 @@ class DreameVacuumDevice:
                 dirty = self._dirty_data.get(did)
                 if dirty is not None:
                     if dirty.value != value and time.time() - dirty.update_time < self._discard_timeout:
-                        _LOGGER.info(
+                        _LOGGER.debug(
                             "Property %s Value Discarded: %s <- %s",
                             DreameVacuumProperty(did).name,
                             dirty.value,
@@ -674,14 +678,14 @@ class DreameVacuumDevice:
                     )
                     if not custom_property:
                         if current_value is not None:
-                            _LOGGER.info(
+                            _LOGGER.debug(
                                 "Property %s Changed: %s -> %s",
                                 DreameVacuumProperty(did).name,
                                 current_value,
                                 value,
                             )
                         else:
-                            _LOGGER.info(
+                            _LOGGER.debug(
                                 "Property %s Added: %s",
                                 DreameVacuumProperty(did).name,
                                 value,
@@ -872,7 +876,7 @@ class DreameVacuumDevice:
                     val = getattr(self.capability, p)
                     if isinstance(val, bool) and val:
                         capabilities.append(p.upper())
-            _LOGGER.info("Capabilities: %s", ", ".join(capabilities))
+            _LOGGER.debug("Capabilities: %s", ", ".join(capabilities))
 
             self.reload_shortcuts(True)
 
@@ -1065,7 +1069,7 @@ class DreameVacuumDevice:
                     if object_name is None:
                         object_name = map_list.get("obj_name")
                     if object_name and object_name != "":
-                        _LOGGER.info("Property MAP_LIST Changed: %s", object_name)
+                        _LOGGER.debug("Property MAP_LIST Changed: %s", object_name)
                         self._map_manager.set_map_list_object_name(object_name, map_list.get("md5"))
                     else:
                         self._last_map_list_request = 0
@@ -1086,7 +1090,7 @@ class DreameVacuumDevice:
                     object_name = map_list
 
                 if object_name and object_name != "":
-                    _LOGGER.info("Property RECOVERY_MAP_LIST Changed: %s", object_name)
+                    _LOGGER.debug("Property RECOVERY_MAP_LIST Changed: %s", object_name)
                     self._map_manager.set_recovery_map_list_object_name(object_name)
                 else:
                     self._last_map_list_request = 0
@@ -1149,7 +1153,7 @@ class DreameVacuumDevice:
         if value is not None:
             try:
                 self.status.cleaning_progress_info = CleaningProgressInfo(value)
-                _LOGGER.info(
+                _LOGGER.debug(
                     "Property CLEANING_PROGRESS_INFO %s: %s",
                     "Changed" if previous_cleaning_progress_info is not None else "Added",
                     self.status.cleaning_progress_info.as_dict() if self.status.cleaning_progress_info else "",
@@ -1491,7 +1495,7 @@ class DreameVacuumDevice:
 
                 try:
                     self._request_properties(properties)
-                except Exception as ex:
+                except Exception:
                     pass
 
                 if self._protocol.prefer_cloud and self._protocol.dreame_cloud:
@@ -1656,7 +1660,7 @@ class DreameVacuumDevice:
                     dirty = self._dirty_ai_data.get(prop.name)
                     if dirty is not None:
                         if dirty.value != value and time.time() - dirty.update_time < self._discard_timeout:
-                            _LOGGER.info(
+                            _LOGGER.debug(
                                 "AI Property %s Value Discarded: %s <- %s",
                                 prop.name,
                                 dirty.value,
@@ -1670,7 +1674,7 @@ class DreameVacuumDevice:
                     current_value = self.ai_data.get(prop.name)
                     if current_value != value:
                         if current_value is not None:
-                            _LOGGER.info(
+                            _LOGGER.debug(
                                 "AI Property %s Changed: %s -> %s",
                                 prop.name,
                                 current_value,
@@ -1682,7 +1686,7 @@ class DreameVacuumDevice:
                             ):
                                 self._map_property_changed(current_value)
                         else:
-                            _LOGGER.info("AI Property %s Added: %s", prop.name, value)
+                            _LOGGER.debug("AI Property %s Added: %s", prop.name, value)
                         changed = True
                         self.ai_data[prop.name] = value
         elif isinstance(ai_value, int):
@@ -1695,7 +1699,7 @@ class DreameVacuumDevice:
                 dirty = self._dirty_ai_data.get(prop.name)
                 if dirty is not None:
                     if dirty.value != value and time.time() - dirty.update_time < self._discard_timeout:
-                        _LOGGER.info(
+                        _LOGGER.debug(
                             "AI Property %s Value Discarded: %s <- %s",
                             prop.name,
                             dirty.value,
@@ -1709,7 +1713,7 @@ class DreameVacuumDevice:
                 current_value = self.ai_data.get(prop.name)
                 if current_value != value:
                     if current_value is not None:
-                        _LOGGER.info(
+                        _LOGGER.debug(
                             "AI Property %s Changed: %s -> %s",
                             prop.name,
                             current_value,
@@ -1721,7 +1725,7 @@ class DreameVacuumDevice:
                         ):
                             self._map_property_changed(current_value)
                     else:
-                        _LOGGER.info("AI Property %s Added: %s", prop.name, value)
+                        _LOGGER.debug("AI Property %s Added: %s", prop.name, value)
                     changed = True
                     self.ai_data[prop.name] = value
 
@@ -1760,7 +1764,7 @@ class DreameVacuumDevice:
                         dirty = self._dirty_auto_switch_data.get(prop.name)
                         if dirty is not None:
                             if dirty.value != value and time.time() - dirty.update_time < self._discard_timeout:
-                                _LOGGER.info(
+                                _LOGGER.debug(
                                     "Property %s Value Discarded: %s <- %s",
                                     prop.name,
                                     dirty.value,
@@ -1784,14 +1788,14 @@ class DreameVacuumDevice:
                                     self._previous_cleangenius = value
 
                             if current_value is not None:
-                                _LOGGER.info(
+                                _LOGGER.debug(
                                     "Property %s Changed: %s -> %s",
                                     prop.name,
                                     current_value,
                                     value,
                                 )
                             else:
-                                _LOGGER.info("Property %s Added: %s", prop.name, value)
+                                _LOGGER.debug("Property %s Added: %s", prop.name, value)
                             changed = True
                             self.auto_switch_data[prop.name] = value
 
@@ -2001,7 +2005,7 @@ class DreameVacuumDevice:
         ):
             self._cleaning_history_update = 0
 
-            _LOGGER.info("Get Cleaning History")
+            _LOGGER.debug("Get Cleaning History")
             try:
                 # Limit the results
                 start = None
@@ -2045,7 +2049,7 @@ class DreameVacuumDevice:
                             break
 
                     if self.status._cleaning_history != cleaning_history:
-                        _LOGGER.info("Cleaning History Changed")
+                        _LOGGER.debug("Cleaning History Changed")
                         self.status._cleaning_history = cleaning_history
                         self.status._cleaning_history_attrs = None
                         if cleaning_history:
@@ -2287,20 +2291,6 @@ class DreameVacuumDevice:
             )
             if values and len(values) == 3:
                 values[1] = self_clean_value
-                return self.set_property(
-                    DreameVacuumProperty.CLEANING_MODE,
-                    DreameVacuumDevice.combine_group_value(values),
-                )
-        return False
-
-    def _update_self_clean_time(self, self_clean_time) -> int:
-        if self.capability.self_wash_base:
-            values = DreameVacuumDevice.split_group_value(
-                self.get_property(DreameVacuumProperty.CLEANING_MODE),
-                self.capability.mop_pad_lifting,
-            )
-            if values and len(values) == 3:
-                values[1] = self_clean_time
                 return self.set_property(
                     DreameVacuumProperty.CLEANING_MODE,
                     DreameVacuumDevice.combine_group_value(values),
@@ -2600,7 +2590,7 @@ class DreameVacuumDevice:
 
     def connect_device(self) -> None:
         """Connect to the device api."""
-        _LOGGER.info("Connecting to device")
+        _LOGGER.debug("Connecting to device")
         info = self._protocol.connect(self._message_callback, self._connected_callback)
         if self.disconnected:  # Unloaded meanwhile: close what was just opened
             self._protocol.disconnect()
@@ -2609,7 +2599,7 @@ class DreameVacuumDevice:
             self.info = DreameVacuumDeviceInfo(info)
             if self.mac is None:
                 self.mac = self.info.mac_address
-            _LOGGER.info(
+            _LOGGER.debug(
                 "Connected to device: %s %s",
                 self.info.model,
                 self.info.firmware_version,
@@ -2697,7 +2687,7 @@ class DreameVacuumDevice:
 
     def disconnect(self) -> None:
         """Disconnect from device and cancel timers"""
-        _LOGGER.info("Disconnect")
+        _LOGGER.debug("Disconnect")
         self.disconnected = True
         self.schedule_update(-1)
         if self._update_timer is not None:
@@ -3166,7 +3156,7 @@ class DreameVacuumDevice:
                     self.schedule_update(2)
                     return False
                 else:
-                    _LOGGER.info("Update Property: %s: %s -> %s", prop.name, current_value, value)
+                    _LOGGER.debug("Update Property: %s: %s -> %s", prop.name, current_value, value)
                     if dirty is not None and self._dirty_data.get(prop.value) is dirty:
                         dirty.update_time = time.time()
 
@@ -3262,7 +3252,7 @@ class DreameVacuumDevice:
                 else:
                     for prop in changed_props:
                         value = properties[prop]
-                        _LOGGER.info("Update Property: %s: %s -> %s", prop.name, current_value[prop], value)
+                        _LOGGER.debug("Update Property: %s: %s -> %s", prop.name, current_value[prop], value)
                         dirty = dirty_entries.get(prop)
                         if dirty is not None and self._dirty_data.get(prop.value) is dirty:
                             dirty.update_time = time.time()
@@ -3343,13 +3333,10 @@ class DreameVacuumDevice:
                 render_map_data.need_optimization = False
                 render_map_data.saved_map_status = 2
                 render_map_data.optimized_pixel_type = None
-                render_map_data.optimized_charger_position = None
 
             if render_map_data.optimized_pixel_type is not None:
                 render_map_data.pixel_type = render_map_data.optimized_pixel_type
                 render_map_data.dimensions = render_map_data.optimized_dimensions
-                if render_map_data.optimized_charger_position is not None:
-                    render_map_data.charger_position = render_map_data.optimized_charger_position
                 # if not self.status.started and render_map_data.docked and render_map_data.robot_position and render_map_data.charger_position:
                 #    render_map_data.charger_position = copy.deepcopy(render_map_data.robot_position)
                 render_map_data.optimized_pixel_type = None
@@ -3971,7 +3958,7 @@ class DreameVacuumDevice:
                         if v.previous_value is not None:
                             value = self.data.get(k)
                             if (value is None or v.value == value) and value != v.previous_value:
-                                _LOGGER.info(
+                                _LOGGER.debug(
                                     "Property %s Value Restored: %s <- %s",
                                     DreameVacuumProperty(k).name,
                                     v.previous_value,
@@ -3992,7 +3979,7 @@ class DreameVacuumDevice:
                         if v.previous_value is not None and self.auto_switch_data is not None:
                             value = self.auto_switch_data.get(k)
                             if (value is None or v.value == value) and value != v.previous_value:
-                                _LOGGER.info(
+                                _LOGGER.debug(
                                     "Property %s Value Restored: %s <- %s",
                                     k,
                                     v.previous_value,
@@ -4014,7 +4001,7 @@ class DreameVacuumDevice:
                         if v.previous_value is not None and self.ai_data is not None:
                             value = self.ai_data.get(k)
                             if (value is None or v.value == value) and value != v.previous_value:
-                                _LOGGER.info(
+                                _LOGGER.debug(
                                     "AI Property %s Value Restored: %s <- %s",
                                     k,
                                     v.previous_value,
@@ -4344,7 +4331,7 @@ class DreameVacuumDevice:
         if result and isinstance(result, list):
             result = result[0]
         if result and result.get("code") == 0:
-            _LOGGER.info("Send action %s %s", action.name, parameters)
+            _LOGGER.debug("Send action %s %s", action.name, parameters)
             self._last_change = time.time()
             if not map_action:
                 self._last_settings_request = 0
@@ -4371,7 +4358,7 @@ class DreameVacuumDevice:
         self.schedule_update(10, True)
         response = self._protocol.send(command, parameters, 3)
         if response:
-            _LOGGER.info("Send command response: %s", response)
+            _LOGGER.debug("Send command response: %s", response)
         self.schedule_update(2, True)
 
     def set_volume(self, volume: int) -> bool:
@@ -6380,13 +6367,6 @@ class DreameVacuumDevice:
                 return self._map_manager.get_obstacle_image(map_data, index)
         return (None, None)
 
-    def obstacle_history_image(self, index, history_index, cruising=False):
-        if self.capability.map:
-            map_data = self.history_map(history_index, cruising)
-            if map_data:
-                return self._map_manager.get_obstacle_image(map_data, index)
-        return (None, None)
-
     def history_map(self, index, cruising=False):
         if self.capability.map and index and str(index).isnumeric():
             item = None
@@ -6508,7 +6488,7 @@ class DreameVacuumDevice:
                 else:
                     if self._dirty_ai_data.get(prop.name) is dirty:
                         dirty.update_time = time.time()
-            except Exception as ex:
+            except Exception:
                 if self._dirty_ai_data.get(prop.name) is dirty:
                     if previous_dirty is not None:
                         previous_dirty.previous_value = dirty.previous_value
@@ -6574,7 +6554,7 @@ class DreameVacuumDevice:
                             self.auto_switch_data[prop.name] = current_value
                             self._property_changed(False)
                     else:
-                        _LOGGER.info("Update Property: %s: %s -> %s", prop.name, current_value, value)
+                        _LOGGER.debug("Update Property: %s: %s -> %s", prop.name, current_value, value)
                         if self._dirty_auto_switch_data.get(prop.name) is dirty:
                             dirty.update_time = time.time()
                 except:
@@ -6916,7 +6896,7 @@ class DreameVacuumDevice:
 
         def callback(result):
             if result and result.get("code") == 0:
-                _LOGGER.info("Send action UPDATE_MAP_DATA async %s", parameters)
+                _LOGGER.debug("Send action UPDATE_MAP_DATA async %s", parameters)
                 self._last_change = time.time()
                 if cb:
                     cb()
@@ -7226,20 +7206,6 @@ class DreameVacuumDevice:
                 raise UnavailableException(key="unavailable_on_current_map")
             self._map_manager.editor.set_curtains(curtains)
         return self.update_map_data_async({"curtain": {"line": curtains}})
-
-    def set_low_lying_area(self, areas=None) -> dict[str, Any] | None:
-        """Set low lying areas on current saved map."""
-        if areas is None or areas == "" or not areas:
-            areas = []
-
-        if self._map_manager:
-            if self.status.current_map and self.status.current_map.low_lying_areas is None:
-                raise NotSupportedException(feature="low_lying_areas")
-
-            if self.status.current_map and not self.status.has_saved_map:
-                raise UnavailableException(key="unavailable_on_current_map")
-
-            raise NotSupportedException(feature="low_lying_area_editing")
 
     def set_predefined_points(self, points=None) -> dict[str, Any] | None:
         """Set predefined points on current saved map."""
@@ -11747,14 +11713,6 @@ class DreameVacuumDeviceInfo:
             if len(firmware_version) == 2:
                 self.version = int(firmware_version[1])
 
-    def __repr__(self):
-        return "%s v%s (%s) @ %s - token: %s" % (
-            self.model,
-            self.version,
-            self.mac,
-            self.network_interface["localIp"] if self.network_interface else "",
-        )
-
     @property
     def network_interface(self) -> str:
         """Information about network configuration."""
@@ -11769,7 +11727,6 @@ class DreameVacuumDeviceInfo:
             ap = self.data["ap"]
             return {
                 "ssid": ap.get("ssid", ap.get("siid")),
-                "bssid": ap.get("bssid"),
                 "rssi": ap.get("rssi"),
                 "ip": self.ip_address,
             }

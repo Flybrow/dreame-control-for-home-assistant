@@ -6,7 +6,9 @@ import hashlib
 from collections.abc import Iterable
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.auth.models import User
+from homeassistant.auth.permissions.const import POLICY_READ
+from homeassistant.components.websocket_api import ActiveConnection
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
@@ -18,17 +20,9 @@ class DeviceNotFound(Exception):
 
 
 def loaded_coordinators(hass: HomeAssistant) -> dict[str, Any]:
-    """Coordinateurs des appareils chargés (pas ceux en échec, en cours d'arrêt ou supprimés).
-
-    Dans l'ordre de la configuration : celui de hass.data suit l'ordre de démarrage, et le
-    « premier robot » (carte sans robot choisi) changerait d'un redémarrage à l'autre."""
-    coordinators = hass.data.get(DOMAIN, {})
-    result = {}
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        coordinator = coordinators.get(entry.entry_id)
-        if coordinator is not None and entry.state is ConfigEntryState.LOADED and coordinator.device is not None:
-            result[entry.entry_id] = coordinator
-    return result
+    """Coordinateurs des appareils chargés (pas ceux en échec ou en cours d'arrêt), dans l'ordre de la
+    configuration : le « premier robot » (carte sans robot choisi) reste le même après un redémarrage."""
+    return {entry.entry_id: entry.runtime_data for entry in hass.config_entries.async_loaded_entries(DOMAIN)}
 
 
 def get_coordinator(hass: HomeAssistant, entry_id: str):
@@ -42,6 +36,23 @@ def vacuum_entity_id(hass: HomeAssistant, entry_id: str) -> str | None:
     """Entité aspirateur d'un appareil (cible des actions de nettoyage)."""
     registry = er.async_get(hass)
     return next((e.entity_id for e in er.async_entries_for_config_entry(registry, entry_id) if e.domain == "vacuum"), None)
+
+
+def may_read(hass: HomeAssistant, user: User, entry_id: str) -> bool:
+    """L'utilisateur a-t-il le droit de voir ce robot ? Le même que pour son entité aspirateur : un
+    compte limité à certaines entités ne voit ni la carte ni les nettoyages des autres robots."""
+    if user.permissions.access_all_entities(POLICY_READ):
+        return True
+    entity_id = vacuum_entity_id(hass, entry_id)
+    return entity_id is not None and user.permissions.check_entity(entity_id, POLICY_READ)
+
+
+def readable_coordinator(hass: HomeAssistant, connection: ActiveConnection, entry_id: str):
+    """`get_coordinator` d'une commande ouverte à tous : un robot que l'utilisateur n'a pas le droit
+    de voir n'existe pas pour lui."""
+    if not may_read(hass, connection.user, entry_id):
+        raise DeviceNotFound(entry_id)
+    return get_coordinator(hass, entry_id)
 
 
 def selected_floor(device) -> int | None:
@@ -174,7 +185,7 @@ def describe_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
                 "entities": entities,
                 # Appareils du même robot (Dreame Control et, le cas échéant, Dreame Vacuum) :
                 # sert à retrouver toutes les automatisations qui le concernent.
-                "device_ids": robot_device_ids(hass, entry_id, device.mac),
+                "device_ids": known_device_ids(robot_devices(hass, entry_id, device.mac)),
                 "capabilities": _capabilities(device),
                 # Identifiant stable du robot (survit à une réinstallation de l'intégration,
                 # contrairement à entry_id) sans exposer son adresse MAC : sert aux
@@ -209,13 +220,23 @@ def device_display_name(hass: HomeAssistant, entry_id: str, mac: str) -> str | N
     return (item.name_by_user or item.name) if item else None
 
 
-def robot_device_ids(hass: HomeAssistant, entry_id: str, mac: str) -> list[str]:
+def robot_devices(hass: HomeAssistant, entry_id: str, mac: str) -> list[dr.DeviceEntry]:
     """Appareils du robot : celui de Dreame Control et, avant la bascule, celui de Dreame Vacuum."""
     devices = dr.async_get(hass)
     entry_ids = [entry_id] + [
         e.entry_id for e in hass.config_entries.async_entries("dreame_vacuum") if (e.unique_id or "").lower() == mac.lower()
     ]
-    return [d.id for eid in entry_ids for d in dr.async_entries_for_config_entry(devices, eid)]
+    return [d for eid in entry_ids for d in dr.async_entries_for_config_entry(devices, eid)]
+
+
+def known_device_ids(devices: Iterable[dr.DeviceEntry]) -> list[str]:
+    """Identifiants sous lesquels une automatisation peut citer ces appareils : l'actuel, et celui
+    d'avant Home Assistant 2026.8 quand une autre intégration (un routeur…) partageait l'appareil.
+    Il a été coupé en un par intégration ; les automatisations d'alors gardent l'ancien identifiant,
+    que les actions de HA et sa recherche « éléments liés » suivent encore."""
+    devices = list(devices)
+    former = [d.composite_device_id for d in devices if getattr(d, "composite_device_id", None)]
+    return list(dict.fromkeys([*(d.id for d in devices), *former]))
 
 
 # Capacités utiles à l'interface (fonctions affichées seulement si le robot les gère).
@@ -224,12 +245,6 @@ CAPABILITIES = (
     "floor_direction_cleaning",
     "segment_visibility",
     "wifi_map",
-    "shortcuts",
-    "backup_map",
-    "camera_streaming",
-    "cruising",
-    "furnitures",
-    "lidar_navigation",
     "ai_detection",
     "carpet_type",
     "floor_mats",

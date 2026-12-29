@@ -1,8 +1,10 @@
 // <dreame-control-panel> : panneau plein écran de la barre latérale.
 
 import { LitElement, css, html, nothing } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
+import { property, state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import type { DeviceInfo } from "../api";
+import { readStored, writeStored } from "../browser-storage";
 import { DevicesController } from "../devices-controller";
 import type { HomeAssistant } from "../ha-types";
 import { languageGate, localize } from "../i18n";
@@ -18,7 +20,7 @@ export class DreameControlPanel extends LitElement {
 
   @state() private _current?: string;
   /** Robot choisi ici, sinon le dernier choisi dans ce navigateur. */
-  private _wanted = localStorage.getItem(STORAGE_KEY);
+  private _wanted = readStored(STORAGE_KEY);
   private _list = new DevicesController(this);
 
   private get _devices(): DeviceInfo[] | undefined {
@@ -48,7 +50,7 @@ export class DreameControlPanel extends LitElement {
       return;
     }
     this._current = this._wanted = select.value;
-    localStorage.setItem(STORAGE_KEY, select.value);
+    writeStored(STORAGE_KEY, select.value);
   }
 
   render() {

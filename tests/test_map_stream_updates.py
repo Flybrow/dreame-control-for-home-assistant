@@ -18,7 +18,7 @@ async def test_map_sent_again_when_only_the_robot_changes(hass, change):
     map_data.robot_position = SimpleNamespace(x=0, y=0, a=0)
     got = []
     with patch.object(MapStream, "_build", lambda _self, device, data: f"{data.robot_position.x}/{device.status.robot_status}"):
-        stop = async_subscribe(hass, "e", coordinator, 1, 0, got.append)
+        stop = async_subscribe(hass, "e", coordinator, 0, got.append)
         await hass.async_block_till_done()
         listeners[0]()
         await hass.async_block_till_done()
@@ -49,7 +49,7 @@ async def test_change_during_a_render_is_rendered_next(hass):
 
     got = []
     with patch.object(MapStream, "_build", build):
-        stop = async_subscribe(hass, "e", coordinator, 1, 0, got.append)
+        stop = async_subscribe(hass, "e", coordinator, 0, got.append)
         await hass.async_add_executor_job(started.wait, 5)
         map_data.frame_id = 2
         listeners[0]()
@@ -59,8 +59,8 @@ async def test_change_during_a_render_is_rendered_next(hass):
     assert got == ["frame1", "frame2"]
 
 
-async def test_two_robots_and_two_maps_have_their_own_stream(hass):
-    """Deux robots, ou deux cartes d'un même robot, ouverts ensemble : chacun reçoit SA carte."""
+async def test_two_robots_have_their_own_stream(hass):
+    """Deux robots ouverts ensemble : chacun reçoit SA carte (celle en direct, n° 0 du pilote)."""
 
     def coordinator(robot):
         fake, _map_data, _listeners = _coordinator()
@@ -68,12 +68,11 @@ async def test_two_robots_and_two_maps_have_their_own_stream(hass):
         return fake
 
     one, two = coordinator("A"), coordinator("B")
-    got = {"A1": [], "A2": [], "B1": []}
+    got = {"A0": [], "B0": []}
     with patch.object(MapStream, "_build", lambda _self, _device, data: data.map_id):
         stops = [
-            async_subscribe(hass, "a", one, 1, 0, got["A1"].append),
-            async_subscribe(hass, "a", one, 2, 0, got["A2"].append),
-            async_subscribe(hass, "b", two, 1, 0, got["B1"].append),
+            async_subscribe(hass, "a", one, 0, got["A0"].append),
+            async_subscribe(hass, "b", two, 0, got["B0"].append),
         ]
         await hass.async_block_till_done()
         for stop in stops:
@@ -87,7 +86,7 @@ async def test_live_map_carries_the_passes_of_its_robot(hass):
     hass.data[DATA_TASKS] = {"e": SimpleNamespace(as_dict=lambda: {"repeats": 3}), "autre": SimpleNamespace(as_dict=lambda: {"repeats": 1})}
     got = []
     with patch.object(MapStream, "_build", lambda *_args: '{"map":{},"names":{}}'):
-        stop = async_subscribe(hass, "e", coordinator, 1, 0, got.append)
+        stop = async_subscribe(hass, "e", coordinator, 0, got.append)
         await hass.async_block_till_done()
         stop()
     assert got == ['{"map":{},"names":{},"task":{"repeats": 3}}']

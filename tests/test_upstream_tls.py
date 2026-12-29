@@ -13,7 +13,7 @@ from unittest.mock import patch
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 
 from custom_components.dreame_control.dreame import protocol
 
@@ -196,3 +196,10 @@ def test_normal_timeout_after_a_slow_handshake(tmp_path):
     client._sock.close()
     thread.join(5)
     assert received == [b"bonjour"]
+
+
+def test_sha1_signature_is_refused():
+    key, data = rsa.generate_private_key(65537, 2048), b"negociation"
+    TLS._verify_signature(key.public_key(), 0x0401, key.sign(data, padding.PKCS1v15(), hashes.SHA256()), data)
+    with pytest.raises(ConnectionError, match="signature"):
+        TLS._verify_signature(key.public_key(), 0x0201, key.sign(data, padding.PKCS1v15(), hashes.SHA1()), data)

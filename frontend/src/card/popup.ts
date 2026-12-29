@@ -2,7 +2,8 @@
 // Ajoutée au <body> pour échapper aux contextes d'empilement des cartes.
 
 import { LitElement, css, html } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { property } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { DEVICES_CHANGED, loadDevices, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { icon, mdiClose } from "../icons";

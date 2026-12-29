@@ -12,11 +12,8 @@ export interface RawMap {
   map_id?: number;
   /** Carte enregistrée (étage) dont la carte en direct est issue. */
   saved_map_id?: number | null;
-  frame_id?: number;
   robot_position?: number[] | null;
   charger_position?: number[] | null;
-  docked?: boolean;
-  robot_status?: number;
   segments?: unknown[][] | null;
   active_segments?: number[] | null;
   active_areas?: number[][] | null;
@@ -67,7 +64,7 @@ export interface Obstacle {
 }
 
 /** Meuble : centre, taille (mm), angle et données d'origine (renvoyées telles quelles). */
-export interface Furniture {
+interface Furniture {
   x: number;
   y: number;
   width: number;
@@ -80,7 +77,7 @@ export interface Furniture {
   furnitureId: number;
 }
 
-export interface Room {
+interface Room {
   id: number;
   name: string;
   /** Centre en mm (position de l'étiquette). */
@@ -104,7 +101,7 @@ export interface Pose {
 
 /** Polyligne de trajet : type (1 aspiration, 2 aspiration + serpillière, 3 serpillière ;
  *  absent = simple déplacement) + points en mm. */
-export interface PathLine {
+interface PathLine {
   type: number;
   points: number[];
 }
@@ -213,7 +210,7 @@ export const roomOfPixel = (type: number): number => {
  * - 201 à 231 : bord de pièce (200 + n) non dessiné ;
  * - 255 / 251 : murs ; 254 / 253 / 252 et autres codes < 250 : sol ; 512 : tapis.
  */
-export type PixelKind = "room" | "wall" | "floor" | "carpet" | "none";
+type PixelKind = "room" | "wall" | "floor" | "carpet" | "none";
 export const pixelKind = (type: number): PixelKind => {
   if (type >= 1 && type < 100) return "room";
   if (type > 100 && type < 200) return "wall";
@@ -313,10 +310,8 @@ export class MapModel {
    */
   readonly carpetHidden: boolean[];
   readonly noMopHidden: boolean[];
-  readonly frameId: number;
   /** Empreinte des cases : le dessin n'est refait que si elles changent. */
   readonly layersKey: string;
-  readonly docked: boolean;
   readonly obstacles: Obstacle[];
   /** `null` = élément non géré par le modèle (outil d'édition masqué). */
   readonly carpets: Polygon[] | null;
@@ -336,15 +331,15 @@ export class MapModel {
   readonly curtains: number[][] | null;
   private readonly roomGrid: Uint8Array;
 
-  /**
-   * @param robotAtDock robot sur sa base selon l'appareil : si la carte n'a pas
-   *   de position (robot à l'arrêt, carte restaurée), on le place sur la base.
-   */
   /** Carte de couverture Wi-Fi (couleurs de signal au lieu des pièces). */
   readonly wifi: boolean;
   /** Pixels de canvas par case : 6 au plus, réduit pour les grandes cartes (limite iOS ~16 Mpx). */
   readonly scale: number;
 
+  /**
+   * @param _robotAtDock robot sur sa base selon l'appareil : si la carte n'a pas
+   *   de position (robot à l'arrêt, carte restaurée), on le place sur la base.
+   */
   constructor(
     private readonly _raw: RawMap,
     private readonly _names: Record<string, string>,
@@ -375,8 +370,6 @@ export class MapModel {
     this.scale = scaleForBudget(this.bounds.w, this.bounds.h, canvasBudget);
     this.mapId = raw.map_id ?? 0;
     this.floorId = raw.saved_map_id || raw.map_id || 0;
-    this.frameId = raw.frame_id ?? 0;
-    this.docked = !!raw.docked;
 
     this.layers = new Map();
     this.roomGrid = new Uint8Array(width * height);

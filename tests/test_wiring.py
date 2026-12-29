@@ -6,7 +6,7 @@ dans Home Assistant. Ici, les vraies fonctions de `__init__.py` et `control/__in
 import importlib
 import logging
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.exceptions import Unauthorized
@@ -42,28 +42,28 @@ async def test_every_command_used_by_the_interface_is_registered(hass):
     assert hass.services.has_service(DOMAIN, "vacuum_clean_named_zone")
 
 
-# Commandes permises à tous les utilisateurs (lecture seule). Une commande nouvelle doit être rangée
+# Commandes permises à tous ceux qui voient le robot (lecture seule). Une commande nouvelle doit être rangée
 # ici ou dans ADMIN_COMMANDS : oubliée, elle serait ouverte à tous sans que rien ne le dise.
 OPEN_COMMANDS = {
     "devices",
     "error",
-    "history/list",
     "local_map/subscribe",
     "map/history",
     "map/native/subscribe",
-    "map/recovery",
     "map/subscribe",
-    "map/wifi",
-    "maps/list",
 }
 ADMIN_COMMANDS = {
     "history/import",
+    "history/list",
     "history/restore",
     "local_map/background",
     "local_map/zones",
+    "map/recovery",
     "map/temporary",
+    "map/wifi",
     "map_objects/save",
     "maps/action",
+    "maps/list",
     "migration/plan",
     "migration/run",
     "restrictions/save",
@@ -72,7 +72,6 @@ ADMIN_COMMANDS = {
     "robot_schedule/toggle",
     "rooms/edit",
     "rooms/settings",
-    "schedules/list",
     "settings/get",
     "settings/set",
 }
@@ -115,19 +114,17 @@ async def robot(hass, hass_storage):
         "key": f"{DOMAIN}.settings.{entry.entry_id}",
         "data": {"settings": {"notify_targets": ["mobile_app_phone"]}, "notified": []},
     }
-    device = SimpleNamespace(mac=MAC, listen=Mock(), listen_error=Mock(), disconnect=Mock())
     coordinator = SimpleNamespace(
-        device=device,
-        _device=device,
-        _unsub_dispatcher=None,
+        device=SimpleNamespace(mac=MAC),
         async_config_entry_first_refresh=AsyncMock(),
         async_add_listener=lambda _cb, *_: lambda: None,
+        async_shutdown=AsyncMock(),
+        async_stop=AsyncMock(),
     )
     with (
         patch.object(integration, "DreameVacuumDataUpdateCoordinator", return_value=coordinator),
         patch.object(hass.config_entries, "async_forward_entry_setups", AsyncMock()),
         patch.object(hass.config_entries, "async_unload_platforms", AsyncMock(return_value=True)),
-        patch.object(control, "async_hide_panel"),
     ):
         assert await integration.async_setup_entry(hass, entry)
         yield entry
@@ -185,7 +182,7 @@ async def test_platforms_add_our_entities(hass, platform, descriptions, translat
     entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC.lower())
     entry.add_to_hass(hass)
     device = SimpleNamespace(mac=MAC, capability=SimpleNamespace(shortcuts=False), status=SimpleNamespace(selected_map=None))
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = SimpleNamespace(device=device)
+    entry.runtime_data = SimpleNamespace(device=device)
     zone = {"id": "a1b2c3", "name": "Canapé", "x": 0, "y": 0, "width": 900, "height": 900, "angle": 0, "show_name": False}
     await get_local_map(hass, entry.entry_id).async_set_zones(3, [zone])
     registry = er.async_get(hass)

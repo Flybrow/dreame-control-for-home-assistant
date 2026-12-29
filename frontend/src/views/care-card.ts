@@ -1,12 +1,13 @@
 // <dc-care-card> : alertes d'entretien (consommables, station).
 
 import { LitElement, css, html } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
-import { isOffline, wearThreshold, WEAR_THRESHOLD_CHANGED, type DeviceInfo } from "../api";
+import { property } from "lit/decorators.js";
+import { customElement } from "../custom-element";
+import { isOffline, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { icon, mdiAlertCircle, mdiCheckCircle, mdiChevronRight, mdiWrench } from "../icons";
-import { WEAR_THRESHOLD } from "./format";
+import { wearThreshold } from "./format";
 import { entityLabel } from "./entity-controls";
 import { stationAlerts } from "./station-rules";
 import type { Section } from "./sections";
@@ -18,36 +19,6 @@ import { cardStyles, openSection } from "./overview-shared";
 export class DcCareCard extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @property({ attribute: false }) device?: DeviceInfo;
-  /** Seuil réglé dans les notifications (sinon celui par défaut). */
-  @state() private _threshold = WEAR_THRESHOLD;
-  private _thresholdFor?: string;
-
-  /** Seuil modifié dans les notifications : relu sans attendre un nouvel affichage. */
-  private _onThreshold = (ev: Event) => {
-    if ((ev as CustomEvent<string>).detail !== this.device?.entry_id) return;
-    this._thresholdFor = undefined;
-    this.requestUpdate();
-  };
-
-  connectedCallback(): void {
-    super.connectedCallback();
-    window.addEventListener(WEAR_THRESHOLD_CHANGED, this._onThreshold);
-  }
-
-  disconnectedCallback(): void {
-    super.disconnectedCallback();
-    window.removeEventListener(WEAR_THRESHOLD_CHANGED, this._onThreshold);
-  }
-
-  protected willUpdate(): void {
-    const entry = this.device?.entry_id;
-    if (this.hass && entry && entry !== this._thresholdFor) {
-      this._thresholdFor = entry;
-      wearThreshold(this.hass, entry).then((v) => {
-        if (this._thresholdFor === entry) this._threshold = v ?? WEAR_THRESHOLD;
-      });
-    }
-  }
 
   private _alerts(): Array<{ text: string; error: boolean; section?: Section }> {
     const sensors = this.device?.entities.sensor ?? {};
@@ -64,11 +35,12 @@ export class DcCareCard extends LitElement {
       const name = entityLabel(s, this.device);
       alerts.push({ text: `${name} · ${this.hass?.formatEntityState?.(s) ?? s.state}`, error: false, section: "settings" });
     }
+    const threshold = wearThreshold(this.device);
     for (const [key, id] of Object.entries(sensors)) {
       if (!key.endsWith("_left") || key.endsWith("_time_left")) continue;
       const s = this.hass?.states[id];
       const value = Number(s?.state);
-      if (s?.attributes.unit_of_measurement === "%" && !Number.isNaN(value) && value <= this._threshold) {
+      if (s?.attributes.unit_of_measurement === "%" && !Number.isNaN(value) && value <= threshold) {
         alerts.push({ text: `${entityLabel(s, this.device)} · ${value} %`, error: false });
       }
     }

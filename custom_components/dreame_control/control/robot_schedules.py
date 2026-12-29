@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from collections import deque
 from typing import Any
 
 import voluptuous as vol
@@ -146,11 +147,16 @@ async def _base(hass: HomeAssistant, entry_id: str, device) -> str:
     L'amont ne relit cette propriété qu'aux changements d'état de tâche : sa copie peut avoir des
     heures de retard sur une modification faite dans l'appli Dreame (programmation supprimée qui
     reviendrait à la prochaine écriture). Relue ici juste avant de construire la nouvelle liste ;
-    la mémoire amont (et l'attribut affiché) suit."""
+    la mémoire amont (et l'attribut affiché) suit. Pas de liste dans sa réponse (code d'erreur, que
+    l'amont ne signale pas) : rien n'est écrit, la copie peut être ancienne."""
     recent = _recent(hass).get(entry_id)
     if recent is not None and time.monotonic() - recent[1] < RECENT_S:
         return recent[0]
+    # Ce que le robot répond vraiment : `_answers`, ajouté par la synchro (voir robot_ops).
+    answers = device._answers[DreameVacuumProperty.SCHEDULE.value] = deque(maxlen=1)
     await hass.async_add_executor_job(device._request_properties, [DreameVacuumProperty.SCHEDULE])
+    if not answers:
+        raise RobotError("refused", "The robot did not send its schedules: nothing was changed")
     return device.get_property(DreameVacuumProperty.SCHEDULE) or ""
 
 
@@ -188,8 +194,6 @@ async def _write(hass: HomeAssistant, entry_id: str, device, base: str, value: s
 def _lock(hass: HomeAssistant, entry_id: str) -> asyncio.Lock:
     locks: dict[str, asyncio.Lock] = hass.data.setdefault(f"{DOMAIN}_schedule_locks", {})
     return locks.setdefault(entry_id, asyncio.Lock())
-
-
 
 
 def _device(hass: HomeAssistant, entry_id: str):

@@ -3,59 +3,32 @@
 Pour tous les utilisateurs, administrateurs ou non : la configuration des automatisations
 reste réservée aux administrateurs (comme dans Home Assistant), seul le prochain départ est
 publié. Il tient compte des programmations de Home Assistant liées au robot (automatisations
-actives qui lancent un nettoyage) et de celles enregistrées dans le robot.
-
-Même calcul que l'Agenda de l'interface (frontend/src/views/automation-agenda.ts et
-robot-schedules.ts) : changer les deux ensemble.
+actives qui lancent un nettoyage, control/agenda.py) et de celles enregistrées dans le robot.
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+import asyncio
+from datetime import date, datetime, timedelta, tzinfo
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE
+from homeassistant.const import EVENT_CORE_CONFIG_UPDATE, STATE_UNAVAILABLE
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.helpers.event import TrackStates, async_track_point_in_utc_time, async_track_state_change_filtered
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
+from .agenda import Agenda, cleaning_automations, clock, items
 from .devices import vacuum_entity_id
-from .schedules_api import WEEKDAYS, agenda_view, robot_automations
 
 UNIQUE_PART = "_next_cleaning"
 # Recherche du prochain jour : deux semaines (un seul jour choisi, sauté au passage à l'heure
 # d'été, renvoie à la semaine suivante).
 SEARCH_DAYS = 15
 EVENT_AUTOMATION_RELOADED = "automation_reloaded"
-
-
-def _items(value: Any) -> list[Any]:
-    return [] if value is None else value if isinstance(value, list) else [value]
-
-
-def _hms(value: Any) -> str | None:
-    """« 7:30 », « 10:00:00 » → « HH:MM:SS » ; autre chose (entité…) : None."""
-    if not isinstance(value, str):
-        return None
-    parts = value.split(":")
-    if len(parts) not in (2, 3) or not all(p.isdigit() for p in parts) or len(parts[0]) > 2:
-        return None
-    hour, minute, second = (int(p) for p in (parts + ["0"])[:3])
-    if hour > 23 or minute > 59 or second > 59 or len(parts[1]) != 2:
-        return None
-    return f"{hour:02d}:{minute:02d}:{second:02d}"
-
-
-def _days(value: Any) -> list[int]:
-    """Jours d'un déclencheur ou d'une condition (0 = lundi) ; absents : tous."""
-    if not _items(value):
-        return list(range(7))
-    return [WEEKDAYS.index(d) for d in _items(value) if d in WEEKDAYS]
 
 
 def _in_window(time: str, after: str | None, before: str | None) -> bool:
@@ -65,8 +38,8 @@ def _in_window(time: str, after: str | None, before: str | None) -> bool:
     return start <= time < end if start < end else not end <= time < start
 
 
-def next_at(times: list[str], days: list[int], now: datetime, tz: ZoneInfo) -> datetime | None:
-    """Prochain instant après `now` où l'horloge du fuseau affiche l'une des heures « HH:MM » un
+def next_at(times: list[str], days: list[int], now: datetime, tz: tzinfo) -> datetime | None:
+    """Prochain instant après `now` où l'horloge du fuseau affiche l'une des heures « HH:MM:SS » un
     des jours `days` (0 = lundi). Heure sautée au passage à l'heure d'été : pas ce jour-là (comme HA)."""
     if not days:
         return None
@@ -76,10 +49,10 @@ def next_at(times: list[str], days: list[int], now: datetime, tz: ZoneInfo) -> d
     today = now.astimezone(tz).date()
     best: datetime | None = None
     for time in times:
-        hour, minute = (int(p) for p in time.split(":")[:2])
+        hour, minute, second = (int(p) for p in time.split(":"))
         for i in range(SEARCH_DAYS):
             day: date = today + timedelta(days=i)
-            wall = datetime(day.year, day.month, day.day, hour, minute)
+            wall = datetime(day.year, day.month, day.day, hour, minute, second)
             if wall.replace(tzinfo=tz).astimezone(dt_util.UTC).astimezone(tz).replace(tzinfo=None) != wall:
                 continue
             # Heure doublée au retour à l'heure d'hiver : HA part aux deux (fold 0 puis 1).
@@ -95,36 +68,16 @@ def next_at(times: list[str], days: list[int], now: datetime, tz: ZoneInfo) -> d
     return best
 
 
-def next_from_view(view: dict[str, Any], now: datetime, tz: ZoneInfo) -> datetime | None:
-    """Prochain départ d'une automatisation résumée par `agenda_view` (heures fixes, jours,
-    plages horaires) ; None si elle ne part pas d'elle-même à heure fixe."""
-    windows = [
-        (_days(c.get("weekday")), _hms(c.get("after")), _hms(c.get("before")))
-        for c in view.get("conditions", [])
-        if c.get("condition") == "time"
-    ]
+def next_from_agenda(agenda: Agenda, now: datetime, tz: tzinfo) -> datetime | None:
+    """Prochain départ d'une automatisation ; None si elle ne part pas d'elle-même à heure fixe."""
     best: datetime | None = None
-    for trigger in view.get("triggers", []):
-        times = [t for t in (_hms(a) for a in _items(trigger.get("at"))) if t]
-        times = [t for t in times if all(_in_window(t, after, before) for _, after, before in windows)]
-        if not times:
-            continue
-        days = _days(trigger.get("weekday"))
-        for window_days, _, _ in windows:
-            days = [d for d in days if d in window_days]
-        at = next_at([t[:5] for t in times], days, now, tz)
+    for times, days in agenda.starts:
+        times = [t for t in times if all(_in_window(t, after, before) for _, after, before in agenda.windows)]
+        days = [d for d in days if all(d in window_days for window_days, _, _ in agenda.windows)]
+        at = next_at(times, days, now, tz)
         if at and (best is None or at < best):
             best = at
     return best
-
-
-def floor_of_view(view: dict[str, Any]) -> int | None:
-    """Étage exigé par la condition de carte (« dc:map ») de la programmation, s'il y en a une."""
-    for cond in view.get("conditions", []):
-        if cond.get("alias") == "dc:map":
-            digits = str(cond.get("value_template", "")).rpartition("==")[2].strip()
-            return int(digits) if digits.isdigit() else None
-    return None
 
 
 def _robot_days(repeats: Any) -> list[int]:
@@ -137,61 +90,62 @@ def robot_view(attributes: Any) -> dict[str, Any]:
     """Ce que le prochain départ lit de l'aspirateur : étage sélectionné, programmations du robot
     et fuseau. L'attribut « schedule » contient les objets du pilote (`ScheduledTask`), convertis
     en texte seulement vers le navigateur : ici, en dictionnaires."""
-    tasks = [task.as_dict() if hasattr(task, "as_dict") else task for task in _items(attributes.get("schedule"))]
+    tasks = [task.as_dict() if hasattr(task, "as_dict") else task for task in items(attributes.get("schedule"))]
     return {"selected_map_id": attributes.get("selected_map_id"), "schedule": tasks, "timezone": attributes.get("timezone")}
 
 
-def next_robot(robot: dict[str, Any], floor: int | None, now: datetime, tz: ZoneInfo) -> datetime | None:
+def next_robot(robot: dict[str, Any], floor: int | None, now: datetime, tz: tzinfo) -> datetime | None:
     """Prochain départ des programmations enregistrées dans le robot (voir `robot_view`)."""
     best: datetime | None = None
-    for task in _items(robot.get("schedule")):
+    for task in items(robot.get("schedule")):
         if not isinstance(task, dict) or not task.get("enabled") or task.get("invalid"):
             continue
-        time = _hms(task.get("time"))
+        time = clock(task.get("time"))
         if not time:
             continue
-        rooms = [r for r in _items(task.get("options")) if str(r).isdigit() and int(r) > 0]
+        rooms = [r for r in items(task.get("options")) if str(r).isdigit() and int(r) > 0]
         map_id = int(task["map_id"]) if str(task.get("map_id", "")).isdigit() else 0
         # Pièces d'un autre étage que celui sélectionné : le robot ne part pas.
         if rooms and map_id and floor is not None and map_id != floor:
             continue
         days = list(range(7)) if task.get("once") else _robot_days(task.get("repeats"))
-        at = next_at([time[:5]], days, now, tz)
+        at = next_at([time], days, now, tz)
         if at and (best is None or at < best):
             best = at
     return best
 
 
-def _zone(name: Any, fallback: ZoneInfo) -> ZoneInfo:
+async def async_zone(name: Any) -> tzinfo | None:
+    """Fuseau annoncé par le robot ; None s'il est inconnu. Un fuseau pas encore connu est lu sur
+    le disque : par la fonction de Home Assistant, hors de la boucle d'événements."""
+    if not isinstance(name, str) or not name:
+        return None
     try:
-        return ZoneInfo(name) if isinstance(name, str) and name else fallback
-    except (ValueError, KeyError, OSError):
-        return fallback
+        return await dt_util.async_get_time_zone(name)
+    except (ValueError, OSError):  # nom mal formé (« ../x »), dossier (« Europe »)
+        return None
 
 
 def next_cleaning(
-    hass: HomeAssistant, entry_id: str, mac: str, now: datetime, robot: dict[str, Any]
+    hass: HomeAssistant, entry_id: str, mac: str, now: datetime, robot: dict[str, Any], robot_tz: tzinfo | None = None
 ) -> tuple[datetime | None, str | None]:
-    """Prochain départ (programmations de HA et du robot) et nom de la programmation de HA."""
-    tz = _zone(hass.config.time_zone, ZoneInfo("UTC"))
+    """Prochain départ (programmations de HA et du robot) et nom de la programmation de HA.
+    `robot_tz` : fuseau du robot (voir `async_zone`) ; None : celui de Home Assistant."""
+    tz = dt_util.get_default_time_zone()
     selected = robot.get("selected_map_id")
     floor = int(selected) if str(selected).isdigit() else None
     best: datetime | None = None
     name: str | None = None
-    for item in robot_automations(hass, entry_id, mac):
-        state = hass.states.get(item["entity_id"])
+    for entity_id, agenda in cleaning_automations(hass, entry_id, mac).items():
+        state = hass.states.get(entity_id)
         if state is None or state.state != "on":
             continue
-        view = item.get("agenda") or (agenda_view(item["config"]) if item.get("config") else None)
-        if not view:
+        if agenda.floor is not None and floor is not None and agenda.floor != floor:
             continue
-        required = floor_of_view(view)
-        if required is not None and floor is not None and required != floor:
-            continue
-        at = next_from_view(view, now, tz)
+        at = next_from_agenda(agenda, now, tz)
         if at and (best is None or at < best):
-            best, name = at, item["name"]
-    at = next_robot(robot, floor, now, _zone(robot.get("timezone"), tz))
+            best, name = at, state.name
+    at = next_robot(robot, floor, now, robot_tz or tz)
     if at and (best is None or at < best):
         best, name = at, None
     return best, name
@@ -214,18 +168,22 @@ class NextCleaningSensor(SensorEntity):
         self._timer: CALLBACK_TYPE | None = None
         # Dernier étage et dernières programmations connus du robot (voir `robot_view`).
         self._robot: dict[str, Any] = {}
+        # Fuseau du robot et le nom auquel il correspond : relu seulement quand ce nom change.
+        self._robot_tz: tzinfo | None = None
+        self._robot_tz_name: Any = None
+        self._tz_task: asyncio.Task[None] | None = None
 
     async def async_added_to_hass(self) -> None:
-        self.async_on_remove(self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._on_state, self._watched))
-        self.async_on_remove(self.hass.bus.async_listen(EVENT_AUTOMATION_RELOADED, self._on_reload))
+        watched = TrackStates(False, set(), {"automation", "vacuum"})
+        self.async_on_remove(async_track_state_change_filtered(self.hass, watched, self._on_state).async_remove)
+        self.async_on_remove(self.hass.bus.async_listen(EVENT_AUTOMATION_RELOADED, self._on_change))
+        # Fuseau de Home Assistant changé : ses programmations partent à une autre heure.
+        self.async_on_remove(self.hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, self._on_change))
         self.async_on_remove(self._cancel_timer)
+        self.async_on_remove(self._cancel_tz_task)
         self._read_robot()
+        await self._async_read_tz()
         self._refresh(write=False)
-
-    @callback
-    def _watched(self, data: Any) -> bool:
-        entity_id = data.get("entity_id", "")
-        return entity_id.startswith("automation.") or entity_id.startswith("vacuum.")
 
     @callback
     def _read_robot(self) -> bool:
@@ -240,20 +198,40 @@ class NextCleaningSensor(SensorEntity):
         self._robot = robot
         return changed
 
+    async def _async_read_tz(self) -> None:
+        """Fuseau du robot, s'il en annonce un autre que celui déjà lu (et encore un autre pendant
+        la lecture : le dernier l'emporte)."""
+        while (name := self._robot.get("timezone")) != self._robot_tz_name:
+            self._robot_tz, self._robot_tz_name = await async_zone(name), name
+
+    async def _async_change_tz(self) -> None:
+        await self._async_read_tz()
+        self._refresh()
+
+    @callback
+    def _cancel_tz_task(self) -> None:
+        if self._tz_task:
+            self._tz_task.cancel()
+            self._tz_task = None
+
     @callback
     def _on_state(self, event: Event) -> None:
-        entity_id = event.data.get("entity_id", "")
+        entity_id = event.data["entity_id"]
         if entity_id.startswith("vacuum."):
             if entity_id != vacuum_entity_id(self.hass, self._entry_id) or not self._read_robot():
                 return
+            if self._robot.get("timezone") != self._robot_tz_name:
+                self._cancel_tz_task()
+                self._tz_task = self.hass.async_create_task(self._async_change_tz(), f"{DOMAIN} robot time zone")
+                return
         else:
-            old, new = event.data.get("old_state"), event.data.get("new_state")
+            old, new = event.data["old_state"], event.data["new_state"]
             if old and new and (old.state, old.name) == (new.state, new.name):
                 return  # simple déclenchement (deux changements d'attributs chacun)
         self._refresh()
 
     @callback
-    def _on_reload(self, _event: Event) -> None:
+    def _on_change(self, _event: Event) -> None:
         self._refresh()
 
     @callback
@@ -269,7 +247,7 @@ class NextCleaningSensor(SensorEntity):
 
     @callback
     def _refresh(self, write: bool = True) -> None:
-        at, name = next_cleaning(self.hass, self._entry_id, self._mac, dt_util.now(), self._robot)
+        at, name = next_cleaning(self.hass, self._entry_id, self._mac, dt_util.now(), self._robot, self._robot_tz)
         self._attr_native_value = at
         self._attr_extra_state_attributes = {"schedule": name} if name else {}
         self._cancel_timer()

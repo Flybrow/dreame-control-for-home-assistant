@@ -1,7 +1,8 @@
 // <dc-clean-section> : nettoyage complet, par pièces ou par zones.
 
 import { html, nothing } from "lit";
-import { customElement, state } from "lit/decorators.js";
+import { state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { callDreame, callVacuum, errorText, isAdmin, selectOption } from "../api";
 import { icon, mdiDelete, mdiPencil, mdiBroom, mdiBullseye, mdiFan, mdiGamepad, mdiMapMarker, mdiHomeImportOutline, mdiPause, mdiPlay, mdiPlus, mdiRepeat, mdiStop } from "../icons";
 import type { HassEntity } from "../ha-types";
@@ -336,7 +337,7 @@ export class DcCleanSection extends SectionBase {
     if (!shortcuts.length) return nothing;
     // Renommer / supprimer : réservé aux administrateurs (comme dans l'appli, au propriétaire).
     const admin = isAdmin(this.hass);
-    return html`
+    return html`<div class="block">
       <div class="row-label">${this.t("shortcuts")}</div>
       <div class="actions">
         ${shortcuts.map(({ id, state }) => {
@@ -355,7 +356,7 @@ export class DcCleanSection extends SectionBase {
         })}
       </div>
       ${renderError(this._shortcutError)}
-    `;
+    </div>`;
   }
 
   @state() private _shortcutError?: string;
@@ -462,7 +463,7 @@ export class DcCleanSection extends SectionBase {
       </div>
       </div>
       ${this._renderSettings(settings, repeats !== nothing)}
-      ${this._renderShortcuts() !== nothing ? html`<div class="block">${this._renderShortcuts()}</div>` : nothing}
+      ${this._renderShortcuts()}
       <div class="block">${this._renderRemote()}</div>
     `;
   }

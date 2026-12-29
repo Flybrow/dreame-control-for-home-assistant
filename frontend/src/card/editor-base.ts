@@ -9,7 +9,7 @@ import { EditorDevices } from "./editor-devices";
 import { fire } from "../events";
 
 /** Champs communs aux cartes : robot choisi et menu de choix du robot. */
-export interface RobotCardConfig {
+interface RobotCardConfig {
   entry_id?: string;
   selector?: boolean;
 }

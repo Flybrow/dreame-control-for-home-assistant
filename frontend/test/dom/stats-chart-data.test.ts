@@ -99,9 +99,19 @@ describe("graphique d'activité : données", () => {
   });
 
   it("avant la bascule : statistiques de Dreame Vacuum (historique plus long)", async () => {
-    const plan = { available: true, renames: [{ key: "sensor.total_cleaned_area", from: "x", to: "sensor.ancien_total_cleaned_area" }] };
-    const { requests } = await mount(() => ({}), { plan });
+    const plan = {
+      available: true,
+      renames: [
+        { from: "vacuum.robot_2", to: "vacuum.robot" },
+        { from: SENSORS.total_cleaned_area, to: "sensor.ancien_total_cleaned_area" },
+      ],
+    };
+    const { el, requests } = await mount(() => ({}), { plan });
     expect(requests[0].statistic_ids).toEqual(["sensor.ancien_total_cleaned_area"]);
+    // Capteur absent de Dreame Vacuum : le nôtre.
+    buttonText(root(el), fr("total_time"))!.click();
+    await settle(el);
+    expect(requests[1].statistic_ids).toEqual([SENSORS.total_cleaning_time]);
   });
 
   it("plan de bascule illisible : capteur de Dreame Control", async () => {

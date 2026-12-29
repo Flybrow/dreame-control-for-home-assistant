@@ -2,6 +2,7 @@
 // mémorisé dans le navigateur, sinon le robot de la configuration.
 
 import { pickDevice, type DeviceInfo } from "../api";
+import { readStored, writeStored } from "../browser-storage";
 
 export class RobotChoice {
   private _chosen?: string;
@@ -31,13 +32,13 @@ export class RobotChoice {
    */
   load(defaultEntry?: string, selectorEnabled = true): void {
     this._default = defaultEntry;
-    this._chosen = selectorEnabled ? (localStorage.getItem(this._key) ?? undefined) : undefined;
+    this._chosen = selectorEnabled ? (readStored(this._key) ?? undefined) : undefined;
     this._shown = undefined;
   }
 
   choose(entryId: string): void {
     this._chosen = this._shown = entryId;
-    localStorage.setItem(this._key, entryId);
+    writeStored(this._key, entryId);
     this._onChange();
   }
 

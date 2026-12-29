@@ -108,7 +108,7 @@ async def test_sent_with_the_map_whoever_was_watching(hass):
     task = TaskPasses(hass, entry.entry_id)
     task.start()
     hass.data.setdefault(DATA_TASKS, {})[entry.entry_id] = task
-    stream = MapStream(hass, SimpleNamespace(device=None), 0, 0, lambda _s: None, entry.entry_id)
+    stream = MapStream(hass, SimpleNamespace(device=None), 0, lambda _s: None, entry.entry_id)
     now = [5000.0]
 
     def sent():

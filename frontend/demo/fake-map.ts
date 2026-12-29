@@ -99,7 +99,6 @@ export const fakeMap = (withPath: boolean, robotStep = 0, robotFurniture = true)
     size: [LEFT, TOP, LEFT, TOP, W, H, GRID, 0, [0, 0, 0, 0], null],
     data,
     map_id: 1,
-    frame_id: robotStep,
     robot_position: [last[0], last[1], 90],
     charger_position: [...toMm(118, 6), 90],
     segments: ROOMS.map((r, i) => [r.id, ...toMm((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2), 0, null, 0, i, [], null, null, true, false, 0]),
@@ -124,7 +123,6 @@ export const roomName = (r: RoomDef, lang: string): string => (lang === "fr" ? r
 export const roomNamesIn = (lang: string): Record<string, string> =>
   Object.fromEntries(ROOMS.map((r) => [String(r.id), roomName(r, lang)]));
 
-/** Meubles gardés par Home Assistant (démo d'un robot qui n'en gère pas) : canapé, table, lit. */
 /** Zones de nettoyage nommées (gardées par HA) de la démo ?local=1. */
 export const localZones = (fr: boolean) => [
   { id: "demo01", name: fr ? "Canapé" : "Sofa", x: toMm(40, 20)[0], y: toMm(40, 20)[1], width: 2100, height: 900, angle: 0, show_name: true },

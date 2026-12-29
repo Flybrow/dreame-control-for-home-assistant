@@ -1,6 +1,6 @@
 // <dreame-control-tile-card-editor> : configuration visuelle de la tuile.
 
-import { customElement } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { CardEditorBase } from "./editor-base";
 import { TILE_BUTTONS, type TileConfig } from "./tile-config";
 

@@ -19,8 +19,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory, async_generate_entity_id
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers import entity_registry
-from .const import DOMAIN
 
+from .control.zone_buttons import async_setup_zone_buttons
 from .coordinator import DreameVacuumDataUpdateCoordinator
 from .entity import DreameVacuumEntity, DreameVacuumEntityDescription, remove_entities
 from .dreame import DreameVacuumAction, EntityUnavailableException
@@ -318,7 +318,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up Dreame Vacuum Button based on a config entry."""
-    coordinator: DreameVacuumDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator: DreameVacuumDataUpdateCoordinator = entry.runtime_data
 
     remove_entities(hass, entry, coordinator, "button", BUTTONS)
     async_add_entities(
@@ -327,13 +327,11 @@ async def async_setup_entry(
         if description.exists_fn(description, coordinator.device)
     )
 
-    from .control.zone_buttons import async_setup_zone_buttons
-
     await async_setup_zone_buttons(hass, entry, coordinator, async_add_entities)
 
     if coordinator.device.capability.shortcuts:
         update_buttons = partial(async_update_buttons, coordinator, {}, async_add_entities)
-        coordinator.async_add_listener(update_buttons)
+        entry.async_on_unload(coordinator.async_add_listener(update_buttons))
         update_buttons()
 
 
@@ -405,7 +403,7 @@ def async_remove_buttons(
             mapped_id = mapped_id - 31
         mapped_new_ids.add(mapped_id)
 
-    entry_id = coordinator._entry.entry_id if hasattr(coordinator, "_entry") else coordinator.config_entry.entry_id
+    entry_id = coordinator.config_entry.entry_id
     for entry in entity_registry.async_entries_for_config_entry(registry, entry_id):
         if entry.domain == "button" and f"{coordinator.device.mac}_shortcut_" in entry.unique_id:
             try:
@@ -484,17 +482,12 @@ class DreameVacuumShortcutButtonEntity(DreameVacuumEntity, ButtonEntity):
             value = self.shortcut.name
             if value.lower().startswith(key):
                 value = value[8:]
-            name = f"{key}_{value}"
         else:
             value = str(self.id)
-            name = f"{key}_{value}"
 
         value = value.replace("_", " ").title()
-        if self._name_placeholder:
-            self._attr_translation_placeholders = {"name": value}
-            self.__dict__.pop("name", None)
-        else:
-            self._attr_name = self._localized_name("button", key, name.replace("_", " ").title(), name=value)
+        self._attr_translation_placeholders = {"name": value}
+        self.__dict__.pop("name", None)
 
     @callback
     def _handle_coordinator_update(self) -> None:

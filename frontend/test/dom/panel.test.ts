@@ -5,7 +5,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const stub = vi.hoisted(() => ({ leave: true }));
-vi.mock("../../src/update-check", () => ({ watchUpdates: () => undefined }));
+vi.mock("../../src/update-check", () => ({ watchUpdates: () => undefined, unwatchUpdates: () => undefined }));
 vi.mock("../../src/views/console-view", () => {
   class StubConsole extends HTMLElement {
     confirmLeave(): boolean {
@@ -85,6 +85,24 @@ describe("panneau", () => {
     expect(shown(again)).toBe("r2");
     expect(title(again)).toBe("Étage");
     expect([...root(again).querySelectorAll("option")].map((o) => o.hasAttribute("selected"))).toEqual([false, true]);
+  });
+
+  it("stockage du navigateur bloqué (cookies refusés) : le panneau s'affiche, et changer de robot marche", async () => {
+    const own = Object.getOwnPropertyDescriptor(globalThis, "localStorage")!;
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get: () => {
+        throw new DOMException("Access is denied for this document.", "SecurityError");
+      },
+    });
+    try {
+      const { panel } = await mount();
+      expect(shown(panel)).toBe("r1");
+      await choose(panel, "r2");
+      expect(shown(panel)).toBe("r2");
+    } finally {
+      Object.defineProperty(globalThis, "localStorage", own);
+    }
   });
 
   it("robot mémorisé supprimé depuis : le premier", async () => {

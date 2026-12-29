@@ -8,7 +8,7 @@ import type { StringKey } from "../i18n";
 import type { MapModel } from "../map/model";
 import { formatDateTime } from "./format";
 
-export interface SnapshotsCtx {
+interface SnapshotsCtx {
   t(key: StringKey, vars?: Record<string, string | number>): string;
   hass?: HomeAssistant;
   model?: MapModel;

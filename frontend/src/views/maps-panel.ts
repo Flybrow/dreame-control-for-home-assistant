@@ -3,7 +3,8 @@
 // avant d'être restaurée.
 
 import { css, html, nothing } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
+import { property, state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { type DeviceInfo, errorCode, errorText, fetchRecoveryMap, fetchWifiMap, listMaps, type MapAction, mapAction, type MapsInfo, type RecoveryInfo, type RobotMap, roomNamesFor, vacuumOf } from "../api";
 import { type StringKey } from "../i18n";
 import { MapModel } from "../map/model";

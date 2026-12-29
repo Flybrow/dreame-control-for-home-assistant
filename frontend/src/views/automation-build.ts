@@ -2,7 +2,7 @@
 
 import { type DeviceInfo } from "../api";
 import { SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
-import { awayTemplate, cleanEntities, entitiesOfCondition, entitiesOfTemplate, replacePresenceCondition, ZONE_AWAY_TEMPLATE } from "./presence-rules";
+import { awayTemplate, cleanEntities, entitiesOfCondition, entitiesOfTemplate, replacePresenceCondition } from "./presence-rules";
 import { buildConditions, buildTriggers, isExtraConditionAlias, isExtraTriggerId } from "./schedule-rules";
 import { WEEKDAYS } from "./days";
 import { allRoomsPasses, LABEL_NAME, objectList, RECHECK_ALIAS, SETTING_ALIAS, type SimpleSchedule, usesMap } from "./automation-model";
@@ -59,12 +59,6 @@ const settingActions = (settings: Record<string, string | boolean>, t: Targets):
 
 /** Heure valide pour un déclencheur HA (« HH:MM » ou « HH:MM:SS ») : sinon HA refuse l'automatisation. */
 export const isValidTime = (time: string) => /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time);
-
-/**
- * « Attendre que la maison soit vide » (zone Maison) : présence inconnue (zone.home « unknown »)
- * = on ne démarre pas, comme la condition « seulement si personne » (numeric_state, fausse si inconnue).
- */
-export const WAIT_AWAY_TEMPLATE = ZONE_AWAY_TEMPLATE;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 

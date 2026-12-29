@@ -245,9 +245,11 @@ class Notifier:
             if data["todo_entity"]:
                 calls.append(("todo", "add_item", {"entity_id": data["todo_entity"], "item": todo.format(name=name)}))
             if not calls:
-                # Rien à envoyer (alertes coupées) : noté, pour ne pas réessayer à chaque mise à jour.
-                self._settings.notified.add(key)
-                changed = True
+                # Alertes coupées : noté, pour ne pas prévenir plus tard d'une usure ancienne.
+                # Actives, mais personne à prévenir encore : le téléphone choisi ensuite le sera.
+                if not data["notify_consumable"]:
+                    self._settings.notified.add(key)
+                    changed = True
                 continue
             self._sending.add(key)
             self._hass.async_create_task(self._deliver_consumable(key, calls))

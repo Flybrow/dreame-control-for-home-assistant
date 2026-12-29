@@ -21,7 +21,6 @@ interface View extends HTMLElement {
   cooperative: boolean;
   tilted: boolean;
   preview: boolean;
-  insetBottom: number;
   hideRestrictions: boolean;
   native: NativeImage | null;
   background: Background | null;
@@ -208,21 +207,6 @@ describe("cadrage gardé", () => {
     const p = view._matrix().transformPoint(inv);
     expect(p.x).toBeCloseTo(400, 6);
     expect(p.y).toBeCloseTo(448, 6);
-  });
-
-  it("panneau du bas plus haut : carte recadrée au-dessus ; après un zoom, vue gardée", async () => {
-    const { view } = await mount({ size: [400, 448] });
-    const fit = view._fit;
-    view.insetBottom = 200;
-    await view.updateComplete;
-    // Place libre : 448 − 48 − 200 = 200 px de haut au lieu de 400.
-    expect(view._fit).toBeCloseTo(fit / 2, 6);
-    expect(view._scale).toBe(view._fit);
-    view._onWheel(wheel());
-    const scale = view._scale;
-    view.insetBottom = 0;
-    await view.updateComplete;
-    expect(view._scale).toBe(scale);
   });
 
   it("carte agrandie et renumérotée (nouveau nettoyage, même étage) après un zoom : ce qui est regardé reste en place", async () => {

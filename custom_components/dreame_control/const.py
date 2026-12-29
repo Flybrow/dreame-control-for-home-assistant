@@ -24,7 +24,6 @@ CONF_PREFER_CLOUD: Final = "prefer_cloud"
 CONF_LOW_RESOLUTION: Final = "low_resolution"
 CONF_SQUARE: Final = "square"
 CONF_ACCOUNT_TYPE: Final = "account_type"
-CONF_DVC_KEY: Final = "dvc_key"
 CONF_VERSION: Final = "version"
 
 MAP_OBJECTS: Final = ["color", "icon", "name", "name_background", "order", "suction_level", "water_volume", "cleaning_times", "cleaning_mode", "mopping_mode", "path", "no_go", "no_mop", "virtual_wall", "pathway", "active_area", "active_point", "charger", "robot", "cleaning_direction", "obstacle", "pet", "carpet", "material", "low_lying_area", "furniture", "ramp", "curtain", "cruise_point"]
@@ -77,7 +76,3 @@ NOTIFICATION_ID_CONSUMABLE: Final = "consumable"
 NOTIFICATION_ID_REPLACE_TEMPORARY_MAP: Final = "replace_temporary_map"
 NOTIFICATION_ID_LOW_WATER: Final = "low_water"
 NOTIFICATION_ID_DRAINAGE_STATUS: Final = "drainage_status"
-
-FRONTEND: Final = ""
-
-DVC: Final = ""

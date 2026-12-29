@@ -1,6 +1,6 @@
 // Calculs de cadrage de la vue de carte (sans DOM : testés à part).
 
-export interface ViewTransform {
+interface ViewTransform {
   scale: number;
   tx: number;
   ty: number;

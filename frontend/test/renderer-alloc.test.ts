@@ -92,12 +92,7 @@ const palette: Palette = {
   carpet: "#777777",
   rooms: ["#888888", "#999999"],
   selected: "#aaaaaa",
-  primary: "#bbbbbb",
-  error: "#cccccc",
-  info: "#dddddd",
   path: "#eeeeee",
-  text: "#000000",
-  background: "#ffffff",
 };
 
 /** Carte de 40 × 30 cases : une pièce (1) et un mur (255). */

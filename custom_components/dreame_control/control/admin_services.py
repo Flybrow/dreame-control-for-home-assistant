@@ -2,11 +2,12 @@
 
 Home Assistant laisse un utilisateur non administrateur appeler toute action d'entité qu'il peut
 commander. Les actions ci-dessous modifient la carte ou le robot en profondeur (supprimer ou
-restaurer une carte, fusionner des pièces, zones interdites, propriétés brutes…) : appelées
-directement, elles contourneraient les protections de l'interface (verrou, étage, sauvegarde),
-réservée aux administrateurs. Elles exigent donc un administrateur quand un utilisateur les
-appelle ; les automatisations (contexte sans utilisateur) restent permises, et les actions de
-tous les jours (nettoyer, pièces, aller à un point, réglages de nettoyage) ne changent pas.
+restaurer une carte, fusionner des pièces, zones interdites, obstacles à ignorer, propriétés
+brutes…) : appelées directement, elles contourneraient les protections de l'interface (verrou,
+étage, sauvegarde), réservée aux administrateurs. Elles exigent donc un administrateur quand un
+utilisateur les appelle ; les automatisations (contexte sans utilisateur) restent permises, et les
+actions de tous les jours (nettoyer, pièces, aller à un point, réglages de nettoyage) ne changent
+pas.
 
 Branché dans `vacuum.py` (généré) par `scripts/sync_upstream.py` : chaque action y est
 enregistrée avec `guarded(nom, méthode)`, et `vacuum.send_command` (commande brute, équivalent
@@ -47,7 +48,7 @@ ADMIN_SERVICES = frozenset(
         "vacuum_set_floor_material",
         "vacuum_set_furniture",
         "vacuum_set_hidden_segments",
-        "vacuum_set_low_lying_area",
+        "vacuum_set_obstacle_ignore",
         "vacuum_set_predefined_points",
         "vacuum_set_property",
         "vacuum_set_restricted_zone",

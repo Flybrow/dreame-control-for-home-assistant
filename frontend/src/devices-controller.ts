@@ -4,7 +4,7 @@
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 import { DEVICES_CHANGED, devicesStale, keepStarting, loadDevices, type DeviceInfo } from "./api";
 import type { HomeAssistant } from "./ha-types";
-import { watchUpdates } from "./update-check";
+import { unwatchUpdates, watchUpdates } from "./update-check";
 
 /** Délai minimal entre deux rechargements dus à une liste périmée (ms). */
 export const STALE_CHECK = 15_000;
@@ -46,6 +46,7 @@ export class DevicesController implements ReactiveController {
     this._host.removeEventListener(DEVICES_CHANGED, this._reload);
     this._conn?.removeEventListener("ready", this._reload);
     this._conn = undefined;
+    unwatchUpdates(this);
   }
 
   hostUpdate(): void {
@@ -53,7 +54,7 @@ export class DevicesController implements ReactiveController {
     // l'écoute ici la laisserait en place pour toujours.
     if (!this._host.isConnected) return;
     const hass = this._host.hass;
-    if (hass) watchUpdates(hass);
+    if (hass) watchUpdates(this, hass);
     // Reconnexion (redémarrage de HA) : la liste est relue, l'intégration a pu changer.
     if (hass && this._conn !== hass.connection) {
       this._conn?.removeEventListener("ready", this._reload);

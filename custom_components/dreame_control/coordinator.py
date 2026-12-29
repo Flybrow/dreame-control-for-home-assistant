@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
+import copy
 import math
-import re
 import time
-import traceback
 import json
 import functools
 from pathlib import Path
@@ -21,14 +19,14 @@ from homeassistant.const import (
     CONF_USERNAME,
     ATTR_ENTITY_ID,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import generate_entity_id
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
-from . import frontend
 from .dreame import DeviceException, DreameVacuumDevice, DreameVacuumProperty, VERSION
 from .const import (
     DOMAIN,
@@ -43,7 +41,6 @@ from .const import (
     CONF_MAP_OBJECTS,
     CONF_HIDDEN_MAP_OBJECTS,
     CONF_VERSION,
-    CONF_DVC_KEY,
     MAP_OBJECTS,
     NOTIFICATION_ID_DUST_COLLECTION,
     NOTIFICATION_ID_CLEANING_PAUSED,
@@ -98,10 +95,25 @@ _locale_cache: dict[str, dict] = {}
 CONSUMABLE_LIFE_WARNING_THRESHOLD = 5
 
 
+def localize(hass: HomeAssistant, path: str, default: str = None) -> str:
+    """Text of the translation files, in the language of Home Assistant, else in English."""
+    for language in (hass.config.language, "en"):
+        node = _locale_cache.get(language)
+        parts = path.split(".")
+        for part in parts:
+            if not isinstance(node, dict):
+                node = None
+                break
+            node = node.get(part)
+        if node:
+            return node
+    return default
+
+
 class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice]):
     """Class to manage fetching Dreame Vacuum data from single endpoint."""
 
-    _exception_placeholder = "translation_domain" in inspect.signature(HomeAssistantError.__init__).parameters
+    live_map = None  ## Camera of the live map, while it is loaded (camera.py)
 
     def __init__(
         self,
@@ -121,12 +133,15 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
         self._available = False
         self._has_warning = False
         self._completion_announced = False
+        self._locale_lock = asyncio.Lock()
         self._has_temporary_map = None
         self._low_water = False
         self._drainage_status = None
         self._washing = None
+        self._rooms = {}
+        self._rooms_checked = set()
 
-        LOGGER.info("Integration loading: %s", entry.data[CONF_NAME])
+        LOGGER.debug("Integration loading: %s", entry.data[CONF_NAME])
 
         if entry.options.get(CONF_VERSION) != VERSION:
             options = entry.options.copy()
@@ -272,7 +287,7 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
         self._device.listen(self.set_updated_data)
         self._device.listen_error(self.set_update_error)
 
-        super().__init__(hass, LOGGER, name=DOMAIN)
+        super().__init__(hass, LOGGER, config_entry=entry, name=DOMAIN)
 
         self._unsub_dispatcher = async_dispatcher_connect(
             hass,
@@ -298,9 +313,10 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
             except Exception:
                 LOGGER.warning("Failed to load locale %s", language, exc_info=True)
 
-        await asyncio.gather(
-            *(load(language) for language in {hass.config.language, "en"} if language not in _locale_cache)
-        )
+        async with self._locale_lock:
+            await asyncio.gather(
+                *(load(language) for language in {hass.config.language, "en"} if language not in _locale_cache)
+            )
 
     def _dust_collection_changed(self, previous_value=None) -> None:
         if self._device.status.auto_emptying_not_performed and previous_value is not None:
@@ -340,9 +356,7 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
                 return
             self._completion_announced = completed
             if completed:
-                from homeassistant.util import dt as dt_util
-
-                from .control.task_summary import finished_line, is_false_start
+                from .control.task_summary import finished_line, is_false_start  # .control imports this module
 
                 job = self._device.status.job or {}
                 area, minutes = job.get("cleaned_area"), job.get("cleaning_time")
@@ -604,47 +618,70 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
         message = self.localize(f"exceptions.{key}.message") or key.replace("_", " ").capitalize()
         for name, value in (placeholders or {}).items():
             message = message.replace("{" + name + "}", str(value))
-        if self._exception_placeholder:
-            raise error_type(
-                message, translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders
-            ) from exc
-        raise error_type(message) from exc
+        raise error_type(
+            message, translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders
+        ) from exc
+
+    def rooms(self, current: bool) -> dict:
+        """Rooms of the current map, or of the selected one, as the entities keep them.
+
+        The same copy for all of them, compared with the robot's once per update; it is
+        replaced when a room changes, never modified."""
+        if current not in self._rooms_checked:
+            self._rooms_checked.add(current)
+            status = self._device.status
+            rooms = status.current_segments if current else status.segments
+            if current not in self._rooms or self._rooms[current] != rooms:
+                self._rooms[current] = copy.deepcopy(rooms)
+        return self._rooms[current]
+
+    @callback
+    def async_update_listeners(self) -> None:
+        """Update the entities, with the rooms as they are now."""
+        self._rooms_checked.clear()
+        super().async_update_listeners()
+
+    async def _async_disconnect(self, device: DreameVacuumDevice) -> None:
+        """Close the connections to the robot, without a last update of the entities."""
+        device.listen(None)
+        device.listen_error(None)
+        try:
+            await self.hass.async_add_executor_job(device.disconnect)
+        except Exception:
+            LOGGER.warning("Error while disconnecting", exc_info=True)
+
+    async def async_shutdown(self) -> None:
+        """Leave the robot: entry unloaded, or not loaded in the end."""
+        await super().async_shutdown()
+        if self._unsub_dispatcher:
+            self._unsub_dispatcher()
+            self._unsub_dispatcher = None
+        device, self._device = self._device, None
+        if device is not None:
+            await self._async_disconnect(device)
+
+    async def async_stop(self, _event: Event) -> None:
+        """Home Assistant stops: the entities keep the last known state of the robot."""
+        if self._device is not None:
+            await self._async_disconnect(self._device)
 
     async def _async_update_data(self) -> DreameVacuumDevice:
-        """Handle device update. This function is only called once when the integration is added to Home Assistant."""
+        """Ask the robot for everything: when the entry is loaded, then on homeassistant.update_entity."""
         try:
-            LOGGER.info("Integration starting...")
+            LOGGER.debug("Integration starting...")
             await self.hass.async_add_executor_job(self._device.update)
             if self._device is None or self._device.disconnected:
                 self.raise_error(None, UpdateFailed, "device_disconnected")
             if self._device.auth_failed:
-                self.raise_error(None, ConfigEntryAuthFailed, "authentication_failed")
+                if self._device._protocol.prefer_cloud:
+                    self.raise_error(None, ConfigEntryAuthFailed, "authentication_failed")
+                self._entry.async_start_reauth(self.hass)
             self._device.schedule_update()
             self.async_set_updated_data()
             return self._device
-        except BaseException as ex:
-            auth_failed = self._device.auth_failed if self._device is not None else False
-            if not auth_failed:
-                LOGGER.warning("Integration start failed: %s", traceback.format_exc())
-
-            if self._device is not None:
-                self._device.listen(None)
-                self._device.listen_error(None)
-                try:
-                    await self.hass.async_add_executor_job(self._device.disconnect)
-                except Exception:
-                    LOGGER.exception("Integration start failed to disconnect the device")
-                finally:
-                    self._device = None
-
-            if self._unsub_dispatcher:
-                self._unsub_dispatcher()
-                self._unsub_dispatcher = None
-
-            if not isinstance(ex, Exception):
-                raise
-
-            if auth_failed:
+        except Exception as ex:
+            LOGGER.debug("Update failed", exc_info=True)
+            if self._device is not None and self._device.auth_failed:
                 self.raise_error(None, ConfigEntryAuthFailed, "authentication_failed")
 
             if isinstance(ex, UpdateFailed):
@@ -655,23 +692,10 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
     async def async_config_entry_first_refresh(self) -> None:
         try:
             await self.async_load_locale(self.hass)
-            DeviceException.localize = self.localize
+            DeviceException.localize = functools.partial(localize, self.hass)
             await super().async_config_entry_first_refresh()
         except BaseException as exc:
-            if self._unsub_dispatcher:
-                self._unsub_dispatcher()
-                self._unsub_dispatcher = None
-
-            if self._device is not None:
-                self._device.listen(None)
-                self._device.listen_error(None)
-                try:
-                    await self.hass.async_add_executor_job(self._device.disconnect)
-                except Exception:
-                    pass
-                finally:
-                    self._device = None
-
+            await self.async_shutdown()
             cause = exc.__cause__
             if isinstance(exc, ConfigEntryNotReady) and getattr(cause, "translation_key", None):
                 self.raise_error(cause, ConfigEntryNotReady)
@@ -681,17 +705,7 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
         return self.localize(f"entity_component.notification.state.{notification}")
 
     def localize(self, path: str, default: str = None) -> str:
-        for language in (self.hass.config.language, "en"):
-            node = _locale_cache.get(language)
-            parts = path.split(".")
-            for part in parts:
-                if not isinstance(node, dict):
-                    node = None
-                    break
-                node = node.get(part)
-            if node:
-                return node
-        return default
+        return localize(self.hass, path, default)
 
     @property
     def device(self) -> DreameVacuumDevice:
@@ -732,7 +746,7 @@ class DreameVacuumDataUpdateCoordinator(DataUpdateCoordinator[DreameVacuumDevice
                 self._token = self._device.token
                 data[CONF_HOST] = self._host
                 data[CONF_TOKEN] = self._token
-                LOGGER.info("Update Host Config: %s", self._host)
+                LOGGER.debug("Update Host Config: %s", self._host)
                 self.hass.config_entries.async_update_entry(self._entry, data=data)
 
             if self._device._protocol.cloud and self._device._protocol.cloud.auth_key != self._auth_key:

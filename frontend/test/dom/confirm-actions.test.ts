@@ -14,7 +14,7 @@ import { settle } from "./helpers";
 
 type El = HTMLElement & { updateComplete: Promise<boolean> };
 
-const ent = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) => ({ entity_id, state, attributes, last_changed: "", last_updated: "" });
+const ent = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) => ({ entity_id, state, attributes });
 
 const mount = async (tag: string, states: Record<string, unknown>, entities: Record<string, Record<string, string>>) => {
   const ws: Array<Record<string, unknown>> = [];

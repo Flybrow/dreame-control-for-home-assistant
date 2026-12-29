@@ -1,5 +1,6 @@
-"""Prochain nettoyage programmé : calcul (comme l'Agenda de l'interface) et capteur."""
+"""Prochain nettoyage programmé : calcul et capteur."""
 
+import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -13,7 +14,9 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, MockEn
 
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control import next_cleaning as nc
-from custom_components.dreame_control.control.schedules_api import agenda_view
+from custom_components.dreame_control.control.agenda import Agenda
+
+from .helpers import files_opened
 
 PARIS = ZoneInfo("Europe/Paris")
 MAC = "AA:BB:CC:DD:EE:01"
@@ -25,48 +28,44 @@ def utc(*args) -> datetime:
 
 def test_next_at_like_home_assistant():
     monday = utc(2026, 3, 2, 8, 0)  # 09:00 à Paris
-    assert nc.next_at(["10:00"], list(range(7)), monday, PARIS) == utc(2026, 3, 2, 9, 0)
-    assert nc.next_at(["08:00"], list(range(7)), monday, PARIS) == utc(2026, 3, 3, 7, 0)
+    assert nc.next_at(["10:00:00"], list(range(7)), monday, PARIS) == utc(2026, 3, 2, 9, 0)
+    assert nc.next_at(["08:00:00"], list(range(7)), monday, PARIS) == utc(2026, 3, 3, 7, 0)
+    # À la seconde près, comme HA.
+    assert nc.next_at(["09:00:00", "09:00:30"], list(range(7)), monday, PARIS) == utc(2026, 3, 2, 8, 0, 30)
     # Mercredi seulement.
-    assert nc.next_at(["10:00"], [2], monday, PARIS) == utc(2026, 3, 4, 9, 0)
-    assert nc.next_at(["10:00"], [], monday, PARIS) is None
+    assert nc.next_at(["10:00:00"], [2], monday, PARIS) == utc(2026, 3, 4, 9, 0)
+    assert nc.next_at(["10:00:00"], [], monday, PARIS) is None
     # Passage à l'heure d'été (29 mars 2026) : 02:30 n'existe pas ce jour-là, pas de départ.
     saturday = utc(2026, 3, 28, 12, 0)
-    assert nc.next_at(["02:30"], list(range(7)), saturday, PARIS) == utc(2026, 3, 30, 0, 30)
-    assert nc.next_at(["02:30"], [6], saturday, PARIS) == utc(2026, 4, 5, 0, 30)
+    assert nc.next_at(["02:30:00"], list(range(7)), saturday, PARIS) == utc(2026, 3, 30, 0, 30)
+    assert nc.next_at(["02:30:00"], [6], saturday, PARIS) == utc(2026, 4, 5, 0, 30)
     # Dimanche 10:00 en heure d'été (UTC+2).
-    assert nc.next_at(["10:00"], [6], saturday, PARIS) == utc(2026, 3, 29, 8, 0)
+    assert nc.next_at(["10:00:00"], [6], saturday, PARIS) == utc(2026, 3, 29, 8, 0)
     # Retour à l'heure d'hiver (25 octobre 2026) : pendant la seconde 02:30 (00:30 UTC), 02:45 de
     # la première occurrence est déjà passée ; la seconde 02:45 (01:45 UTC) l'est pas.
     second = datetime(2026, 10, 25, 2, 30, tzinfo=PARIS, fold=1)
     assert second.astimezone(timezone.utc) == utc(2026, 10, 25, 1, 30)
-    assert nc.next_at(["02:45"], list(range(7)), second, PARIS) == utc(2026, 10, 25, 1, 45)
+    assert nc.next_at(["02:45:00"], list(range(7)), second, PARIS) == utc(2026, 10, 25, 1, 45)
     # Pendant la première 02:30 (00:30 UTC) : la première 02:45 (00:45 UTC), comme HA.
     first = datetime(2026, 10, 25, 2, 30, tzinfo=PARIS, fold=0)
-    assert nc.next_at(["02:45"], list(range(7)), first, PARIS) == utc(2026, 10, 25, 0, 45)
+    assert nc.next_at(["02:45:00"], list(range(7)), first, PARIS) == utc(2026, 10, 25, 0, 45)
 
 
-def test_next_from_view_days_and_time_windows():
+def test_next_from_agenda_days_and_time_windows():
     monday = utc(2026, 3, 2, 8, 0)
-    view = {
-        "triggers": [{"trigger": "time", "at": ["10:00:00", "22:00:00"]}],
-        "conditions": [{"condition": "time", "after": "08:00:00", "before": "20:00:00", "weekday": ["wed", "fri"]}],
-        "actions": [{"action": "vacuum.start"}],
-    }
+    window = ([2, 4], "08:00:00", "20:00:00")  # mercredi et vendredi
     # 22:00 hors de la plage ; lundi et mardi exclus par les jours.
-    assert nc.next_from_view(view, monday, PARIS) == utc(2026, 3, 4, 9, 0)
+    agenda = Agenda(starts=[(["10:00:00", "22:00:00"], list(range(7)))], windows=[window])
+    assert nc.next_from_agenda(agenda, monday, PARIS) == utc(2026, 3, 4, 9, 0)
     # Jours du déclencheur et de la condition croisés : aucun commun.
-    view["triggers"][0]["weekday"] = ["mon"]
-    assert nc.next_from_view(view, monday, PARIS) is None
+    assert nc.next_from_agenda(Agenda(starts=[(["10:00:00"], [0])], windows=[window]), monday, PARIS) is None
     # Plage qui passe minuit.
-    night = {"triggers": [{"trigger": "time", "at": ["23:30:00", "12:00:00"]}], "conditions": [{"condition": "time", "after": "22:00", "before": "06:00"}]}
-    assert nc.next_from_view(night, monday, PARIS) == utc(2026, 3, 2, 22, 30)
-    assert nc.next_from_view({"triggers": [], "conditions": []}, monday, PARIS) is None
-
-
-def test_floor_of_view():
-    assert nc.floor_of_view({"conditions": [{"alias": "dc:map", "value_template": "== 3"}]}) == 3
-    assert nc.floor_of_view({"conditions": [{"condition": "time"}]}) is None
+    night = Agenda(starts=[(["23:30:00", "12:00:00"], list(range(7)))], windows=[(list(range(7)), "22:00:00", "06:00:00")])
+    assert nc.next_from_agenda(night, monday, PARIS) == utc(2026, 3, 2, 22, 30)
+    # Plusieurs déclencheurs : le premier à partir.
+    two = Agenda(starts=[(["12:00:00"], [0]), (["09:15:00"], [0])])
+    assert nc.next_from_agenda(two, monday, PARIS) == utc(2026, 3, 2, 8, 15)
+    assert nc.next_from_agenda(Agenda(), monday, PARIS) is None
 
 
 def test_next_robot_schedules():
@@ -111,14 +110,21 @@ async def _setup(hass):
     return entry
 
 
+async def _sensor(hass, entry):
+    sensor = nc.NextCleaningSensor(entry.entry_id, MAC)
+    platform = MockEntityPlatform(hass, domain="sensor")
+    platform.config_entry = entry
+    await platform.async_add_entities([sensor])
+    await hass.async_block_till_done()
+    return sensor
+
+
 # Déclencheurs horaires des automatisations : HA garde leurs minuteries jusqu'à l'arrêt.
 @pytest.mark.parametrize("expected_lingering_timers", [True])
 async def test_sensor_follows_schedules_floor_and_robot(hass, freezer):
     freezer.move_to("2026-03-02 08:00:00+00:00")  # lundi 09:00 à Paris
     entry = await _setup(hass)
-    sensor = nc.NextCleaningSensor(entry.entry_id, MAC)
-    await MockEntityPlatform(hass, domain="sensor").async_add_entities([sensor])
-    await hass.async_block_till_done()
+    sensor = await _sensor(hass, entry)
     state = hass.states.get(sensor.entity_id)
     # Étage 3 sélectionné : « Étage » (étage 4, 09:30) ne part pas ; « Matin » à 10:00 ; la
     # lumière ne nettoie pas.
@@ -149,9 +155,7 @@ async def test_running_an_automation_recomputes_nothing(hass, freezer):
     # 6 ms de boucle à chaque départ de n'importe laquelle.
     freezer.move_to("2026-03-02 08:00:00+00:00")
     entry = await _setup(hass)
-    sensor = nc.NextCleaningSensor(entry.entry_id, MAC)
-    await MockEntityPlatform(hass, domain="sensor").async_add_entities([sensor])
-    await hass.async_block_till_done()
+    sensor = await _sensor(hass, entry)
     hass.services.async_register("light", "turn_on", lambda _call: None)
     with patch.object(nc, "next_cleaning", wraps=nc.next_cleaning) as compute:
         await hass.services.async_call("automation", "trigger", {"entity_id": "automation.lumiere"}, blocking=True)
@@ -175,9 +179,7 @@ async def test_sensor_moves_to_the_next_run_once_passed(hass, freezer):
 
     freezer.move_to("2026-03-02 08:00:00+00:00")
     entry = await _setup(hass)
-    sensor = nc.NextCleaningSensor(entry.entry_id, MAC)
-    await MockEntityPlatform(hass, domain="sensor").async_add_entities([sensor])
-    await hass.async_block_till_done()
+    sensor = await _sensor(hass, entry)
     assert hass.states.get(sensor.entity_id).state == "2026-03-02T09:00:00+00:00"
     freezer.move_to("2026-03-02 09:00:02+00:00")
     async_fire_time_changed(hass)
@@ -185,30 +187,116 @@ async def test_sensor_moves_to_the_next_run_once_passed(hass, freezer):
     assert hass.states.get(sensor.entity_id).state == "2026-03-03T09:00:00+00:00"
 
 
-def test_unknown_time_zone_falls_back():
-    assert nc._zone("Nowhere/Nope", PARIS) is PARIS
-    assert nc._zone(None, PARIS) is PARIS
-    assert nc._zone("Europe/Paris", ZoneInfo("UTC")) == PARIS
+def _robot_at_ten(hass, zone, state="docked"):
+    """Robot sur un étage sans programmation de HA, avec une programmation à lui : 10:00, tous
+    les jours, à l'heure de `zone`."""
+    task = {"enabled": True, "time": "10:00", "repeats": "1111111", "map_id": 0, "options": []}
+    hass.states.async_set("vacuum.robot", state, {"selected_map_id": 9, "schedule": [task], "timezone": zone})
 
 
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_time_zones_are_never_read_in_the_event_loop(hass, freezer):
+    """Un fuseau pas encore connu est lu sur le disque : jamais dans la boucle d'événements, ni
+    pour Home Assistant (UTC compris), ni pour le robot."""
+    freezer.move_to("2026-03-02 08:00:00+00:00")
+    entry = await _setup(hass)
+    ZoneInfo.clear_cache()
+    with files_opened() as opened:
+        sensor = await _sensor(hass, entry)
+        _robot_at_ten(hass, "America/New_York")
+        await hass.async_block_till_done()
+    assert hass.states.get(sensor.entity_id).state == "2026-03-02T15:00:00+00:00"
+    assert opened.loop == []
+    assert any("New_York" in path for path in opened.workers)
 
-def test_clock_and_window_helpers():
-    assert nc._hms("7:30") == "07:30:00"
-    assert nc._hms("10:00:05") == "10:00:05"
-    for bad in (None, 730, "abc", "25:00", "10:61", "10:00:61", "1:2", "123:00", "10:00:00:00"):
-        assert nc._hms(bad) is None, bad
+
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_time_zone_of_the_robot_is_looked_up_when_its_name_changes(hass, freezer):
+    freezer.move_to("2026-03-02 08:00:00+00:00")
+    entry = await _setup(hass)
+    sensor = await _sensor(hass, entry)
+    with patch.object(nc.dt_util, "async_get_time_zone", wraps=nc.dt_util.async_get_time_zone) as lookup:
+        for state in ("docked", "cleaning", "returning"):
+            _robot_at_ten(hass, "America/New_York", state)
+            await hass.async_block_till_done()
+        assert [call.args for call in lookup.call_args_list] == [("America/New_York",)]
+        _robot_at_ten(hass, "Asia/Tokyo")
+        await hass.async_block_till_done()
+        assert [call.args for call in lookup.call_args_list] == [("America/New_York",), ("Asia/Tokyo",)]
+    assert hass.states.get(sensor.entity_id).state == "2026-03-03T01:00:00+00:00"
+
+
+@pytest.mark.parametrize("zone", ["Nowhere/Nope", "../etc/passwd", "Europe", "", None, 42, ["Asia/Tokyo"]])
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_unknown_time_zone_of_the_robot_falls_back_to_home_assistant(hass, freezer, caplog, zone):
+    freezer.move_to("2026-03-02 08:00:00+00:00")
+    entry = await _setup(hass)
+    sensor = await _sensor(hass, entry)
+    _robot_at_ten(hass, "Asia/Tokyo")
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor.entity_id).state == "2026-03-03T01:00:00+00:00"
+    _robot_at_ten(hass, zone)
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor.entity_id).state == "2026-03-02T09:00:00+00:00"  # 10:00 à Paris
+    assert "Traceback" not in caplog.text
+
+
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_last_time_zone_of_the_robot_wins(hass, freezer):
+    """Nom changé pendant la lecture du précédent : le dernier annoncé l'emporte, dans tous les
+    ordres de réponse."""
+    freezer.move_to("2026-03-02 08:00:00+00:00")
+    entry = await _setup(hass)
+    sensor = await _sensor(hass, entry)
+    real, slow = nc.dt_util.async_get_time_zone, asyncio.Event()
+
+    async def lookup(name):
+        if name == "America/New_York":
+            await slow.wait()
+        return await real(name)
+
+    with patch.object(nc.dt_util, "async_get_time_zone", side_effect=lookup):
+        _robot_at_ten(hass, "America/New_York")
+        await asyncio.sleep(0)
+        _robot_at_ten(hass, "Asia/Tokyo")
+        await asyncio.sleep(0)
+        slow.set()
+        await hass.async_block_till_done()
+    assert hass.states.get(sensor.entity_id).state == "2026-03-03T01:00:00+00:00"
+
+
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_sensor_removed_while_a_time_zone_is_read(hass, freezer):
+    """Intégration rechargée pendant la lecture : ni minuterie ni état laissés derrière."""
+    freezer.move_to("2026-03-02 08:00:00+00:00")
+    entry = await _setup(hass)
+    sensor = await _sensor(hass, entry)
+    slow = asyncio.Event()
+
+    async def lookup(_name):
+        await slow.wait()
+        return PARIS
+
+    with patch.object(nc.dt_util, "async_get_time_zone", side_effect=lookup):
+        _robot_at_ten(hass, "America/New_York")
+        await asyncio.sleep(0)
+        await sensor.async_remove()
+        slow.set()
+        await hass.async_block_till_done()
+    assert sensor._timer is None
+    assert hass.states.get(sensor.entity_id).state == "unavailable"
+
+
+def test_time_window_like_home_assistant():
     assert nc._in_window("10:00:00", None, "12:00:00")
     assert not nc._in_window("13:00:00", None, "12:00:00")
     assert nc._in_window("13:00:00", "12:00:00", None)
     assert not nc._in_window("11:00:00", "12:00:00", None)
     assert nc._in_window("03:00:00", None, None)
-    # Comme HA : fin égale au début (« avant 00:00 » seul compris), la plage dure toute la journée.
+    # Fin égale au début (« avant 00:00 » seul compris) : la plage dure toute la journée.
     for time in ("00:00:00", "01:00:00", "10:00:00", "23:59:59"):
         assert nc._in_window(time, None, "00:00:00"), time
         assert nc._in_window(time, "10:00:00", "10:00:00"), time
-    # Heure non écrite en clair (entité) : ignorée.
-    view = {"triggers": [{"trigger": "time", "at": ["input_datetime.x"]}], "conditions": []}
-    assert nc.next_from_view(view, utc(2026, 3, 2, 8, 0), PARIS) is None
 
 
 def test_robot_schedule_ignores_unreadable_entries():
@@ -291,32 +379,17 @@ async def test_sensor_keeps_the_floor_of_an_unreachable_robot(hass, freezer):
     assert hass.states.get(sensor.entity_id).state == "2026-03-02T08:30:00+00:00"
 
 
-CLEAN = [{"action": "dreame_control.vacuum_clean_segment", "target": {"entity_id": "vacuum.robot"}, "data": {"segments": [1]}}]
-
-
-def test_disabled_trigger_is_not_announced():
-    """Déclencheur désactivé dans l'éditeur de HA : son heure n'est pas un départ."""
-    raw = {
-        "triggers": [{"trigger": "time", "at": "06:00:00", "enabled": False}, {"trigger": "time", "at": "10:00:00"}],
-        "actions": CLEAN,
-    }
-    assert agenda_view(raw)["triggers"] == [{"trigger": "time", "at": ["10:00:00"]}]
-
-
-@pytest.mark.parametrize(
-    "block",
-    [
-        {"if": [], "then": CLEAN},
-        {"if": [], "then": [], "else": CLEAN},
-        {"choose": [], "default": CLEAN},
-        {"sequence": CLEAN},
-        {"parallel": [{"sequence": CLEAN}]},
-    ],
-)
-def test_cleaning_inside_a_block_is_announced(block):
-    """Nettoyage lancé dans un « si », une séquence ou en parallèle : l'automatisation nettoie."""
-    view = agenda_view({"triggers": [{"trigger": "time", "at": "10:00:00"}], "actions": [block]})
-    assert view is not None and view["actions"] == [{"action": "dreame_control.vacuum_clean_segment"}]
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_time_zone_of_home_assistant_changed(hass, freezer):
+    """Fuseau changé dans les réglages de HA : ses programmations partent à une autre heure, l'heure
+    annoncée restait l'ancienne jusqu'au changement suivant."""
+    freezer.move_to("2026-03-02 08:00:00+00:00")
+    entry = await _setup(hass)
+    sensor = await _sensor(hass, entry)
+    assert hass.states.get(sensor.entity_id).state == "2026-03-02T09:00:00+00:00"
+    await hass.config.async_update(time_zone="Europe/Lisbon")
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor.entity_id).state == "2026-03-02T10:00:00+00:00"
 
 
 @pytest.mark.parametrize("expected_lingering_timers", [True])
@@ -326,5 +399,7 @@ async def test_robot_schedules_are_read_in_the_time_zone_of_the_robot(hass):
     task = {"enabled": True, "time": "10:00", "repeats": "1111111", "map_id": 0, "options": []}
     hass.states.async_set("vacuum.robot", "docked", {"selected_map_id": 9, "schedule": [task], "timezone": "America/New_York"})
     robot = nc.robot_view(hass.states.get("vacuum.robot").attributes)
-    at, name = nc.next_cleaning(hass, entry.entry_id, MAC, utc(2026, 3, 2, 8, 0), robot)
-    assert (at, name) == (utc(2026, 3, 2, 15, 0), None)
+    monday = utc(2026, 3, 2, 8, 0)
+    assert nc.next_cleaning(hass, entry.entry_id, MAC, monday, robot, ZoneInfo("America/New_York")) == (utc(2026, 3, 2, 15, 0), None)
+    # Fuseau du robot inconnu : celui de Home Assistant (Paris).
+    assert nc.next_cleaning(hass, entry.entry_id, MAC, monday, robot) == (utc(2026, 3, 2, 9, 0), None)

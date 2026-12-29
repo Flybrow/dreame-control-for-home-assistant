@@ -1,7 +1,6 @@
 """Support for Dreame Vacuum numbers."""
 
 from __future__ import annotations
-import copy
 
 from dataclasses import dataclass
 from functools import partial
@@ -20,7 +19,7 @@ from homeassistant.helpers.entity import EntityCategory, async_generate_entity_i
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers import entity_registry
 
-from .const import DOMAIN, UNIT_MINUTES, UNIT_HOURS, UNIT_AREA, UNIT_PERCENT
+from .const import UNIT_MINUTES, UNIT_HOURS, UNIT_AREA, UNIT_PERCENT
 
 from .coordinator import DreameVacuumDataUpdateCoordinator
 from .entity import (
@@ -232,7 +231,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up Dreame Vacuum number based on a config entry."""
-    coordinator: DreameVacuumDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator: DreameVacuumDataUpdateCoordinator = entry.runtime_data
 
     remove_entities(hass, entry, coordinator, "number", NUMBERS)
     async_add_entities(
@@ -242,7 +241,7 @@ async def async_setup_entry(
     )
 
     update_segment_numbers = partial(async_update_segment_numbers, coordinator, {}, async_add_entities)
-    coordinator.async_add_listener(update_segment_numbers)
+    entry.async_on_unload(coordinator.async_add_listener(update_segment_numbers))
     update_segment_numbers()
 
 
@@ -335,7 +334,7 @@ def async_remove_segment_numbers(
         d.key for d in SEGMENT_NUMBERS if d.current_segments_only
     }
 
-    entry_id = coordinator._entry.entry_id if hasattr(coordinator, "_entry") else coordinator.config_entry.entry_id
+    entry_id = coordinator.config_entry.entry_id
     for entry in entity_registry.async_entries_for_config_entry(registry, entry_id):
         if entry.domain == "number" and f"{coordinator.device.mac}_room_" in entry.unique_id:
             try:
@@ -367,23 +366,23 @@ class DreameVacuumNumberEntity(DreameVacuumEntity, NumberEntity):
             if hasattr(coordinator.device, prop):
                 description.set_fn = lambda device, value: getattr(device, prop)(value)
 
-        if description.min_value_fn:
-            description.native_min_value = description.min_value_fn(coordinator.device)
-        if description.max_value_fn:
-            description.native_max_value = description.max_value_fn(coordinator.device)
-
         super().__init__(coordinator, description)
         self._generate_entity_id(ENTITY_ID_FORMAT)
         self._attr_mode = description.mode
+        self._set_limits()
         self._attr_native_value = super().native_value
+
+    def _set_limits(self) -> None:
+        """Limits that depend on the robot."""
+        if self.entity_description.min_value_fn:
+            self._attr_native_min_value = self.entity_description.min_value_fn(self.device)
+        if self.entity_description.max_value_fn:
+            self._attr_native_max_value = self.entity_description.max_value_fn(self.device)
 
     @callback
     def _handle_coordinator_update(self) -> None:
         self._attr_native_value = super().native_value
-        if self.entity_description.min_value_fn:
-            self.entity_description.native_min_value = self.entity_description.min_value_fn(self.device)
-        if self.entity_description.max_value_fn:
-            self.entity_description.native_max_value = self.entity_description.max_value_fn(self.device)
+        self._set_limits()
         super()._handle_coordinator_update()
 
     async def async_set_native_value(self, value: float) -> None:
@@ -402,12 +401,10 @@ class DreameVacuumNumberEntity(DreameVacuumEntity, NumberEntity):
                 )
             )
 
-        result = False
-
         if self.entity_description.set_fn is not None:
-            result = await self._try_command("Unable to call: %s", self.entity_description.set_fn, self.device, value)
+            await self._try_command("Unable to call: %s", self.entity_description.set_fn, self.device, value)
         elif self.entity_description.property_key is not None:
-            result = await self._try_command(
+            await self._try_command(
                 "Unable to call: %s",
                 self.device.set_property,
                 self.entity_description.property_key,
@@ -431,14 +428,8 @@ class DreameVacuumSegmentNumberEntity(DreameVacuumEntity, NumberEntity):
     ) -> None:
         """Initialize Dreame Vacuum Segment Number."""
         self.segment_id = segment_id
-        self.segment = None
-        self.segments = None
-        if description.current_segments_only:
-            self.segments = copy.deepcopy(coordinator.device.status.current_segments)
-        else:
-            self.segments = copy.deepcopy(coordinator.device.status.segments)
-        if segment_id in self.segments:
-            self.segment = self.segments[segment_id]
+        self.segments = coordinator.rooms(description.current_segments_only)
+        self.segment = self.segments.get(segment_id)
 
         if description.set_fn is None and (description.property_key is not None or description.key is not None):
             if description.property_key is not None:
@@ -464,16 +455,8 @@ class DreameVacuumSegmentNumberEntity(DreameVacuumEntity, NumberEntity):
     def _set_id(self) -> None:
         """Set name, unique id and icon of the entity"""
         if self.entity_description.name == "":
-            if self._name_placeholder:
-                self._attr_translation_placeholders = {"index": str(self.segment_id)}
-                self.__dict__.pop("name", None)
-            else:
-                self._attr_name = self._localized_name(
-                    "number",
-                    self.entity_description.key,
-                    f"room_{self.segment_id}_{self.entity_description.key}".replace("_", " ").title(),
-                    index=self.segment_id,
-                )
+            self._attr_translation_placeholders = {"index": str(self.segment_id)}
+            self.__dict__.pop("name", None)
         else:
             self._attr_name = f"{self._localize_entity("number", self.entity_description.key, self.entity_description.key.replace("_", " ").title())} {self._localize_segment_name(self.segment, self.segment_id)}"
 
@@ -489,15 +472,11 @@ class DreameVacuumSegmentNumberEntity(DreameVacuumEntity, NumberEntity):
     @callback
     def _handle_coordinator_update(self) -> None:
         device_segments = self.segment_list
-        if self.segments != device_segments:
-            self.segments = copy.deepcopy(device_segments)
+        if self.segments is not device_segments:
+            self.segments = device_segments
             if self.segments and self.segment_id in self.segments:
                 if self.segment != self.segments[self.segment_id]:
                     self.segment = self.segments[self.segment_id]
-                    if self.entity_description.min_value_fn:
-                        self.entity_description.native_min_value = self.entity_description.min_value_fn(self.device)
-                    if self.entity_description.max_value_fn:
-                        self.entity_description.native_max_value = self.entity_description.max_value_fn(self.device)
                     self._attr_native_value = self.entity_description.value_fn(None, self)
                     self._set_id()
             elif self.segment:
@@ -509,9 +488,7 @@ class DreameVacuumSegmentNumberEntity(DreameVacuumEntity, NumberEntity):
     @property
     def segment_list(self) -> dict:
         """Return the segment list for the number."""
-        if not self.entity_description.current_segments_only:
-            return self.device.status.segments
-        return self.device.status.current_segments
+        return self.coordinator.rooms(self.entity_description.current_segments_only)
 
     async def async_set_native_value(self, value: int) -> None:
         """Set the Dreame Vacuum number value."""

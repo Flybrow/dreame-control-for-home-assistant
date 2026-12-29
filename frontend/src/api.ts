@@ -22,6 +22,8 @@ export interface DeviceInfo {
   capabilities?: Record<string, boolean>;
   /** Identifiant stable du robot (le même après réinstallation de l'intégration). */
   robot_id?: string;
+  /** Seuil d'usure (%) réglé dans les notifications : à partir de là, un consommable est signalé. */
+  wear_threshold?: number;
   /** Gardé de la liste précédente (`keepStarting`) : le serveur ne le liste pas encore. */
   starting?: boolean;
 }
@@ -121,37 +123,32 @@ export const devicesStale = (hass: HomeAssistant, devices: DeviceInfo[], wanted?
 export const pickDevice = (devices: DeviceInfo[], entryId?: string) =>
   entryId ? devices.find((d) => d.entry_id === entryId) : devices[0];
 
-export const subscribeMap = (
-  hass: HomeAssistant,
-  entryId: string,
-  mapIndex: number,
-  callback: (event: MapEvent) => void,
-) =>
-  hass.connection.subscribeMessage<MapEvent>(callback, {
-    type: `${DOMAIN}/map/subscribe`,
-    entry_id: entryId,
-    map_index: mapIndex,
-  });
+/**
+ * Flux du serveur, jusqu'à la prochaine coupure : la vue se réabonne elle-même à la reconnexion
+ * (`MapSubscription`), chaque flux partirait sinon deux fois.
+ */
+const openStream = <T>(hass: HomeAssistant, type: string, entryId: string, callback: (event: T) => void) =>
+  hass.connection.subscribeMessage<T>(callback, { type, entry_id: entryId }, { resubscribe: false });
+
+/** Carte en direct ; {reload: true} si l'intégration est rechargée. */
+export const subscribeMap = (hass: HomeAssistant, entryId: string, callback: (event: MapEvent) => void) =>
+  openStream(hass, `${DOMAIN}/map/subscribe`, entryId, callback);
 
 /**
  * Carte native en direct, sans robot ni trajet : {image (PNG base64), calibration, map_id},
  * envoyée seulement quand l'image change ; {reload: true} si l'intégration est rechargée.
  */
 export const subscribeNativeMap = (hass: HomeAssistant, entryId: string, callback: (event: unknown) => void) =>
-  hass.connection.subscribeMessage<unknown>(callback, {
-    type: `${DOMAIN}/map/native/subscribe`,
-    entry_id: entryId,
-  });
+  openStream(hass, `${DOMAIN}/map/native/subscribe`, entryId, callback);
 
-/** Ajouts gardés par HA (image de fond, meubles), puis chaque changement. */
+/** Ajouts gardés par HA (image de fond, zones de nettoyage), puis chaque changement. */
 export const subscribeLocalMap = (hass: HomeAssistant, entryId: string, callback: (event: { floors?: LocalFloors }) => void) =>
-  hass.connection.subscribeMessage<{ floors?: LocalFloors }>(callback, { type: `${DOMAIN}/local_map/subscribe`, entry_id: entryId });
+  openStream(hass, `${DOMAIN}/local_map/subscribe`, entryId, callback);
 
 /** Image de fond d'un étage ; `null` la retire (l'image envoyée est alors supprimée). */
 export const setBackground = (hass: HomeAssistant, entryId: string, floor: number, background: Background | null) =>
   hass.callWS<null>({ type: `${DOMAIN}/local_map/background`, entry_id: entryId, floor, background });
 
-/** Meubles gardés par HA d'un étage (liste complète). */
 /** Zones de nettoyage d'un étage (remplacées en bloc) ; nom déjà pris : erreur « duplicate_name ». */
 export const setCleaningZones = (hass: HomeAssistant, entryId: string, floor: number, zones: CleaningZone[]) =>
   hass.callWS<null>({ type: `${DOMAIN}/local_map/zones`, entry_id: entryId, floor, zones });
@@ -279,12 +276,16 @@ export interface Snapshot {
   /** Vrai : `map_id` est l'étage (carte enregistrée). Absent (anciennes versions) : il peut
    *  être l'identifiant de la carte en direct de cet étage. */
   floor_key?: boolean;
+  /** Vrai : des zones étaient en biais, `data` n'en garde que le rectangle droit. */
+  angled?: boolean;
   reason: "edit" | "restore";
   data: Restrictions;
 }
 
-/** @param mapId carte sur laquelle les zones ont été dessinées (refus du serveur si elle a changé). */
-/** `confirmed` : le robot a renvoyé les zones (sinon envoyées sans confirmation pour l'instant). */
+/**
+ * `confirmed` : le robot a renvoyé les zones (sinon envoyées sans confirmation pour l'instant).
+ * @param mapId carte sur laquelle les zones ont été dessinées (refus du serveur si elle a changé).
+ */
 export const saveRestrictions = (hass: HomeAssistant, entryId: string, data: Restrictions, mapId?: number) =>
   hass.callWS<{ confirmed?: boolean } | null>({
     type: `${DOMAIN}/restrictions/save`,
@@ -331,9 +332,11 @@ export type RoomEdit =
   | { op: "split"; segment: number; line: number[] }
   | { op: "rename"; segment: number; name: string };
 
-/** @param skipBackup continuer sans la sauvegarde de carte du robot (après confirmation). */
-/** @param mapId étage sur lequel l'utilisateur a choisi les pièces (refus « other_map » si le robot a changé d'étage). */
-/** Renommer : `confirmed: false` = envoyé sans accusé de réception du robot. */
+/**
+ * Renommer : `confirmed: false` = envoyé sans accusé de réception du robot.
+ * @param skipBackup continuer sans la sauvegarde de carte du robot (après confirmation).
+ * @param mapId étage sur lequel l'utilisateur a choisi les pièces (refus « other_map » si le robot a changé d'étage).
+ */
 export const editRooms = (hass: HomeAssistant, entryId: string, edit: RoomEdit, skipBackup = false, mapId?: number) =>
   hass.callWS<{ confirmed?: boolean } | null>({
     type: `${DOMAIN}/rooms/edit`,
@@ -366,8 +369,7 @@ export const saveRoomSetting = (hass: HomeAssistant, entryId: string, setting: R
 export const decideTemporaryMap = (hass: HomeAssistant, entryId: string, op: "keep" | "discard") =>
   hass.callWS<null>({ type: `${DOMAIN}/map/temporary`, entry_id: entryId, op });
 
-/** Message lisible d'une erreur WebSocket. */
-// Refus connus du backend (robot_ops) : message traduit quand hass est fourni.
+/** Refus connus du serveur (robot_ops) : message traduit quand hass est fourni. */
 const ERROR_KEYS: Record<string, StringKey> = {
   offline: "error_offline",
   busy: "error_busy",
@@ -396,9 +398,24 @@ export const getSettings = <T = { settings: Record<string, unknown> }>(hass: Hom
 export const setSettings = <T>(hass: HomeAssistant, entryId: string, settings: T) =>
   hass.callWS<T>({ type: `${DOMAIN}/settings/set`, entry_id: entryId, settings });
 
+/** Entité renommée par la bascule : elle reprend l'identifiant qu'elle avait sous Dreame Vacuum. */
+export interface Rename {
+  from: string;
+  to: string;
+}
+
+export interface MigrationPlan {
+  available: boolean;
+  /** Bascule interrompue (Home Assistant arrêté au milieu) : à terminer. */
+  resume?: boolean;
+  source_title?: string;
+  renames?: Rename[];
+  unmatched?: string[];
+}
+
 /** Plan de bascule depuis Dreame Vacuum (réservé aux administrateurs). */
-export const migrationPlan = <T = { available: boolean; renames?: Array<{ key: string; to: string }> }>(hass: HomeAssistant, entryId: string) =>
-  hass.callWS<T>({ type: `${DOMAIN}/migration/plan`, entry_id: entryId });
+export const migrationPlan = (hass: HomeAssistant, entryId: string) =>
+  hass.callWS<MigrationPlan>({ type: `${DOMAIN}/migration/plan`, entry_id: entryId });
 
 /** Détail de l'erreur en cours du robot (explication, photo). */
 export const errorDetails = <T>(hass: HomeAssistant, entryId: string) => hass.callWS<T>({ type: `${DOMAIN}/error`, entry_id: entryId });
@@ -408,35 +425,6 @@ export const fetchWifiMap = (hass: HomeAssistant, entryId: string) => hass.callW
 
 /** Registre des entités de HA (désactivées comprises). */
 export const entityRegistry = <T>(hass: HomeAssistant) => hass.callWS<T[]>({ type: "config/entity_registry/list" });
-
-/** Seuil d'usure réglé par l'utilisateur (réglages Dreame Control), lu une fois par appareil. */
-const thresholdCache = new Map<string, Promise<number | undefined>>();
-
-/** `undefined` si indisponible (utilisateur non admin, erreur) : prendre le seuil par défaut. */
-export const wearThreshold = (hass: HomeAssistant, entryId: string): Promise<number | undefined> => {
-  if (!isAdmin(hass)) return Promise.resolve(undefined);
-  let cached = thresholdCache.get(entryId);
-  if (!cached) {
-    cached = getSettings<{ settings: { consumable_threshold?: number } }>(hass, entryId)
-      .then((r) => r.settings.consumable_threshold)
-      .catch(() => {
-        // Erreur passagère : pas mise en cache (sinon le seuil par défaut resterait figé).
-        thresholdCache.delete(entryId);
-        return undefined;
-      });
-    thresholdCache.set(entryId, cached);
-  }
-  return cached;
-};
-
-/** Seuil d'usure modifié (détail : entry_id) : les vues déjà affichées le relisent. */
-export const WEAR_THRESHOLD_CHANGED = "dc-wear-threshold-changed";
-
-/** Réglage modifié : relu tout de suite par les vues affichées, et au prochain affichage. */
-export const forgetWearThreshold = (entryId: string) => {
-  thresholdCache.delete(entryId);
-  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(WEAR_THRESHOLD_CHANGED, { detail: entryId }));
-};
 
 /**
  * Codes dont le message du serveur apporte un détail utile (motif de l'échec, éléments
@@ -464,6 +452,7 @@ const rawText = (err: unknown): string => {
 /** Code d'une erreur (WebSocket de HA, RobotError du serveur) ; absent : undefined. */
 export const errorCode = (err: unknown): string | undefined => (err as { code?: string } | null | undefined)?.code;
 
+/** Message lisible d'une erreur WebSocket. */
 export const errorText = (err: unknown, hass?: HomeAssistant): string => {
   const code = errorCode(err) ?? "";
   const key = ERROR_KEYS[code];

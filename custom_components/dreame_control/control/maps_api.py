@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from functools import partial
 from typing import Any
 
@@ -63,6 +64,12 @@ def _device(hass: HomeAssistant, msg):
     return get_coordinator(hass, msg["entry_id"]).device
 
 
+def version_key(info) -> str:
+    """Repère d'une version pour l'interface : empreinte du nom de son fichier. Ce nom, une adresse
+    chez le fabricant avec l'identifiant du compte, ne sort pas du serveur."""
+    return hashlib.sha256(str(info.object_name).encode()).hexdigest()[:16]
+
+
 def _describe_maps(device) -> dict[str, Any]:
     status = device.status
     selected = status.selected_map.map_id if status.selected_map else None
@@ -80,9 +87,9 @@ def _describe_maps(device) -> dict[str, Any]:
                         "ts": info.date.timestamp() if info.date else None,
                         # EDITED vaut 0 : tester « is not None », pas la valeur de vérité.
                         "type": info.map_type.name.lower() if info.map_type is not None else "unknown",
-                        # Fichier de la version : l'interface le renvoie pour viser celle-ci
-                        # même si la liste a changé entre l'affichage et le clic.
-                        "name": info.object_name,
+                        # L'interface le renvoie pour viser cette version même si la liste a
+                        # changé entre l'affichage et le clic.
+                        "name": version_key(info),
                     }
                     for i, info in enumerate(map_data.recovery_map_list or [])
                 ],
@@ -98,6 +105,7 @@ def _describe_maps(device) -> dict[str, Any]:
 
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/maps/list", vol.Required("entry_id"): str})
+@websocket_api.require_admin
 @websocket_api.async_response
 @ws_guard
 async def ws_maps_list(hass, connection, msg) -> None:
@@ -111,10 +119,11 @@ async def ws_maps_list(hass, connection, msg) -> None:
         vol.Required("entry_id"): str,
         vol.Required("map_id"): int,
         vol.Required("index"): vol.All(int, vol.Range(min=1)),
-        # Fichier de la version vue par l'utilisateur (voir resolve_version).
+        # Repère de la version vue par l'utilisateur (voir resolve_version).
         vol.Optional("name"): str,
     }
 )
+@websocket_api.require_admin
 @websocket_api.async_response
 @ws_guard
 async def ws_recovery_map(hass, connection, msg) -> None:
@@ -145,7 +154,7 @@ async def ws_recovery_map(hass, connection, msg) -> None:
         # Carte enregistrée (clé de map_data_list) : 0 ferait supprimer la carte sélectionnée.
         vol.Optional("map_id"): vol.All(int, vol.Range(min=1)),
         vol.Optional("index"): vol.All(int, vol.Range(min=1)),
-        # Nouveau nom (rename) ; pour restore : fichier de la version visée (voir resolve_version).
+        # Nouveau nom (rename) ; pour restore : repère de la version visée (voir resolve_version).
         vol.Optional("name"): NAME,
         # Continuer même si la sauvegarde préalable échoue (confirmé par l'utilisateur).
         vol.Optional("skip_backup", default=False): bool,
@@ -231,11 +240,11 @@ def _recovery_list(device, map_id) -> list:
 
 
 def resolve_version(device, map_id, index: int, name: str | None) -> int:
-    """Numéro de la version visée. `name` (fichier vu par l'utilisateur) prime : si la liste a
-    changé depuis l'affichage, la version est retrouvée par son fichier ; disparue → refus."""
+    """Numéro de la version visée. `name` (repère de celle que l'utilisateur a vue) prime : si la
+    liste a changé depuis l'affichage, la version est retrouvée par lui ; disparue → refus."""
     if not name:
         return index
-    names = [info.object_name for info in _recovery_list(device, map_id)]
+    names = [version_key(info) for info in _recovery_list(device, map_id)]
     if 0 < index <= len(names) and names[index - 1] == name:
         return index
     if name in names:
@@ -280,7 +289,7 @@ async def _reselect(hass: HomeAssistant, device, previous) -> None:
 
 
 async def _restore_on(hass: HomeAssistant, device, msg: dict[str, Any], map_id) -> bool:
-    # Restauration : `name` est le fichier de la version (le schéma le partage avec rename).
+    # Restauration : `name` est le repère de la version (le schéma le partage avec rename).
     index = resolve_version(device, map_id, msg["index"], msg.get("name"))
     if device.capability.backup_map and not msg["skip_backup"]:
         versions = _recovery_list(device, map_id)
@@ -304,6 +313,7 @@ async def _restore_on(hass: HomeAssistant, device, msg: dict[str, Any], map_id) 
 
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/map/wifi", vol.Required("entry_id"): str})
+@websocket_api.require_admin
 @websocket_api.async_response
 @ws_guard
 async def ws_wifi_map(hass, connection, msg) -> None:

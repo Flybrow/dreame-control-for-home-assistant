@@ -2,9 +2,8 @@
 
 import { entityRegistry, isAdmin, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
-import { isSafeId, LABEL_NAME, type RobotAutomation, type SimpleSchedule } from "./automation-model";
+import { isSafeId, LABEL_NAME, OWN_ID, type RobotAutomation, type SimpleSchedule } from "./automation-model";
 import { parseConfig, parseEditable } from "./automation-parse";
-
 
 // --- Accès à Home Assistant -----------------------------------------------------
 
@@ -14,37 +13,63 @@ const sortAutomations = (list: RobotAutomation[]) =>
 /** Heure de tri : la première heure fixe ; sans heure (autres déclencheurs) après les autres. */
 const sortTime = (s?: SimpleSchedule) => (s?.timeEnabled ? [s.time, ...s.extraTimes].sort()[0] : "99");
 
+type Config = Record<string, any>;
+
+/** Identifiant et nom d'une automatisation, d'après son entité et sa configuration. */
+const refOf = (hass: HomeAssistant, entityId: string, config?: Config): { id?: string; name: string; config?: Config } => {
+  const attributes = hass.states[entityId]?.attributes;
+  return { id: config?.id ?? attributes?.id, name: attributes?.friendly_name ?? config?.alias ?? entityId, config };
+};
+
+/** Configuration chargée par l'entité (gardée en mémoire par HA : aucun fichier lu) ; undefined si illisible. */
+const loadedConfig = (hass: HomeAssistant, entityId: string): Promise<Config | undefined> =>
+  hass
+    .callWS<{ config: Config }>({ type: "automation/config", entity_id: entityId })
+    .then((r) => r.config)
+    .catch(() => undefined);
+
 /** Toutes les automatisations liées au robot (appareils Dreame Control et Dreame Vacuum). */
 export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceInfo): Promise<RobotAutomation[]> => {
   // Configuration des automatisations : réservée aux administrateurs, comme dans HA (le
   // prochain départ est publié pour tous par le capteur « Prochain nettoyage »).
   if (!isAdmin(hass)) return [];
-  // Requêtes lancées en parallèle (une par appareil, puis une par automatisation).
+  // Requêtes lancées en parallèle (une par appareil, puis par automatisation).
   const related = await Promise.all(
     (device.device_ids ?? []).map((deviceId) =>
       hass.callWS<Record<string, string[]>>({ type: "search/related", item_type: "device", item_id: deviceId }),
     ),
   );
   const ids = [...new Set(related.flatMap((r) => r.automation ?? []))];
-  const sources = await Promise.all(ids.map((entityId) => readAutomationSource(hass, entityId)));
-  const result: RobotAutomation[] = ids.map((entityId, i) => {
-    const state = hass.states[entityId];
-    const { config, fromFile } = sources[i];
-    return {
-      entityId,
-      id: config?.id ?? state?.attributes.id,
-      name: state?.attributes.friendly_name ?? config?.alias ?? entityId,
-      enabled: state?.state === "on",
-      lastTriggered: state?.attributes.last_triggered ?? undefined,
-      config,
-      // Sans id (automatisation YAML), ou absente du fichier de l'éditeur (paquet YAML avec id) :
-      // l'éditeur simple créerait un doublon dans automations.yaml. Modifiable dans HA seulement.
-      simple: config?.id && fromFile ? parseConfig(config) : undefined,
-      // Complétée dans HA (déclencheurs ou conditions ajoutés) : bases modifiables, ajouts gardés.
-      editable: config?.id && fromFile ? parseEditable(config) : undefined,
-    };
-  });
-  return sortAutomations(result);
+  const result = ids.map(async (entityId): Promise<RobotAutomation> => ({
+    entityId,
+    enabled: hass.states[entityId]?.state === "on",
+    ...(await readRobotAutomation(hass, entityId)),
+  }));
+  return sortAutomations(await Promise.all(result));
+};
+
+/**
+ * Automatisation, et ce que l'éditeur simple en lit : `simple`, ou `editable` si elle a été
+ * complétée dans HA (bases modifiables, ajouts gardés).
+ *
+ * Seules celles qu'il sait lire sont relues dans le fichier de l'éditeur de HA (HA le relit en
+ * entier à chaque demande) : à jour juste après un enregistrement, que HA recharge en tâche de
+ * fond, et seule source qu'il peut réécrire. Absente du fichier (paquet YAML) ou sans identifiant
+ * (YAML), il en créerait un double : modifiable dans HA seulement.
+ */
+const readRobotAutomation = async (hass: HomeAssistant, entityId: string): Promise<Omit<RobotAutomation, "entityId" | "enabled">> => {
+  const read = (config: Config) => ({ ...refOf(hass, entityId, config), simple: parseConfig(config), editable: parseEditable(config) });
+  const loaded = await loadedConfig(hass, entityId);
+  const listed = refOf(hass, entityId, loaded);
+  const known = loaded && read(loaded);
+  if (!isSafeId(listed.id) || (known && !known.simple && !known.editable)) return listed;
+  try {
+    const file = await readAutomationFile(hass, listed.id);
+    return file ? read(file) : listed;
+  } catch {
+    // Fichier illisible sur le moment (HA occupé, coupure) : il est relu avant tout enregistrement.
+    return known ?? listed;
+  }
 };
 
 /**
@@ -52,60 +77,25 @@ export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceIn
  * correction d'une bascule : celles qui visent un identifiant disparu ne sont plus liées au
  * robot, `search/related` ne les trouve plus.
  */
-export const listAllAutomations = async (hass: HomeAssistant): Promise<Array<{ entityId: string; id?: string; name: string; config?: Record<string, any> }>> => {
-  const ids = Object.keys(hass.states).filter((e) => e.startsWith("automation."));
-  const sources = await Promise.all(ids.map((entityId) => readAutomationSource(hass, entityId)));
-  return ids.map((entityId, i) => {
-    const state = hass.states[entityId];
-    const config = sources[i].config;
-    return { entityId, id: config?.id ?? state?.attributes.id, name: state?.attributes.friendly_name ?? config?.alias ?? entityId, config };
-  });
-};
-
-/**
- * Configuration d'une automatisation. Juste après un enregistrement, HA recharge ses
- * automatisations en tâche de fond : la config chargée par l'entité (automation/config)
- * peut encore être l'ancienne. Celle du fichier (config/automation/config/<id>) est à jour ;
- * repli sur l'entité pour les automatisations hors de l'éditeur (YAML, paquets).
- */
-export const readAutomationConfig = async (hass: HomeAssistant, entityId: string): Promise<Record<string, any> | undefined> =>
-  (await readAutomationSource(hass, entityId)).config;
+export const listAllAutomations = (hass: HomeAssistant) =>
+  Promise.all(
+    Object.keys(hass.states)
+      .filter((e) => e.startsWith("automation."))
+      .map(async (entityId) => refOf(hass, entityId, await loadedConfig(hass, entityId))),
+  );
 
 /**
  * Automatisation telle qu'elle est maintenant dans le fichier de l'éditeur de HA ; undefined si
  * elle n'y est pas (supprimée, ou définie en YAML). Toute autre erreur est laissée à l'appelant.
+ * Administrateur seulement : aux autres, HA répond 401, qu'il compte comme une connexion ratée
+ * (notification, voire bannissement de l'adresse IP).
  */
-export const readAutomationFile = async (hass: HomeAssistant, id: string): Promise<Record<string, any> | undefined> => {
-  const config = await hass.callApi<Record<string, any>>("GET", `config/automation/config/${encodeURIComponent(id)}`).catch((err: unknown) => {
+export const readAutomationFile = async (hass: HomeAssistant, id: string): Promise<Config | undefined> => {
+  const config = await hass.callApi<Config>("GET", `config/automation/config/${encodeURIComponent(id)}`).catch((err: unknown) => {
     if ((err as { status_code?: number } | null)?.status_code === 404) return undefined;
     throw err;
   });
   return config && typeof config === "object" ? { ...config, id: config.id ?? id } : undefined;
-};
-
-/**
- * Configuration et provenance : `fromFile` si elle vient du fichier de l'éditeur de HA
- * (automations.yaml), seule source que l'éditeur simple peut réécrire sans créer de doublon.
- * Le fichier n'est lu que par un administrateur : pour les autres, l'API répond 401, et HA
- * compte chaque 401 comme une connexion ratée (notifications, voire bannissement de l'IP).
- */
-const readAutomationSource = async (
-  hass: HomeAssistant,
-  entityId: string,
-): Promise<{ config?: Record<string, any>; fromFile: boolean }> => {
-  const id = hass.states[entityId]?.attributes.id;
-  // Fichier illisible sur le moment (HA occupé, coupure) : la configuration chargée par l'entité
-  // est la même, et le fichier est relu avant tout enregistrement. Absente du fichier : fromFile faux.
-  let unread = false;
-  if (isSafeId(id) && isAdmin(hass)) {
-    const config = await readAutomationFile(hass, id).catch(() => void (unread = true));
-    if (config) return { config, fromFile: true };
-  }
-  const config = await hass
-    .callWS<{ config: Record<string, any> }>({ type: "automation/config", entity_id: entityId })
-    .then((r) => r.config)
-    .catch(() => undefined);
-  return { config, fromFile: unread && !!config };
 };
 
 /** Étiquette et catégorie « Dreame Control » (créées si besoin). */
@@ -196,7 +186,7 @@ export const deleteAutomation = (hass: HomeAssistant, id: string) =>
 
 /** Compteur : deux identifiants créés dans la même milliseconde (import) restent distincts. */
 let idSeq = 0;
-export const newAutomationId = () => `dreame_control_${Date.now().toString(36)}_${(idSeq++).toString(36)}`;
+export const newAutomationId = () => `${OWN_ID}${Date.now().toString(36)}_${(idSeq++).toString(36)}`;
 
 /** Ouvre l'éditeur d'automatisations de HA. */
 export const openInHa = (id?: string) => {

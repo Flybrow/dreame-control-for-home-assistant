@@ -11,7 +11,7 @@ import { settle } from "./helpers";
 
 type Card = HTMLElement & { updateComplete: Promise<boolean> };
 
-const PLAN = { available: true, source_title: "Dreame Vacuum", renames: [{ key: "vacuum", from: "vacuum.robot_2", to: "vacuum.robot" }], unmatched: [] };
+const PLAN = { available: true, source_title: "Dreame Vacuum", renames: [{ from: "vacuum.robot_2", to: "vacuum.robot" }], unmatched: [] };
 /** Programmation qui vise l'identifiant Dreame Control d'avant la bascule. */
 const AUTOMATION = {
   id: "dreame_control_abc",
@@ -41,6 +41,9 @@ const mount = async (opts: Options = {}) => {
   /** Journal ordonné de ce qui part vers HA. */
   const log: string[] = [];
   const posts: Array<[string, Record<string, unknown>]> = [];
+  /** Fichier de l'éditeur de HA, et configurations chargées par les entités : rechargées plus tard. */
+  const loaded: Record<string, Record<string, unknown>> = { "automation.cuisine": AUTOMATION, "automation.le_soir": USER };
+  const file: Record<string, Record<string, unknown>> = { dreame_control_abc: AUTOMATION, le_soir: USER };
   const hass = {
     user: { is_admin: true },
     language: "fr",
@@ -57,6 +60,8 @@ const mount = async (opts: Options = {}) => {
         case "search/related":
           if (opts.automationsFail) throw { code: "unknown_error", message: "liste illisible" };
           return { automation: ["automation.cuisine", ...(opts.user ? ["automation.le_soir"] : [])] };
+        case "automation/config":
+          return { config: structuredClone(loaded[String(msg.entity_id)]) };
         case "dreame_control/migration/plan":
           return PLAN;
         case "config/entity_registry/list":
@@ -69,7 +74,9 @@ const mount = async (opts: Options = {}) => {
     },
     callApi: async (method: string, path: string, body?: Record<string, unknown>) => {
       log.push(`${method} ${path}`);
-      if (method === "GET") return structuredClone(path.endsWith("/le_soir") ? USER : AUTOMATION);
+      const id = path.split("/").pop()!;
+      if (method === "GET") return structuredClone(file[id]);
+      file[id] = structuredClone(body!);
       posts.push([path, body!]);
       return null;
     },
@@ -180,6 +187,9 @@ describe("bascule : envoi et correction des automatisations", () => {
     expect(el.shadowRoot!.querySelector(".todo")!.textContent).toContain("Le soir");
     expect(el.shadowRoot!.querySelector(".todo")!.textContent).toContain("vacuum.robot_2 → vacuum.robot");
     expect(localStorage.getItem("dreame_control.migration_fix.e1")).not.toBeNull();
+    // Notre programmation vient d'être réécrite : pas proposée une seconde fois, même si HA ne l'a
+    // pas encore rechargée.
+    expect(text).not.toContain("Cuisine");
   });
 
   it("bascule refusée par le serveur : erreur affichée, aucune automatisation réécrite", async () => {

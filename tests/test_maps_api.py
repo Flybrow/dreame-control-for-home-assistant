@@ -12,6 +12,11 @@ from custom_components.dreame_control.dreame.types import DreameVacuumProperty a
 from tests.helpers import robot_answers, serving
 
 
+def _key(name):
+    """Nom donné à l'interface pour une version de récupération (jamais celui du fichier)."""
+    return maps_api.version_key(SimpleNamespace(object_name=name))
+
+
 def _device(versions, backup=True):
     map_data = SimpleNamespace(recovery_map_list=[SimpleNamespace(object_name=v) for v in versions])
     restored = []
@@ -179,7 +184,7 @@ async def test_restore_accepted_then_failed_by_the_robot(hass, hass_ws_client, m
     device.restore_map = restore
     maps_api.register(hass)
     client = await hass_ws_client(hass)
-    request = {"type": "dreame_control/maps/action", "entry_id": "e", "op": "restore", "map_id": 3, "index": 1, "name": "a"}
+    request = {"type": "dreame_control/maps/action", "entry_id": "e", "op": "restore", "map_id": 3, "index": 1, "name": _key("a")}
     with serving(maps_api, device):
         states[:] = [2, 2, 4]
         await client.send_json({"id": 1, **request})
@@ -216,21 +221,21 @@ async def test_restore_end_to_end_by_name(hass, hass_ws_client):
     with serving(maps_api, device):
         map_data.recovery_map_list.insert(0, SimpleNamespace(object_name="new"))
         await client.send_json(
-            {"id": 1, "type": "dreame_control/maps/action", "entry_id": "e", "op": "restore", "map_id": 3, "index": 2, "name": "b"}
+            {"id": 1, "type": "dreame_control/maps/action", "entry_id": "e", "op": "restore", "map_id": 3, "index": 2, "name": _key("b")}
         )
         msg = await client.receive_json()
         assert msg["result"] == {"confirmed": True}, msg
         assert restored == [(3, 3)]
         # Version disparue : refus explicite, aucune restauration.
         await client.send_json(
-            {"id": 2, "type": "dreame_control/maps/action", "entry_id": "e", "op": "restore", "map_id": 3, "index": 1, "name": "gone"}
+            {"id": 2, "type": "dreame_control/maps/action", "entry_id": "e", "op": "restore", "map_id": 3, "index": 1, "name": _key("gone")}
         )
         msg = await client.receive_json()
         assert msg["error"]["code"] == "recovery_changed"
         # Robot qui refuse (réponse liste avec code ≠ 0) : erreur « refused ».
         device.restore_map = lambda index, map_id: [{"code": -1}]
         await client.send_json(
-            {"id": 3, "type": "dreame_control/maps/action", "entry_id": "e", "op": "restore", "map_id": 3, "index": 1, "name": "new"}
+            {"id": 3, "type": "dreame_control/maps/action", "entry_id": "e", "op": "restore", "map_id": 3, "index": 1, "name": _key("new")}
         )
         msg = await client.receive_json()
         assert msg["error"]["code"] == "refused"
@@ -249,7 +254,7 @@ def test_maps_list_gives_version_names():
     device.status.map_recovery_status = 0
     device.status.started = False
     described = maps_api._describe_maps(device)
-    assert [v["name"] for v in described["maps"][0]["recovery"]] == ["a", "b"]
+    assert [v["name"] for v in described["maps"][0]["recovery"]] == [_key("a"), _key("b")]
 
 
 def test_maps_list_keeps_edited_type():
@@ -333,7 +338,7 @@ async def test_recovery_preview_resolved_by_name(hass, hass_ws_client):
     with serving(maps_api, device), patch.object(maps_api, "build_payload", _fake_payload):
         map_data.recovery_map_list.insert(0, SimpleNamespace(object_name="new"))
         await client.send_json(
-            {"id": 1, "type": "dreame_control/map/recovery", "entry_id": "e", "map_id": 3, "index": 2, "name": "b"}
+            {"id": 1, "type": "dreame_control/map/recovery", "entry_id": "e", "map_id": 3, "index": 2, "name": _key("b")}
         )
         msg = await client.receive_json()
     assert msg["success"], msg
@@ -348,7 +353,7 @@ async def test_recovery_preview_errors(hass, hass_ws_client):
     client = await hass_ws_client(hass)
     with serving(maps_api, device), patch.object(maps_api, "build_payload", _fake_payload):
         await client.send_json(
-            {"id": 1, "type": "dreame_control/map/recovery", "entry_id": "e", "map_id": 3, "index": 1, "name": "gone"}
+            {"id": 1, "type": "dreame_control/map/recovery", "entry_id": "e", "map_id": 3, "index": 1, "name": _key("gone")}
         )
         msg = await client.receive_json()
         assert msg["error"]["code"] == "recovery_changed"
@@ -459,8 +464,8 @@ async def test_delete_succeeds_even_if_local_cleanup_fails(hass, hass_ws_client,
 
 
 async def test_maps_list_over_websocket(hass, hass_ws_client):
-    """Liste des cartes (triées par numéro), version, type et fichier de chaque version ;
-    robot inconnu : not_found."""
+    """Liste des cartes (triées par numéro), date, type et repère de chaque version ; robot
+    inconnu : not_found."""
     from datetime import datetime
 
     from custom_components.dreame_control.dreame.types import RecoveryMapType
@@ -499,8 +504,8 @@ async def test_maps_list_over_websocket(hass, hass_ws_client):
                 "custom_name": "Rez-de-chaussée",
                 "selected": True,
                 "recovery": [
-                    {"index": 1, "ts": 1_765_000_000.0, "type": "edited", "name": "v1"},
-                    {"index": 2, "ts": None, "type": "unknown", "name": "v2"},
+                    {"index": 1, "ts": 1_765_000_000.0, "type": "edited", "name": _key("v1")},
+                    {"index": 2, "ts": None, "type": "unknown", "name": _key("v2")},
                 ],
             },
         ],

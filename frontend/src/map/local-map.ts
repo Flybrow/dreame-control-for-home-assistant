@@ -53,7 +53,7 @@ export const NO_ZONES: readonly CleaningZone[] = Object.freeze([]);
 export const backgroundUrl = (bg: Pick<Background, "image_id">): string => `/api/image/serve/${bg.image_id}/original`;
 
 /** Opacité proposée à l'ajout : la carte reste lisible dessous. */
-export const DEFAULT_OPACITY = 0.5;
+const DEFAULT_OPACITY = 0.5;
 
 /** Image posée sur toute la carte affichée (au plus grand sans déborder), centrée. */
 export const fitBackground = (model: MapModel, imageId: string, width: number, height: number): Background => {
@@ -178,11 +178,12 @@ export class LocalMapFeed {
     });
   }
 
-  stop(): void {
+  /** @param lost liaison coupée depuis : abonnement oublié, sans rien envoyer (voir `MapSubscription`). */
+  stop(lost = false): void {
     const unsub = this._unsub;
     this._unsub = undefined;
     this._token = undefined;
-    unsub?.then((fn) => fn()).catch(() => undefined);
+    if (!lost) unsub?.then((fn) => fn()).catch(() => undefined);
   }
 
   /** Autre robot : rien de l'ancien ne doit rester affiché. */

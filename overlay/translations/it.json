@@ -30,6 +30,9 @@
     "sensor": {
       "next_cleaning": {
         "name": "Prossima pulizia"
+      },
+      "dirty_water_channel_dirty_time_left": {
+        "name": "Tempo residuo canale acqua sporca"
       }
     }
   },
@@ -45,6 +48,312 @@
         "repeats": {
           "name": "Passaggi",
           "description": "Numero di passaggi di pulizia."
+        }
+      }
+    },
+    "update": {
+      "name": "Aggiorna la mappa",
+      "description": "Aggiorna l'immagine di una telecamera della mappa."
+    },
+    "vacuum_call_action": {
+      "name": "Esegui un'azione",
+      "description": "Esegue un'azione del robot tramite il suo nome (uso avanzato).",
+      "fields": {
+        "key": {
+          "name": "Azione",
+          "description": "Nome dell'azione, ad esempio start_auto_empty."
+        },
+        "value": {
+          "name": "Valore",
+          "description": "Valore passato all'azione, se ne richiede uno."
+        }
+      }
+    },
+    "vacuum_set_property": {
+      "name": "Imposta una proprietà",
+      "description": "Modifica un'impostazione del robot tramite il suo nome (uso avanzato).",
+      "fields": {
+        "key": {
+          "name": "Proprietà",
+          "description": "Nome dell'impostazione, ad esempio volume."
+        },
+        "value": {
+          "name": "Valore",
+          "description": "Nuovo valore."
+        },
+        "params": {
+          "name": "Parametri",
+          "description": "Altri valori, per un'impostazione che ne richiede più di uno."
+        }
+      }
+    },
+    "vacuum_merge_segments": {
+      "name": "Unisci stanze",
+      "description": "Unisce due stanze vicine in una sola.",
+      "fields": {
+        "map_id": {
+          "name": "ID della mappa",
+          "description": "ID della mappa (per impostazione predefinita, quella selezionata)."
+        },
+        "segments": {
+          "name": "Stanze",
+          "description": "ID delle due stanze."
+        }
+      }
+    },
+    "vacuum_split_segments": {
+      "name": "Dividi una stanza",
+      "description": "Divide una stanza in due lungo una linea.",
+      "fields": {
+        "map_id": {
+          "name": "ID della mappa",
+          "description": "ID della mappa (per impostazione predefinita, quella selezionata)."
+        },
+        "segment": {
+          "name": "Stanza",
+          "description": "ID della stanza."
+        },
+        "line": {
+          "name": "Linea",
+          "description": "Estremi della linea: x1, y1, x2, y2, in millimetri."
+        }
+      }
+    },
+    "vacuum_set_restricted_zone": {
+      "name": "Imposta le zone vietate",
+      "description": "Sostituisce i muri virtuali, le zone vietate e le zone senza lavaggio della mappa. Gli elenchi non indicati vengono cancellati.",
+      "fields": {
+        "walls": {
+          "name": "Muri virtuali",
+          "description": "Elenco di linee: x1, y1, x2, y2, in millimetri."
+        },
+        "zones": {
+          "name": "Zone vietate",
+          "description": "Elenco di rettangoli: x1, y1, x2, y2, in millimetri."
+        },
+        "no_mops": {
+          "name": "Zone senza lavaggio",
+          "description": "Elenco di rettangoli: x1, y1, x2, y2, in millimetri."
+        }
+      }
+    },
+    "vacuum_set_carpet_area": {
+      "name": "Imposta i tappeti",
+      "description": "Sostituisce i tappeti aggiunti a mano e quelli rilevati da ignorare. Gli elenchi non indicati vengono cancellati.",
+      "fields": {
+        "carpets": {
+          "name": "Tappeti",
+          "description": "Elenco di rettangoli: x1, y1, x2, y2, in millimetri."
+        },
+        "deleted_carpets": {
+          "name": "Tappeti ignorati",
+          "description": "Elenco di rettangoli: x1, y1, x2, y2, in millimetri."
+        }
+      }
+    },
+    "vacuum_set_carpet_type": {
+      "name": "Imposta il tipo di tappeto",
+      "description": "Imposta il tipo di uno o più tappeti.",
+      "fields": {
+        "id": {
+          "name": "Tappeti",
+          "description": "ID del tappeto o elenco di ID."
+        },
+        "object_type": {
+          "name": "Origine",
+          "description": "0: rilevato dal robot; 1: aggiunto a mano; 2: stanza intera (l'ID è allora quello della stanza)."
+        },
+        "carpet_type": {
+          "name": "Tipo",
+          "description": "5: pelo medio; 6: pelo corto; 7: tappeto; 8: tappetino sottile."
+        }
+      }
+    },
+    "vacuum_set_custom_carpet_cleaning": {
+      "name": "Imposta la pulizia dei tappeti",
+      "description": "Imposta come vengono puliti uno o più tappeti.",
+      "fields": {
+        "id": {
+          "name": "Tappeti",
+          "description": "ID del tappeto o elenco di ID."
+        },
+        "object_type": {
+          "name": "Origine",
+          "description": "0: rilevato dal robot; 1: aggiunto a mano; 2: stanza intera (l'ID è allora quello della stanza)."
+        },
+        "carpet_cleaning": {
+          "name": "Pulizia",
+          "description": "0: predefinito; 1: evitare; 2: adattare; 3: rimuovere il panno; 4: adattare senza percorso; 5: aspirare e lavare; 6: ignorare; 7: attraversare."
+        },
+        "carpet_preferences": {
+          "name": "Opzioni",
+          "description": "Opzioni da attivare (sui dispositivi supportati): clean_carpets_first, carpet_boost, intensive_carpet_cleaning, side_brush_carpet_rotate, lift_chassis_on_carpet."
+        }
+      }
+    },
+    "vacuum_set_threshold": {
+      "name": "Imposta le soglie",
+      "description": "Sostituisce le soglie e le rampe della mappa. Gli elenchi non indicati vengono cancellati.",
+      "fields": {
+        "passable_thresholds": {
+          "name": "Soglie superabili",
+          "description": "Elenco di linee: x1, y1, x2, y2, in millimetri."
+        },
+        "impassable_thresholds": {
+          "name": "Soglie non superabili",
+          "description": "Elenco di linee: x1, y1, x2, y2, in millimetri."
+        },
+        "ramps": {
+          "name": "Rampe",
+          "description": "Elenco di rettangoli e del loro angolo: x1, y1, x2, y2, in millimetri, angolo in gradi."
+        }
+      }
+    },
+    "vacuum_set_virtual_threshold": {
+      "name": "Imposta le soglie virtuali",
+      "description": "Sostituisce le soglie virtuali della mappa.",
+      "fields": {
+        "virtual_thresholds": {
+          "name": "Soglie",
+          "description": "Elenco di linee: x1, y1, x2, y2, in millimetri."
+        }
+      }
+    },
+    "vacuum_set_furniture": {
+      "name": "Imposta i mobili",
+      "description": "Sostituisce i mobili della mappa.",
+      "fields": {
+        "furnitures": {
+          "name": "Mobili",
+          "description": "Elenco di mobili: ID (-1 per uno nuovo), tipo, stanza, larghezza, altezza, x e y del centro, angolo, scala, ridimensionato (0 o 1), modificato (0 o 1). Lunghezze in millimetri, angolo in gradi."
+        }
+      }
+    },
+    "vacuum_set_curtain": {
+      "name": "Imposta le tende",
+      "description": "Sostituisce le tende della mappa.",
+      "fields": {
+        "curtains": {
+          "name": "Tende",
+          "description": "Elenco di linee: x1, y1, x2, y2, in millimetri."
+        }
+      }
+    },
+    "vacuum_set_predefined_points": {
+      "name": "Imposta i punti salvati",
+      "description": "Sostituisce i punti salvati della mappa, a cui si può inviare il robot (robot con telecamera).",
+      "fields": {
+        "points": {
+          "name": "Punti",
+          "description": "Elenco di punti: x, y, in millimetri (al massimo 20)."
+        }
+      }
+    },
+    "vacuum_set_router_position": {
+      "name": "Posiziona il router",
+      "description": "Posiziona il router Wi-Fi sulla mappa.",
+      "fields": {
+        "x": {
+          "name": "X",
+          "description": "Coordinata X, in millimetri."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Coordinata Y, in millimetri."
+        }
+      }
+    },
+    "vacuum_set_walls": {
+      "name": "Imposta i muri e le porte",
+      "description": "Sposta i muri e le porte della mappa (sui dispositivi supportati). Il loro numero non cambia.",
+      "fields": {
+        "walls": {
+          "name": "Muri",
+          "description": "Per ogni ID di stanza, tutti i suoi muri: estremi (x1, y1, x2, y2), estremi originali, tipo, x, y."
+        },
+        "doors": {
+          "name": "Porte",
+          "description": "Tutte le porte: estremi (x1, y1, x2, y2), estremi originali, tipo, ID, stato."
+        },
+        "map_id": {
+          "name": "ID della mappa",
+          "description": "ID della mappa (per impostazione predefinita, quella selezionata)."
+        }
+      }
+    },
+    "vacuum_set_segment_type": {
+      "name": "Imposta il tipo di stanza",
+      "description": "Imposta il tipo delle stanze, che dà loro anche il nome.",
+      "fields": {
+        "type": {
+          "name": "Tipi",
+          "description": "Per ogni ID di stanza: tipo, numero, nome. Tipi: 0 nome personalizzato, 1 soggiorno, 2 camera principale, 3 studio, 4 cucina, 5 sala da pranzo, 6 bagno, 7 balcone, 8 corridoio, 9 lavanderia, 10 ripostiglio, 11 sala riunioni, 12 ufficio, 13 palestra, 14 sala ricreativa, 15 camera secondaria."
+        },
+        "map_id": {
+          "name": "ID della mappa",
+          "description": "ID della mappa (per impostazione predefinita, quella selezionata)."
+        }
+      }
+    },
+    "vacuum_set_hidden_segments": {
+      "name": "Nascondi stanze",
+      "description": "Nasconde stanze della mappa. Quelle non indicate vengono mostrate di nuovo.",
+      "fields": {
+        "segments": {
+          "name": "Stanze",
+          "description": "ID delle stanze da nascondere."
+        },
+        "map_id": {
+          "name": "ID della mappa",
+          "description": "ID della mappa (per impostazione predefinita, quella selezionata)."
+        }
+      }
+    },
+    "vacuum_set_floor_material": {
+      "name": "Imposta il pavimento",
+      "description": "Imposta il pavimento delle stanze. Quelle non indicate tornano a «Non impostato».",
+      "fields": {
+        "material": {
+          "name": "Pavimenti",
+          "description": "Per ogni ID di stanza: pavimento (1 legno, 2 piastrelle, 5 tappeto a pelo medio, 6 tappeto a pelo corto, 7 tappeto) e direzione delle doghe (0 o 90)."
+        },
+        "map_id": {
+          "name": "ID della mappa",
+          "description": "ID della mappa (per impostazione predefinita, quella selezionata)."
+        }
+      }
+    },
+    "vacuum_set_mop_type": {
+      "name": "Imposta il panno delle stanze",
+      "description": "Imposta il panno usato in ogni stanza (stazioni che cambiano il panno da sole).",
+      "fields": {
+        "mop_type": {
+          "name": "Panni",
+          "description": "Per ogni ID di stanza: A, B o C."
+        },
+        "map_id": {
+          "name": "ID della mappa",
+          "description": "ID della mappa (per impostazione predefinita, quella selezionata)."
+        }
+      }
+    },
+    "vacuum_remote_control_move_step": {
+      "fields": {
+        "prompt": {
+          "name": "Avviso vocale",
+          "description": "Il robot annuncia che è comandato a distanza."
+        }
+      }
+    },
+    "vacuum_set_custom_cleaning": {
+      "fields": {
+        "custom_mopping_route": {
+          "name": "Percorso di lavaggio",
+          "description": "Percorso di lavaggio per ogni stanza: -1 spento, 0 standard, 1 intensivo, 2 profondo (sui dispositivi supportati)."
+        },
+        "cleaning_route": {
+          "name": "Percorso",
+          "description": "Percorso per ogni stanza: 1 standard, 2 intensivo, 3 profondo, 4 rapido (sui dispositivi supportati)."
         }
       }
     }
@@ -64,6 +373,12 @@
     },
     "zone_offline": {
       "message": "Il robot non è raggiungibile: nessuna zona è stata avviata."
+    },
+    "rooms_other_floor": {
+      "message": "Le stanze da pulire si trovano su un piano diverso da quello selezionato sul robot."
+    },
+    "rooms_floor_unknown": {
+      "message": "Il piano del robot non è noto (mappa non ancora ricevuta, o una nuova mappa attende una decisione): nessuna stanza è stata avviata."
     }
   }
 }

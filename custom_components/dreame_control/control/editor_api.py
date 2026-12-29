@@ -23,7 +23,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from .devices import floor_changing, floor_id, floor_key, get_coordinator, same_floor, shows_saved
-from .history import FLOOR_KEY, Restrictions, current_restrictions, get_history
+from .history import ANGLED, FLOOR_KEY, Restrictions, current_restrictions, get_history, has_angled_zones
 from .robot_ops import NAME, RUNNING_TEXT, RobotError, backup_map, check_response, ensure_current, map_change, send_acknowledged
 from .ws_util import error_text, ws_guard
 
@@ -72,7 +72,7 @@ async def _apply(
             raise RobotError("map_unavailable", MAP_UNAVAILABLE)
         # Clé que same_floor accepte à la restauration (carte temporaire comprise).
         key = floor_key(device.status.current_map)
-        await get_history(hass, entry_id).async_add(key, previous, reason)
+        await get_history(hass, entry_id).async_add(key, previous, reason, angled=has_angled_zones(device))
         if floor_key(device.status.current_map) != key:
             raise RobotError("other_map", OTHER_MAP)
         # Rechargement pendant l'enregistrement de l'instantané : rien n'est envoyé.
@@ -138,6 +138,7 @@ async def ws_save_restrictions(hass, connection, msg) -> None:
 
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/history/list", vol.Required("entry_id"): str})
+@websocket_api.require_admin
 @websocket_api.async_response
 @ws_guard
 async def ws_history_list(hass, connection, msg) -> None:
@@ -193,6 +194,7 @@ SNAPSHOT = vol.Schema(
         # Nul accepté par le schéma (anciens fichiers) mais ignoré à l'import (étage inconnu).
         vol.Required("map_id"): vol.Any(None, int),
         vol.Optional(FLOOR_KEY): bool,
+        vol.Optional(ANGLED): bool,
         vol.Required("reason"): vol.In(["edit", "restore"]),
         vol.Required("data"): RESTRICTIONS,
     },

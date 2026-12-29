@@ -2,21 +2,13 @@
 
 from __future__ import annotations
 
-from homeassistant.core import callback
-
 from .dreame import (
     DreameVacuumProperty,
     DreameVacuumAutoSwitchProperty,
     DreameVacuumAIProperty,
-    ATTR_ROBOT_POSITION,
-    ATTR_ROOM_ICON,
-    ATTR_ROTATION,
-    ATTR_UPDATED,
-    ATTR_FRAME_ID,
     ATTR_TIMING_CLEAN,
     ATTR_STARTUP_METHOD,
     ATTR_CURRENT_MOP_TYPE,
-    ATTR_ROOMS,
     ATTR_MAPS,
     ATTR_MAP_COUNT,
     ATTR_CURRENT_SEGMENT,
@@ -47,14 +39,6 @@ from .dreame import (
     ATTR_SELF_CLEAN_TIME_DEFAULT,
     ATTR_MOP_CLEAN_FREQUENCY,
     ATTR_MOP_PAD,
-    ATTR_CALIBRATION,
-    ATTR_SELECTED,
-    ATTR_CLEANING_HISTORY_PICTURE,
-    ATTR_CRUISING_HISTORY_PICTURE,
-    ATTR_OBSTACLE_PICTURE,
-    ATTR_RECOVERY_MAP_PICTURE,
-    ATTR_RECOVERY_MAP_FILE,
-    ATTR_WIFI_MAP_PICTURE,
     ATTR_VACUUM_STATE,
     ATTR_MAPPING_AVAILABLE,
     ATTR_WASHING_AVAILABLE,
@@ -83,7 +67,6 @@ from .dreame import (
     ATTR_FLOOR_DIRECTION_CLEANING_AVAILABLE,
     ATTR_LAST_UPDATED_TIME,
     ATTR_CAPABILITIES,
-    ATTR_COLOR_SCHEME,
     ATTR_CHARGING,
     ATTR_DOCKED,
     ATTR_LOCATED,
@@ -92,31 +75,10 @@ from .dreame import (
     ATTR_HAS_ERROR,
     ATTR_SHORTCUT_TASK,
 )
-
-CAMERA_UNRECORDED_ATTRIBUTES = {
-    "state",
-    "access_token",
-    "entity_picture",
-    ATTR_ROOMS,
-    ATTR_MAPS,
-    ATTR_MAP_COUNT,
-    ATTR_CALIBRATION,
-    ATTR_SELECTED,
-    ATTR_CLEANING_HISTORY_PICTURE,
-    ATTR_CRUISING_HISTORY_PICTURE,
-    ATTR_OBSTACLE_PICTURE,
-    ATTR_RECOVERY_MAP_PICTURE,
-    ATTR_RECOVERY_MAP_FILE,
-    ATTR_WIFI_MAP_PICTURE,
-    ATTR_ROBOT_POSITION,
-    ATTR_ROOM_ICON,
-    ATTR_ROTATION,
-    ATTR_UPDATED,
-    ATTR_FRAME_ID,
-    ATTR_COLOR_SCHEME,
-}
+from .dreame.const import ATTR_AP
 
 VACUUM_UNRECORDED_ATTRIBUTES = {
+    ATTR_AP,
     ATTR_CURRENT_SEGMENT,
     ATTR_SKIPPED_SEGMENTS,
     ATTR_COMPLETED_SEGMENTS,
@@ -373,9 +335,3 @@ VACUUM_UNRECORDED_ATTRIBUTES = {
     DreameVacuumAutoSwitchProperty.COLLISION_AVOIDANCE.name.lower(),
     DreameVacuumAutoSwitchProperty.FILL_LIGHT.name.lower(),
 }
-
-
-@callback
-def exclude_attributes(hass) -> set[str]:
-    """Exclude vacuum, camera and sensor attributes from being recorded in the database."""
-    return frozenset(CAMERA_UNRECORDED_ATTRIBUTES) | frozenset(VACUUM_UNRECORDED_ATTRIBUTES)

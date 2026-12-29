@@ -8,7 +8,8 @@
 
 import { guard } from "lit/directives/guard.js";
 import { LitElement, html, nothing, svg } from "lit";
-import { customElement, property, query, state } from "lit/decorators.js";
+import { property, query, state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { rescaleView } from "./view-transform";
 import type { MapModel, Pose } from "./model";
 import type { Palette } from "./palette";
@@ -111,8 +112,6 @@ export class DcMapView extends LitElement {
   /** Vue inclinée en perspective (3D), murs en relief. */
   @property({ type: Boolean, reflect: true }) tilted = false;
 
-  /** Hauteur (px) masquée en bas par un panneau : le cadrage l'évite. */
-  @property({ type: Number }) insetBottom = 0;
   /** Carte d'aperçu (historique, récupération, Wi-Fi) : pas d'animation du robot. */
   @property({ type: Boolean }) preview = false;
   /**
@@ -261,7 +260,7 @@ export class DcMapView extends LitElement {
     // Place réservée en haut pour les puces d'état et le bouton de recentrage.
     const top = TOP_RESERVED;
     const vw = this.clientWidth || 1;
-    const vh = Math.max(1, (this.clientHeight || 1) - top - this.insetBottom);
+    const vh = Math.max(1, (this.clientHeight || 1) - top);
     return { fit: Math.min(vw / rw, vh / rh) * 0.92, vw, vh, top };
   }
 
@@ -675,7 +674,6 @@ export class DcMapView extends LitElement {
       window.clearTimeout(this._tiltTimer);
       this._tiltTimer = window.setTimeout(() => (this._tilting = false), TILT_TRANSITION_MS);
     }
-    if (changed.has("insetBottom") && changed.get("insetBottom") !== undefined && !this._userMoved) this._refit(true);
     // Autre étage, autre robot, ou aperçu ouvert / fermé (autre carte, même étage) : l'ancienne
     // image ne se pose plus sur ce plateau.
     const prevModel = changed.get("model") as MapModel | undefined;

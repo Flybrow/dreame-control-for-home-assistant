@@ -6,7 +6,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const stub = vi.hoisted(() => ({ leave: true }));
-vi.mock("../../src/update-check", () => ({ watchUpdates: () => undefined }));
+vi.mock("../../src/update-check", () => ({ watchUpdates: () => undefined, unwatchUpdates: () => undefined }));
 vi.mock("../../src/views/vacuum-view", () => {
   class StubView extends HTMLElement {
     confirmLeave(): boolean {

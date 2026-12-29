@@ -7,9 +7,9 @@ import type { DeviceInfo } from "../api";
 import type { HassEntity } from "../ha-types";
 import type { StringKey } from "../i18n";
 
-export type SignalLevel = "excellent" | "good" | "fair" | "weak";
+type SignalLevel = "excellent" | "good" | "fair" | "weak";
 
-export interface InfoRow {
+interface InfoRow {
   label: StringKey;
   value: string;
   /** Qualité du signal Wi-Fi (ligne du signal seulement). */

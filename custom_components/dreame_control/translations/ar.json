@@ -17,8 +17,7 @@
       "no_devices": "لم يتم العثور على أجهزة مدعومة في هذا الحساب في الدولة المحددة.{devices}",
       "2fa_send_failed": "فشل إرسال رمز التحقق. يرجى المحاولة مرة أخرى.",
       "2fa_limit_reached": "تم الوصول إلى الحد اليومي لإرسال رموز التحقق. يرجى المحاولة مرة أخرى غداً.",
-      "2fa_cooldown_active": "طلبات متتالية كثيرة جداً. يرجى الانتظار بضع دقائق قبل المحاولة مرة أخرى.",
-      "invalid_key": "مفتاح غير صالح."
+      "2fa_cooldown_active": "طلبات متتالية كثيرة جداً. يرجى الانتظار بضع دقائق قبل المحاولة مرة أخرى."
     },
     "step": {
       "user": {
@@ -131,10 +130,6 @@
           "prefer_cloud": "تفضيل الاتصال السحابي"
         }
       }
-    },
-    "error": {
-      "cloud_credentials_incomplete": "بيانات الدخول السحابية غير مكتملة، يرجى إدخال اسم المستخدم وكلمة المرور والدولة",
-      "invalid_key": "مفتاح غير صالح."
     }
   },
   "selector": {
@@ -224,15 +219,7 @@
   },
   "entity": {
     "vacuum": {
-      "dreame_vacuum": {
-        "state": {
-          "cleaning": "ينظف",
-          "docked": "في المحطة",
-          "error": "خطأ",
-          "idle": "قيد الانتظار",
-          "paused": "متوقف مؤقتاً",
-          "returning": "يعود لمحطة الشحن"
-        },
+      "dreame_control": {
         "state_attributes": {
           "fan_speed": {
             "name": "مستوى الشفط",
@@ -430,18 +417,6 @@
           "8h": "ثماني ساعات"
         }
       },
-      "edit_type": {
-        "name": "نوع التعديل",
-        "state": {
-          "door": "تعديل الأبواب",
-          "split": "تقسيم الغرف",
-          "merge": "دمج الغرف",
-          "visibility": "رؤية الغرفة",
-          "material": "خامة الأرضية",
-          "type": "اسم الغرفة",
-          "wall": "تعديل الجدران"
-        }
-      },
       "floor_material": {
         "name": "خامة الأرضية",
         "state": {
@@ -586,13 +561,6 @@
           "ultra_clean_mode": "تنظيف فائق"
         }
       },
-      "mopping_pattern": {
-        "name": "نمط المسح",
-        "state": {
-          "daily": "مسح يومي",
-          "deep": "مسح عميق"
-        }
-      },
       "mopping_type": {
         "name": "نوع المسح",
         "state": {
@@ -717,15 +685,6 @@
           "full_power": "قوة قصوى"
         }
       },
-      "task_repeats": {
-        "name": "تكرار المهمة",
-        "state": {
-          "once": "مرة واحدة",
-          "daily": "يومياً",
-          "workdays": "أيام العمل",
-          "weekends": "عطلات نهاية الأسبوع"
-        }
-      },
       "task_type": {
         "name": "نوع المهمة",
         "state": {
@@ -814,9 +773,6 @@
       },
       "battery_level": {
         "name": "مستوى البطارية"
-      },
-      "bssid": {
-        "name": "BSSID"
       },
       "charging_status": {
         "name": "حالة الشحن",
@@ -911,9 +867,6 @@
       },
       "detergent_time_left": {
         "name": "الوقت المتبقي للمنظف"
-      },
-      "dirty_water_channel_left": {
-        "name": "قناة الماء المتسخ"
       },
       "dirty_water_tank_status": {
         "name": "حالة خزان الماء المتسخ",
@@ -1246,9 +1199,6 @@
           "enabled": "مفعل"
         }
       },
-      "ip_address": {
-        "name": "عنوان IP"
-      },
       "low_water_warning": {
         "name": "تحذير انخفاض مستوى الماء",
         "state": {
@@ -1260,9 +1210,6 @@
           "low_water": "الماء على وشك النفاد. يرجى تعبئة خزان الماء النظيف.",
           "tank_not_installed": "خزان الماء النظيف غير مثبت."
         }
-      },
-      "mac_address": {
-        "name": "عنوان MAC"
       },
       "main_brush_left": {
         "name": "الفرشاة الرئيسية"
@@ -1302,22 +1249,6 @@
           "matched": "غير مقفول",
           "unmatched": "مقفول",
           "na": "غير متوفر"
-        }
-      },
-      "obstacle_reason": {
-        "name": "سبب العائق",
-        "state": {
-          "blocked_by_virtual_wall": "تم إيقافه بواسطة جدار افتراضي",
-          "blocked_by_door": "تم إيقافه بواسطة باب",
-          "blocked_by_threshold": "تم إيقافه بواسطة عتبة باب",
-          "blocked_by_obstacle": "تم إيقافه بواسطة عائق",
-          "blocked_by_carpet": "تم إيقافه بواسطة سجاد",
-          "blocked_by_detected_carpet": "تم إيقافه بواسطة سجاد مكتشف",
-          "blocked_by_hidden_obstacle": "تم إيقافه بواسطة عائق خفي",
-          "blocked_by_dynamic_obstacle": "تم إيقافه بواسطة عائق متحرك",
-          "passage_too_low": "الممر منخفض جداً",
-          "step_too_low": "الدرجة منخفضة جداً",
-          "failed_to_cross_threshold": "فشل في عبور العتبة"
         }
       },
       "obstacle_type": {
@@ -1381,9 +1312,6 @@
           "failed": "فشل",
           "success": "نجاح"
         }
-      },
-      "remaining_battery": {
-        "name": "البطارية المتبقية"
       },
       "roller_mop_filter_dirty_left": {
         "name": "تنظيف فلتر الممسحة الدوارة"
@@ -1591,17 +1519,6 @@
       "tank_filter_time_left": {
         "name": "الوقت المتبقي لفلتر الخزان"
       },
-      "task_end_type": {
-        "name": "مكتملة بواسطة",
-        "state": {
-          "other": "أخرى",
-          "manual_docking": "تثبيت يدوي بالقاعدة",
-          "docking": "تثبيت بالقاعدة",
-          "failed_docking": "فشل التثبيت بالقاعدة",
-          "stop": "إيقاف",
-          "unknown": "غير معروف"
-        }
-      },
       "task_interrupt_reason": {
         "name": "سبب المقاطعة",
         "state": {
@@ -1759,8 +1676,14 @@
       "wheel_dirty_time_left": {
         "name": "الوقت المتبقي للعجلات"
       },
+      "dirty_water_channel_dirty_left": {
+        "name": "قناة الماء المتسخ"
+      },
       "next_cleaning": {
         "name": "Next cleaning"
+      },
+      "dirty_water_channel_dirty_time_left": {
+        "name": "Dirty Water Channel Time Left"
       }
     },
     "switch": {
@@ -1851,17 +1774,11 @@
       "collision_avoidance": {
         "name": "تجنب الاصطدام"
       },
-      "customized_carpet_cleaning": {
-        "name": "تنظيف مخصص"
-      },
       "customized_cleaning": {
         "name": "تنظيف مخصص"
       },
       "deep_cleaning": {
         "name": "تنظيف عميق"
-      },
-      "deep_mop_washing": {
-        "name": "غسيل عميق للممسحة"
       },
       "disable_voice_wake_up": {
         "name": "لا حاجة إلى كلمة تنبيه"
@@ -2222,26 +2139,6 @@
       },
       "off_peak_charging_start": {
         "name": "وقت بدء خارج الذروة"
-      },
-      "schedule_time": {
-        "name": "وقت البدء"
-      }
-    },
-    "input": {
-      "dnd_repeats": {
-        "name": "التكرار"
-      },
-      "map_custom_name": {
-        "name": "اسم الخريطة"
-      },
-      "schedule_repeats": {
-        "name": "التكرار"
-      },
-      "segment_custom_name": {
-        "name": "اسم الغرفة"
-      },
-      "shortcut_name": {
-        "name": "اسم الاختصار"
       }
     }
   },
@@ -2258,7 +2155,6 @@
         "cleanup_completed": "اكتمل التنظيف",
         "dust_collection_not_performed": "لن يتم تنفيذ مهمة جمع الغبار (التفريغ التلقائي)\nلن يقوم الروبوت بتنفيذ مهام التفريغ التلقائي خلال فترة عدم الإزعاج.",
         "resume_cleaning": "وضع استئناف التنظيف\nسيستأنف الروبوت مهام التنظيف غير المكتملة تلقائياً بعد شحن بطاريته إلى 80%.",
-        "resume_cleaning_not_performed": "الروبوت في فترة عدم الإزعاج\nسيستأنف الروبوت التنظيف بعد انتهاء فترة عدم الإزعاج.",
         "resume_cleaning_not_performed_with_time": "الروبوت في فترة عدم الإزعاج\nسيستأنف الروبوت التنظيف بعد انتهاء فترة عدم الإزعاج.\n## سيبدأ التنظيف خلال %hour% ساعة و %minute% دقيقة",
         "replace_map": "تم إنشاء خريطة جديدة\nيجب حفظ الخريطة أو تجاهلها قبل استخدامها.",
         "replace_multi_map": "تم إنشاء خريطة جديدة\nتم بلوغ الحد الأقصى لعدد الخرائط متعددة الطوابق التي يمكن حفظها. يجب استبدال خريطة أو تجاهلها قبل استخدامها.",
@@ -2424,6 +2320,10 @@
         "velocity": {
           "name": "السرعة",
           "description": "سرعة الحركة، من 100 (إلى الأمام) إلى -300 (إلى الخلف)."
+        },
+        "prompt": {
+          "name": "Voice prompt",
+          "description": "The robot says that it is being controlled remotely."
         }
       }
     },
@@ -2602,6 +2502,14 @@
         "mop_pressure": {
           "name": "ضغط الممسحة",
           "description": "ضغط الممسحة لكل غرفة (على الأجهزة المدعومة)."
+        },
+        "custom_mopping_route": {
+          "name": "Mopping route",
+          "description": "Mopping route for each room: -1 off, 0 standard, 1 intensive, 2 deep (on supported devices)."
+        },
+        "cleaning_route": {
+          "name": "Route",
+          "description": "Route for each room: 1 standard, 2 intensive, 3 deep, 4 quick (on supported devices)."
         }
       }
     },
@@ -2668,6 +2576,292 @@
         "repeats": {
           "name": "Repeats",
           "description": "Number of cleaning passes."
+        }
+      }
+    },
+    "update": {
+      "name": "Refresh map",
+      "description": "Refreshes the image of a map camera."
+    },
+    "vacuum_call_action": {
+      "name": "Call action",
+      "description": "Runs an action of the robot by its name (advanced use).",
+      "fields": {
+        "key": {
+          "name": "Action",
+          "description": "Name of the action, for example start_auto_empty."
+        },
+        "value": {
+          "name": "Value",
+          "description": "Value given to the action, if it takes one."
+        }
+      }
+    },
+    "vacuum_set_property": {
+      "name": "Set property",
+      "description": "Changes a setting of the robot by its name (advanced use).",
+      "fields": {
+        "key": {
+          "name": "Property",
+          "description": "Name of the setting, for example volume."
+        },
+        "value": {
+          "name": "Value",
+          "description": "New value."
+        },
+        "params": {
+          "name": "Parameters",
+          "description": "Further values, for a setting that takes several."
+        }
+      }
+    },
+    "vacuum_merge_segments": {
+      "name": "Merge rooms",
+      "description": "Merges two neighbouring rooms into one.",
+      "fields": {
+        "map_id": {
+          "name": "Map ID",
+          "description": "ID of the map (the selected one by default)."
+        },
+        "segments": {
+          "name": "Rooms",
+          "description": "IDs of the two rooms."
+        }
+      }
+    },
+    "vacuum_split_segments": {
+      "name": "Split room",
+      "description": "Splits a room in two along a line.",
+      "fields": {
+        "map_id": {
+          "name": "Map ID",
+          "description": "ID of the map (the selected one by default)."
+        },
+        "segment": {
+          "name": "Room",
+          "description": "ID of the room."
+        },
+        "line": {
+          "name": "Line",
+          "description": "Ends of the line: x1, y1, x2, y2, in millimetres."
+        }
+      }
+    },
+    "vacuum_set_restricted_zone": {
+      "name": "Set restricted zones",
+      "description": "Replaces the virtual walls, no-go zones and no-mop zones of the map. Lists left out are erased.",
+      "fields": {
+        "walls": {
+          "name": "Virtual walls",
+          "description": "List of lines: x1, y1, x2, y2, in millimetres."
+        },
+        "zones": {
+          "name": "No-go zones",
+          "description": "List of rectangles: x1, y1, x2, y2, in millimetres."
+        },
+        "no_mops": {
+          "name": "No-mop zones",
+          "description": "List of rectangles: x1, y1, x2, y2, in millimetres."
+        }
+      }
+    },
+    "vacuum_set_carpet_area": {
+      "name": "Set carpets",
+      "description": "Replaces the carpets added by hand and the detected ones to ignore. Lists left out are erased.",
+      "fields": {
+        "carpets": {
+          "name": "Carpets",
+          "description": "List of rectangles: x1, y1, x2, y2, in millimetres."
+        },
+        "deleted_carpets": {
+          "name": "Ignored carpets",
+          "description": "List of rectangles: x1, y1, x2, y2, in millimetres."
+        }
+      }
+    },
+    "vacuum_set_carpet_type": {
+      "name": "Set carpet type",
+      "description": "Sets the type of one or more carpets.",
+      "fields": {
+        "id": {
+          "name": "Carpets",
+          "description": "ID of the carpet, or list of IDs."
+        },
+        "object_type": {
+          "name": "Origin",
+          "description": "0: detected by the robot; 1: added by hand; 2: whole room (its ID is then the room's)."
+        },
+        "carpet_type": {
+          "name": "Type",
+          "description": "5: medium pile; 6: low pile; 7: carpet; 8: thin floor mat."
+        }
+      }
+    },
+    "vacuum_set_custom_carpet_cleaning": {
+      "name": "Set carpet cleaning",
+      "description": "Sets how one or more carpets are cleaned.",
+      "fields": {
+        "id": {
+          "name": "Carpets",
+          "description": "ID of the carpet, or list of IDs."
+        },
+        "object_type": {
+          "name": "Origin",
+          "description": "0: detected by the robot; 1: added by hand; 2: whole room (its ID is then the room's)."
+        },
+        "carpet_cleaning": {
+          "name": "Cleaning",
+          "description": "0: default; 1: avoid; 2: adapt; 3: remove the mop; 4: adapt without route; 5: vacuum and mop; 6: ignore; 7: cross."
+        },
+        "carpet_preferences": {
+          "name": "Options",
+          "description": "Options to turn on (on supported devices): clean_carpets_first, carpet_boost, intensive_carpet_cleaning, side_brush_carpet_rotate, lift_chassis_on_carpet."
+        }
+      }
+    },
+    "vacuum_set_threshold": {
+      "name": "Set thresholds",
+      "description": "Replaces the thresholds and ramps of the map. Lists left out are erased.",
+      "fields": {
+        "passable_thresholds": {
+          "name": "Passable thresholds",
+          "description": "List of lines: x1, y1, x2, y2, in millimetres."
+        },
+        "impassable_thresholds": {
+          "name": "Impassable thresholds",
+          "description": "List of lines: x1, y1, x2, y2, in millimetres."
+        },
+        "ramps": {
+          "name": "Ramps",
+          "description": "List of rectangles, then their angle: x1, y1, x2, y2, in millimetres, angle in degrees."
+        }
+      }
+    },
+    "vacuum_set_virtual_threshold": {
+      "name": "Set virtual thresholds",
+      "description": "Replaces the virtual thresholds of the map.",
+      "fields": {
+        "virtual_thresholds": {
+          "name": "Thresholds",
+          "description": "List of lines: x1, y1, x2, y2, in millimetres."
+        }
+      }
+    },
+    "vacuum_set_furniture": {
+      "name": "Set furniture",
+      "description": "Replaces the furniture of the map.",
+      "fields": {
+        "furnitures": {
+          "name": "Furniture",
+          "description": "List of items: ID (-1 for a new one), type, room, width, height, x and y of the centre, angle, scale, resized (0 or 1), changed (0 or 1). Lengths in millimetres, angle in degrees."
+        }
+      }
+    },
+    "vacuum_set_curtain": {
+      "name": "Set curtains",
+      "description": "Replaces the curtains of the map.",
+      "fields": {
+        "curtains": {
+          "name": "Curtains",
+          "description": "List of lines: x1, y1, x2, y2, in millimetres."
+        }
+      }
+    },
+    "vacuum_set_predefined_points": {
+      "name": "Set saved points",
+      "description": "Replaces the saved points of the map, where the robot can be sent (robots with a camera).",
+      "fields": {
+        "points": {
+          "name": "Points",
+          "description": "List of points: x, y, in millimetres (20 at most)."
+        }
+      }
+    },
+    "vacuum_set_router_position": {
+      "name": "Set router position",
+      "description": "Places the Wi-Fi router on the map.",
+      "fields": {
+        "x": {
+          "name": "X",
+          "description": "X coordinate, in millimetres."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Y coordinate, in millimetres."
+        }
+      }
+    },
+    "vacuum_set_walls": {
+      "name": "Set walls and doors",
+      "description": "Moves the walls and doors of the map (on supported devices). Their number does not change.",
+      "fields": {
+        "walls": {
+          "name": "Walls",
+          "description": "For each room ID, all its walls: ends (x1, y1, x2, y2), original ends, type, x, y."
+        },
+        "doors": {
+          "name": "Doors",
+          "description": "All the doors: ends (x1, y1, x2, y2), original ends, type, ID, state."
+        },
+        "map_id": {
+          "name": "Map ID",
+          "description": "ID of the map (the selected one by default)."
+        }
+      }
+    },
+    "vacuum_set_segment_type": {
+      "name": "Set room type",
+      "description": "Sets the type of the rooms, which also names them.",
+      "fields": {
+        "type": {
+          "name": "Types",
+          "description": "For each room ID: type, number, name. Types: 0 custom name, 1 living room, 2 primary bedroom, 3 study, 4 kitchen, 5 dining hall, 6 bathroom, 7 balcony, 8 corridor, 9 utility room, 10 closet, 11 meeting room, 12 office, 13 fitness area, 14 recreation area, 15 secondary bedroom."
+        },
+        "map_id": {
+          "name": "Map ID",
+          "description": "ID of the map (the selected one by default)."
+        }
+      }
+    },
+    "vacuum_set_hidden_segments": {
+      "name": "Hide rooms",
+      "description": "Hides rooms of the map. Rooms left out are shown again.",
+      "fields": {
+        "segments": {
+          "name": "Rooms",
+          "description": "IDs of the rooms to hide."
+        },
+        "map_id": {
+          "name": "Map ID",
+          "description": "ID of the map (the selected one by default)."
+        }
+      }
+    },
+    "vacuum_set_floor_material": {
+      "name": "Set floor type",
+      "description": "Sets the floor of the rooms. Rooms left out go back to “Not set”.",
+      "fields": {
+        "material": {
+          "name": "Floors",
+          "description": "For each room ID: floor (1 wood, 2 tile, 5 medium pile carpet, 6 low pile carpet, 7 carpet) and board direction (0 or 90)."
+        },
+        "map_id": {
+          "name": "Map ID",
+          "description": "ID of the map (the selected one by default)."
+        }
+      }
+    },
+    "vacuum_set_mop_type": {
+      "name": "Set room mop",
+      "description": "Sets the mop used in each room (stations that change mops themselves).",
+      "fields": {
+        "mop_type": {
+          "name": "Mops",
+          "description": "For each room ID: A, B or C."
+        },
+        "map_id": {
+          "name": "Map ID",
+          "description": "ID of the map (the selected one by default)."
         }
       }
     }
@@ -2822,6 +3016,12 @@
     },
     "zone_offline": {
       "message": "The robot can't be reached: no zone was started."
+    },
+    "rooms_other_floor": {
+      "message": "The rooms to clean are on another floor than the one selected on the robot."
+    },
+    "rooms_floor_unknown": {
+      "message": "The robot's floor is not known (map not received yet, or a new map is waiting for a decision): no room was started."
     }
   }
 }

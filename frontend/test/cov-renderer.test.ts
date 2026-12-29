@@ -132,12 +132,7 @@ const palette: Palette = {
   carpet: "#777777",
   rooms: ["#880000", "#008800", "#000088"],
   selected: "#aaaaaa",
-  primary: "#bbbbbb",
-  error: "#cccccc",
-  info: "#dddddd",
   path: "#eeeeee",
-  text: "#000000",
-  background: "#ffffff",
 };
 
 /** Couleur telle que relue dans un putImageData (opaque). */

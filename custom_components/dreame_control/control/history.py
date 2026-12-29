@@ -24,6 +24,10 @@ Restrictions = dict[str, list[list[int]]]
 # Marqueur des instantanés dont map_id est une clé d'étage (voir async_add).
 FLOOR_KEY = "floor_key"
 
+# Marqueur des instantanés d'une carte à zones en biais : n'en reste que le rectangle droit, le seul que
+# le robot accepte de Home Assistant. L'interface le dit avant de restaurer.
+ANGLED = "angled"
+
 
 def _rect(area) -> list[int]:
     xs = [area.x0, area.x1, area.x2, area.x3]
@@ -43,6 +47,11 @@ def current_restrictions(device) -> Restrictions | None:
         "zones": [_rect(a) for a in (map_data.no_go_areas or [])],
         "no_mops": [_rect(a) for a in (map_data.no_mopping_areas or [])],
     }
+
+
+def has_angled_zones(device) -> bool:
+    map_data = device.status.current_map
+    return any(area.angle for area in (*(map_data.no_go_areas or []), *(map_data.no_mopping_areas or [])))
 
 
 class History:
@@ -69,7 +78,7 @@ class History:
     async def async_get(self, snapshot_id: str) -> dict[str, Any] | None:
         return next((s for s in await self._load() if s["id"] == snapshot_id), None)
 
-    async def async_add(self, map_id: int | None, data: Restrictions, reason: str) -> None:
+    async def async_add(self, map_id: int | None, data: Restrictions, reason: str, *, angled: bool = False) -> None:
         items = await self._load()
         # Inutile d'empiler deux fois le même état.
         if items and items[0]["data"] == data and items[0]["map_id"] == map_id:
@@ -86,6 +95,7 @@ class History:
                 FLOOR_KEY: True,
                 "reason": reason,
                 "data": data,
+                **({ANGLED: True} if angled else {}),
             },
         )
         del items[MAX_SNAPSHOTS:]

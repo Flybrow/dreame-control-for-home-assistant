@@ -27,7 +27,7 @@ const corners = (f: CleaningZone): Quad => {
 };
 
 /** Zone de nettoyage nommée, en forme éditable : son identifiant est celui de la forme. */
-export const cleaningZoneShape = (z: CleaningZone): Shape => ({
+const cleaningZoneShape = (z: CleaningZone): Shape => ({
   id: z.id,
   kind: "rect",
   style: "cleaning-zone",
@@ -68,7 +68,7 @@ const furnituresOf = (shapes: Shape[]) =>
     });
 
 /** Zones de nettoyage nommées : centre, taille et angle (mm, degrés), nom affiché ou non. */
-export const cleaningZonesOf = (shapes: readonly Shape[]): CleaningZone[] =>
+const cleaningZonesOf = (shapes: readonly Shape[]): CleaningZone[] =>
   shapes
     .filter((s) => s.style === "cleaning-zone")
     .map((s) => {

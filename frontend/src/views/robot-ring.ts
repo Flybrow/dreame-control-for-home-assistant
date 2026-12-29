@@ -2,7 +2,8 @@
 // batterie ; l'anneau tourne pendant le nettoyage et pulse pendant la charge.
 
 import { LitElement, css, html, nothing, svg } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { property } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 
 const R = 46;
 const CIRC = 2 * Math.PI * R;

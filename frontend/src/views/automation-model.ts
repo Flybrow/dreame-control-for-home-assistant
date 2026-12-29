@@ -79,6 +79,12 @@ export const knownFloorsOf = (vacuum?: { attributes: Record<string, unknown> }):
 /** Identifiant d'automatisation sûr (inséré dans une URL de l'API). */
 export const isSafeId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9_]+$/.test(id);
 
+/** Début des identifiants donnés par Dreame Control aux programmations qu'il crée. */
+export const OWN_ID = "dreame_control_";
+
+/** Identifiant d'une programmation créée par Dreame Control (Planning), pas d'une automatisation de l'utilisateur. */
+export const isOwnId = (id: unknown): id is string => typeof id === "string" && id.startsWith(OWN_ID);
+
 export type Presence = "any" | "skip" | "wait";
 
 /** Programmation telle que l'éditeur simple la représente. */
@@ -154,7 +160,6 @@ export interface RobotAutomation {
   id?: string;
   name: string;
   enabled: boolean;
-  lastTriggered?: string;
   config?: Record<string, any>;
   /** Défini si l'automatisation suit le modèle de l'éditeur simple. */
   simple?: SimpleSchedule;

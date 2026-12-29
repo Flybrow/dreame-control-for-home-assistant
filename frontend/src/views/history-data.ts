@@ -73,12 +73,12 @@ const leadingNumber = (text: string): number => {
 };
 
 export const minutesOf = (e: HistoryEntry): number => leadingNumber(e.duration);
-export const areaOf = (e: HistoryEntry): number => leadingNumber(e.area);
+const areaOf = (e: HistoryEntry): number => leadingNumber(e.area);
 
 /** Départ annulé tout de suite : ni durée ni surface, et pas terminé. */
 export const isCancelled = (e: HistoryEntry): boolean => e.completed !== true && minutesOf(e) === 0 && areaOf(e) === 0;
 
-export interface DayGroup {
+interface DayGroup {
   /** Jour (dans le fuseau de l'utilisateur), identique pour toutes ses entrées. */
   key: string;
   entries: HistoryEntry[];
@@ -96,7 +96,7 @@ export const groupByDay = (entries: readonly HistoryEntry[], dayOf: (ts: number)
   return groups;
 };
 
-export interface Summary {
+interface Summary {
   count: number;
   minutes: number;
   area: number;

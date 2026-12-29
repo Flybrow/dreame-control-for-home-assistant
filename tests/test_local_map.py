@@ -1,7 +1,12 @@
 """Ajouts de carte gardés par HA (image de fond, zones de nettoyage) : lecture pour tous, modification par
 les administrateurs, images remplacées supprimées, cartes ouvertes prévenues."""
 
+from io import BytesIO
+
+from aiohttp.web_request import FileField
+from homeassistant.components.image_upload import ImageStorageCollection
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from PIL import Image
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dreame_control.const import DOMAIN
@@ -14,7 +19,7 @@ TABLE = {**SOFA, "id": "d4e5f6", "name": "Table"}
 
 
 class FakeImages:
-    """Collection image_upload réduite à ce que le module utilise."""
+    """Collection image_upload réduite à ce que le module utilise (la vraie : test suivant)."""
 
     def __init__(self, *ids: str) -> None:
         self.data = {i: {"id": i, "name": f"dreame_control_plan_{i[0]}.png"} for i in ids}
@@ -44,6 +49,25 @@ def zones(entry_id: str, value, floor: int = 3) -> dict:
 
 def set_background(entry_id: str, floor: int, value, msg_id: int) -> dict:
     return {"id": msg_id, "type": "dreame_control/local_map/background", "entry_id": entry_id, "floor": floor, "background": value}
+
+
+async def test_images_are_found_and_deleted_in_the_real_collection(hass, hass_storage, tmp_path):
+    """Vraie collection d'images de Home Assistant, sans aide publique pour y chercher ou y supprimer depuis
+    une intégration : si elle change, ce test le dit (sinon les fonds de carte ne partiraient plus, sans erreur)."""
+    hass.data[local_map_api.IMAGE_UPLOAD] = images = ImageStorageCollection(hass, tmp_path)
+    await images.async_load()
+    ids = []
+    for name in ("dreame_control_plan.png", "profil.png"):
+        content = BytesIO()
+        Image.new("RGB", (2, 2)).save(content, "PNG")
+        content.seek(0)
+        ids.append((await images.async_create_item({"file": FileField("file", name, content, "image/png", {})}))["id"])
+    ours, other = ids
+    assert local_map_api.image_exists(hass, ours) and not local_map_api.image_exists(hass, other)
+    for image_id in ids:
+        await local_map_api.async_delete_image(hass, image_id)
+    await hass.async_block_till_done()
+    assert [path.name for path in tmp_path.iterdir()] == [other]
 
 
 async def test_subscribe_then_set_and_replace(hass, hass_ws_client):
@@ -232,11 +256,18 @@ async def test_image_used_by_another_robot_is_kept(hass):
     assert images.deleted == [IMG_A]
 
 
+def _connection(**senders):
+    """Connexion factice d'un utilisateur qui voit toutes les entités."""
+    from types import SimpleNamespace
+
+    user = SimpleNamespace(permissions=SimpleNamespace(access_all_entities=lambda _policy: True))
+    return SimpleNamespace(user=user, subscriptions={}, **senders)
+
+
 async def test_subscription_closed_during_first_load_leaves_no_listener(hass):
     """Connexion fermée pendant le premier chargement : HA retire alors les abonnements
     inscrits ; celui-ci doit déjà l'être (sinon son écoute resterait pour toujours)."""
     import asyncio
-    from types import SimpleNamespace
 
     entry_id, _images = await setup(hass)
     local = local_map_api.get_local_map(hass, entry_id)
@@ -249,7 +280,7 @@ async def test_subscription_closed_during_first_load_leaves_no_listener(hass):
 
     local.async_floors = slow_floors
     sent = []
-    connection = SimpleNamespace(subscriptions={}, send_result=lambda *a: sent.append(a), send_message=sent.append, send_error=sent.append)
+    connection = _connection(send_result=lambda *a: sent.append(a), send_message=sent.append, send_error=sent.append)
     task = hass.async_create_task(
         local_map_api.ws_subscribe.__wrapped__(hass, connection, {"id": 7, "type": "dreame_control/local_map/subscribe", "entry_id": entry_id})
     )
@@ -267,8 +298,6 @@ async def test_subscription_closed_during_first_load_leaves_no_listener(hass):
 
 async def test_unreadable_storage_leaves_no_listener(hass):
     """Ajouts illisibles : le client reçoit une erreur, et aucune écoute ne reste inscrite."""
-    from types import SimpleNamespace
-
     import pytest
 
     entry_id, _images = await setup(hass)
@@ -278,7 +307,7 @@ async def test_unreadable_storage_leaves_no_listener(hass):
         raise ValueError("fichier illisible")
 
     local.async_floors = broken
-    connection = SimpleNamespace(subscriptions={}, send_result=lambda *a: None, send_message=lambda *a: None, send_error=lambda *a: None)
+    connection = _connection(send_result=lambda *a: None, send_message=lambda *a: None, send_error=lambda *a: None)
     with pytest.raises(ValueError):
         await local_map_api.ws_subscribe.__wrapped__(hass, connection, {"id": 8, "type": "dreame_control/local_map/subscribe", "entry_id": entry_id})
     assert connection.subscriptions == {}

@@ -124,6 +124,16 @@ describe("presenceCandidates and presentNow", () => {
     expect(presenceCandidates(hass).map((c) => c.id)).toEqual(["person.alex", "person.sam", "device_tracker.phone", "binary_sensor.salon_presence"]);
   });
 
+  it("keeps the same sorted list until an entity appears, disappears or is renamed (states change several times a second)", () => {
+    const first = presenceCandidates(hass);
+    const moved = { ...hass, states: { ...hass.states, "person.sam": { ...hass.states["person.sam"], state: "home" } } } as typeof hass;
+    expect(presenceCandidates(moved)).toBe(first);
+    const renamed = { ...hass, states: { ...hass.states, "person.sam": { ...hass.states["person.sam"], attributes: { friendly_name: "Aaron" } } } } as typeof hass;
+    expect(presenceCandidates(renamed).map((c) => c.name)).toEqual(["Aaron", "Alex", "Phone", "Salon"]);
+    const others = Object.fromEntries(Object.entries(hass.states).filter(([id]) => id !== "person.alex"));
+    expect(presenceCandidates({ ...hass, states: others } as typeof hass).map((c) => c.name)).toEqual(["Sam", "Phone", "Salon"]);
+  });
+
   it("names who is home (Home zone) or which chosen entity shows a presence", () => {
     expect(presentNow(hass, [])).toEqual(["Alex"]);
     expect(presentNow(hass, ["person.sam", "binary_sensor.salon_presence"])).toEqual([]);

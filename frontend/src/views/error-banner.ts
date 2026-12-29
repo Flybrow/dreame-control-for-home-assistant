@@ -2,7 +2,8 @@
 // traduite par l'intégration, l'illustration de la solution et les actions utiles.
 
 import { css, html, nothing } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
+import { property, state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { callVacuum, errorDetails, vacuumEntityOf, type DeviceInfo } from "../api";
 import type { HassEntity } from "../ha-types";
 import { icon, mdiAlertCircle, mdiChevronDown, mdiChevronUp } from "../icons";
@@ -10,8 +11,6 @@ import { canResume, isDocked } from "./vacuum-actions";
 import { DcElement } from "./dc-element";
 
 interface ErrorInfo {
-  code: number;
-  name: string;
   image: string | null;
 }
 

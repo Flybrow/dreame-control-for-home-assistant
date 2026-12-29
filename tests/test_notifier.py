@@ -395,6 +395,25 @@ async def test_consumable_alerts_off_marks_without_sending(hass, hass_storage):
     notifier.stop()
 
 
+async def test_consumable_worn_before_a_phone_is_chosen(hass):
+    """Pièce déjà usée à l'installation, téléphone choisi ensuite dans les réglages : elle était
+    notée « prévenue » alors que personne ne l'était, et l'alerte n'arrivait jamais."""
+    notify = async_mock_service(hass, "notify", "mobile_app_phone")
+    notifier, listeners = await _setup(hass)
+    notifier._settings.data.update({"notify_targets": [], "todo_entity": None})
+    hass.states.async_set("sensor.robot_filter", "3", {"friendly_name": "Filtre", "unit_of_measurement": "%"})
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert notifier._settings.notified == set()
+    notifier._settings.data["notify_targets"] = ["mobile_app_phone"]
+    for value in ("3", "2"):
+        hass.states.async_set("sensor.robot_filter", value, {"friendly_name": "Filtre", "unit_of_measurement": "%"})
+        listeners[0]()
+        await hass.async_block_till_done()
+    assert len(notify) == 1
+    notifier.stop()
+
+
 async def test_action_ignored_without_vacuum_entity(hass):
     """Bouton de notification d'un appareil sans entité aspirateur (retirée) : rien n'est lancé."""
     from custom_components.dreame_control.control.notifier import ACTION_PREFIX, EVENT_ACTION

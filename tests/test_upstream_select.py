@@ -24,6 +24,7 @@ class Coordinator(DreameVacuumDataUpdateCoordinator):
     def __init__(self, hass, device):
         self._device = device
         self._available = True
+        self._rooms, self._rooms_checked = {}, set()
         DataUpdateCoordinator.__init__(self, hass, LOGGER, name="essai", config_entry=None)
 
 
@@ -49,6 +50,7 @@ def _setting(hass, device, by_room):
         entity = DreameVacuumSelectEntity(coordinator, copy.copy(description))
     entity.hass = hass
     entity.async_write_ha_state = lambda: None
+    coordinator.async_add_listener(entity._handle_coordinator_update)
     return entity
 
 
@@ -60,11 +62,11 @@ def test_choice_is_accepted_as_soon_as_the_setting_is_usable(hass, device, by_ro
     for _ in range(2):  # à la création, puis après un relevé
         assert not entity.available
         assert "turbo" in entity.options and "unavailable" not in entity.options
-        entity._handle_coordinator_update()
+        entity.coordinator.async_update_listeners()
     device.data[P.CUSTOMIZED_CLEANING.value] = int(by_room)
     assert entity.available
     entity._valid_option_or_raise("turbo")  # ce que HA vérifie avant d'envoyer le choix
-    entity._handle_coordinator_update()
+    entity.coordinator.async_update_listeners()
     assert entity.current_option in entity.options
 
 
@@ -74,7 +76,7 @@ def test_choices_survive_a_disconnected_robot(hass, device, by_room):
     entity = _setting(hass, device, by_room)
     known = list(entity.options)
     device._protocol.connected = False
-    entity._handle_coordinator_update()
+    entity.coordinator.async_update_listeners()
     assert not entity.available and entity.options == known
 
 
@@ -82,7 +84,7 @@ def test_room_that_no_longer_exists_has_no_choice(hass, device):
     device.data[P.CUSTOMIZED_CLEANING.value] = 1
     entity = _setting(hass, device, True)
     device.status.current_map.segments = {}
-    entity._handle_coordinator_update()
+    entity.coordinator.async_update_listeners()
     assert entity.options == ["unavailable"]
 
 

@@ -11,11 +11,12 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
 from ..const import CONF_ICON_SET
-from . import editor_api, maps_api, migration, robot_schedules, schedules_api
+from . import editor_api, maps_api, migration, robot_schedules
 from .const import DATA_STREAMS
-from .devices import DeviceNotFound, describe_devices, get_coordinator
+from .devices import DeviceNotFound, describe_devices, may_read, readable_coordinator
 from .map_stream import RELOAD, async_subscribe, build_payload
 from .native_map import NoMapCamera, async_subscribe_native
+from .settings import DEFAULTS, get_settings
 from .ws_util import error_text, log_failure, send_unknown_device, ws_guard
 
 ERR_NOT_FOUND = "not_found"
@@ -31,35 +32,36 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     editor_api.register(hass)
     maps_api.register(hass)
     migration.register(hass)
-    schedules_api.register(hass)
     robot_schedules.register(hass)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/devices"})
 @callback
 def ws_devices(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    connection.send_result(msg["id"], describe_devices(hass))
+    """Appareils que l'utilisateur peut voir, avec le seuil d'usure choisi pour chacun : les autres
+    réglages sont réservés aux administrateurs, mais tous voient les consommables à remplacer."""
+    devices = [d for d in describe_devices(hass) if may_read(hass, connection.user, d["entry_id"])]
+    for device in devices:
+        settings = get_settings(hass, device["entry_id"])
+        device["wear_threshold"] = (settings.data if settings else DEFAULTS)["consumable_threshold"]
+    connection.send_result(msg["id"], devices)
 
 
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "dreame_control/map/subscribe",
         vol.Required("entry_id"): str,
-        vol.Optional("map_index", default=0): vol.All(int, vol.Range(min=0)),
+        # Envoyé (toujours 0) par une page ouverte avant la 1.7.3 : ignoré.
+        vol.Remove("map_index"): object,
     }
 )
 @callback
 def ws_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Carte en direct (envoyée quand elle change)."""
     try:
-        coordinator = get_coordinator(hass, msg["entry_id"])
+        coordinator = readable_coordinator(hass, connection, msg["entry_id"])
     except DeviceNotFound:
         send_unknown_device(connection, msg["id"])
-        return
-
-    msg_id = msg["id"]
-    if msg["map_index"] and not _map_exists(coordinator.device, msg["map_index"]):
-        # Sinon l'abonnement serait accepté mais n'enverrait jamais rien.
-        connection.send_error(msg_id, ERR_NOT_FOUND, "Unknown map")
         return
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
@@ -67,7 +69,7 @@ def ws_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         hass,
         connection,
         msg,
-        lambda send: async_subscribe(hass, msg["entry_id"], coordinator, msg["map_index"], icon_set, send),
+        lambda send: async_subscribe(hass, msg["entry_id"], coordinator, icon_set, send),
     )
 
 
@@ -78,7 +80,7 @@ def ws_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveConnec
 def ws_subscribe_native(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Image native de la carte en direct, sans robot ni trajet (envoyée quand elle change)."""
     try:
-        coordinator = get_coordinator(hass, msg["entry_id"])
+        coordinator = readable_coordinator(hass, connection, msg["entry_id"])
     except DeviceNotFound:
         send_unknown_device(connection, msg["id"])
         return
@@ -149,7 +151,7 @@ def _open_stream(
 @ws_guard
 async def ws_history_map(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Carte d'un nettoyage passé (1 = le plus récent), avec son trajet."""
-    coordinator = get_coordinator(hass, msg["entry_id"])
+    coordinator = readable_coordinator(hass, connection, msg["entry_id"])
     device = coordinator.device
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
@@ -197,29 +199,13 @@ def history_index(device, index: int, ts: float | None) -> int | None:
     return None
 
 
-def _map_exists(device, map_index: int) -> bool:
-    """Carte n° `map_index` (1, 2…) connue de l'appareil (même règle que le flux de carte)."""
-    try:
-        return device.get_map(map_index) is not None
-    except Exception:  # noqa: BLE001 - carte illisible = inexistante pour l'abonnement
-        return False
-
-
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/error", vol.Required("entry_id"): str})
 @callback
 def ws_error_info(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Erreur en cours : code, nom et illustration de la solution (PNG base64)."""
+    """Erreur en cours : illustration de la solution (PNG base64), s'il y en a une."""
     try:
-        status = get_coordinator(hass, msg["entry_id"]).device.status
+        status = readable_coordinator(hass, connection, msg["entry_id"]).device.status
     except DeviceNotFound:
         send_unknown_device(connection, msg["id"])
         return
-    error = status.error
-    connection.send_result(
-        msg["id"],
-        {
-            "code": int(error.value) if error is not None else 0,
-            "name": status.error_name,
-            "image": status.error_image,
-        },
-    )
+    connection.send_result(msg["id"], {"image": status.error_image})

@@ -1,14 +1,15 @@
-// Lecture des automatisations du robot : droits (non-administrateur) et provenance
-// (fichier de l'éditeur de HA ou paquet YAML).
+// Lecture des automatisations du robot : droits (non-administrateur), provenance (fichier de
+// l'éditeur de HA ou paquet YAML) et nombre de lectures du fichier.
 
 import { describe, expect, it } from "vitest";
 import type { DeviceInfo } from "../src/api";
 import type { HomeAssistant } from "../src/ha-types";
-import { buildConfig, listRobotAutomations, newSchedule, readAutomationConfig } from "../src/views/automations";
+import { buildConfig, listAllAutomations, listRobotAutomations, newSchedule } from "../src/views/automations";
 
 const config = buildConfig({ ...newSchedule(), name: "Matin" }, { vacuum: "vacuum.robot" }, "dreame_control_a", "Robot");
 
-const fakeHass = (opts: { admin: boolean; inFile: boolean; failure?: unknown }) => {
+/** `loaded` : configuration chargée par l'entité, si elle diffère de celle du fichier. */
+const fakeHass = (opts: { admin: boolean; inFile: boolean; failure?: unknown; loaded?: Record<string, unknown> }) => {
   const calls: string[] = [];
   const hass = {
     user: { is_admin: opts.admin },
@@ -26,11 +27,8 @@ const fakeHass = (opts: { admin: boolean; inFile: boolean; failure?: unknown }) 
       // Comme HA : automation/config est réservé aux administrateurs.
       if (msg.type === "automation/config") {
         if (!opts.admin) throw { code: "unauthorized", message: "Unauthorized" };
-        return { config };
+        return { config: opts.loaded ?? config };
       }
-      // Lecture seule, ouverte à tous : automatisations liées au robot (serveur Dreame Control).
-      if (msg.type === "dreame_control/schedules/list" && msg.entry_id === "e")
-        return { automations: [{ entity_id: "automation.matin", id: "dreame_control_a", name: "Matin", config }] };
       throw new Error(`inattendu : ${msg.type}`);
     },
   } as unknown as HomeAssistant;
@@ -42,13 +40,10 @@ const device = { entry_id: "e", device_ids: ["d"], entities: {} } as unknown as 
 describe("lecture des automatisations", () => {
   it("non-administrateur : jamais l'API REST réservée (chaque 401 = connexion ratée pour HA)", async () => {
     const { hass, calls } = fakeHass({ admin: false, inFile: true });
-    await readAutomationConfig(hass, "automation.matin");
-    const items = await listRobotAutomations(hass, device);
-    expect(calls.some((c) => c.startsWith("GET "))).toBe(false);
     // Configuration des automatisations réservée aux administrateurs (comme dans HA) : aucune
     // commande, liste vide (le prochain départ vient du capteur « Prochain nettoyage »).
-    expect(calls.some((c) => c.includes("schedules/list"))).toBe(false);
-    expect(items).toEqual([]);
+    expect(await listRobotAutomations(hass, device)).toEqual([]);
+    expect(calls).toEqual([]);
   });
 
   it("administrateur : lue dans le fichier de l'éditeur, modifiable par l'éditeur simple", async () => {
@@ -72,5 +67,27 @@ describe("lecture des automatisations", () => {
       expect(item.config).toEqual(config);
       expect(item.simple?.name).toBe("Matin");
     }
+  });
+
+  it("juste après un enregistrement (HA n'a pas encore rechargé) : la version du fichier l'emporte", async () => {
+    const old = buildConfig({ ...newSchedule(), name: "Ancien nom" }, { vacuum: "vacuum.robot" }, "dreame_control_a", "Robot");
+    const { hass } = fakeHass({ admin: true, inFile: true, loaded: old });
+    const [item] = await listRobotAutomations(hass, device);
+    expect(item.simple?.name).toBe("Matin");
+  });
+
+  it("automatisation personnalisée : le fichier, que HA relit en entier à chaque demande, n'est pas lu", async () => {
+    const custom = { id: "dreame_control_a", alias: "À moi", triggers: [{ trigger: "sun", event: "sunset" }], actions: [{ action: "vacuum.start", target: { entity_id: "vacuum.robot" } }] };
+    const { hass, calls } = fakeHass({ admin: true, inFile: true, loaded: custom });
+    const [item] = await listRobotAutomations(hass, device);
+    expect(item).toMatchObject({ id: "dreame_control_a", name: "Matin", config: custom });
+    expect(item.simple ?? item.editable).toBeUndefined();
+    expect(calls).toEqual(["WS search/related", "WS automation/config"]);
+  });
+
+  it("toutes les automatisations de HA (bascule) : configurations chargées seulement, aucun fichier lu", async () => {
+    const { hass, calls } = fakeHass({ admin: true, inFile: true });
+    expect(await listAllAutomations(hass)).toEqual([{ id: "dreame_control_a", name: "Matin", config }]);
+    expect(calls).toEqual(["WS automation/config"]);
   });
 });

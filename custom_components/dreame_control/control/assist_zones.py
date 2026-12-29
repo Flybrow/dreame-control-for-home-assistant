@@ -3,7 +3,7 @@
 
 Le mot « zone » est obligatoire : une zone ne prend jamais une phrase de pièce ni une
 autre intention de HA. Comme pour les pièces, les phrases ne reconnaissent que les noms
-connus (réenregistrées quand les zones changent) ; une zone par phrase.
+connus (réinscrites quand les zones changent) ; une zone par phrase.
 """
 
 from __future__ import annotations
@@ -11,17 +11,14 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED
-from homeassistant.const import EVENT_STATE_CHANGED
-from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, callback
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from ..const import DOMAIN, LOGGER
-from .assist import ROOM_REPEATS, ROOM_VERBS, _parse_rooms, name_alternatives, rooms_text, sentences_compile
+from ..const import LOGGER
+from .assist import ROOM_REPEATS, ROOM_VERBS, _parse_rooms, exposed_vacuum, name_alternatives, rooms_text
 from .cleaning_zones import async_clean_zones, find_zone, iter_zones
 from .devices import loaded_coordinators
-from .local_map import SIGNAL_ANY_UPDATED, get_local_map
+from .local_map import get_local_map
 from .ws_util import error_text
 
 ZONE_ANSWERS = {
@@ -75,7 +72,9 @@ def zone_request(sentence: str) -> tuple[list[str], int]:
 
 
 async def _device_floors(hass: HomeAssistant) -> dict[str, dict[str, dict[str, Any]]]:
-    return {entry_id: await get_local_map(hass, entry_id).async_floors() for entry_id in loaded_coordinators(hass)}
+    """Zones de chaque robot chargé et exposé à Assist, par étage."""
+    robots = [entry_id for entry_id in loaded_coordinators(hass) if exposed_vacuum(hass, entry_id)]
+    return {entry_id: await get_local_map(hass, entry_id).async_floors() for entry_id in robots}
 
 
 async def known_zone_names(hass: HomeAssistant) -> set[str]:
@@ -104,79 +103,3 @@ async def zones_reply(hass: HomeAssistant, sentence: str, answers: dict[str, str
         LOGGER.warning("Dreame Control : commande vocale de zone en échec : %s", err)
         return answers["failed"].format(error=error_text(err))
     return answers["zone"].format(zone=zone["name"])
-
-
-def async_setup_zone_sentences(hass: HomeAssistant, manager, lang_of) -> CALLBACK_TYPE:
-    """Phrases de zones inscrites auprès du gestionnaire de conversation, tenues à jour."""
-    state: dict[str, Any] = {"names": frozenset(), "unsub": None, "running": False, "again": False, "failed": False}
-
-    async def on_zone(user_input, result) -> str | None:
-        return await zones_reply(hass, str(user_input.text), ZONE_ANSWERS[lang_of(user_input)], getattr(user_input, "context", None))
-
-    async def refresh() -> None:
-        names = frozenset(await known_zone_names(hass))
-        if names == state["names"]:
-            return
-        if state["unsub"]:
-            state["unsub"]()
-            state["unsub"] = None
-        state["names"] = names
-        if (sentences := zone_sentences(set(names))) and sentences_compile(sentences):
-            state["unsub"] = manager.register_trigger(sentences, on_zone)
-
-    async def run() -> None:
-        """Un seul calcul à la fois ; une demande pendant le calcul en relance un seul après.
-        Échec (zones illisibles) : journalisé une fois, pas à chaque demande."""
-        state["running"] = True
-        try:
-            while True:
-                state["again"] = False
-                try:
-                    await refresh()
-                    state["failed"] = False
-                except Exception:  # noqa: BLE001 - les commandes vocales des pièces restent
-                    if not state["failed"]:
-                        LOGGER.exception("Dreame Control : phrases Assist des zones non mises à jour")
-                    state["failed"] = True
-                if not state["again"]:
-                    return
-        finally:
-            state["running"] = False
-
-    @callback
-    def schedule(*_args) -> None:
-        if state["running"]:
-            state["again"] = True
-            return
-        hass.async_create_task(run())
-
-    @callback
-    def vacuum_added_or_removed(event_data) -> bool:
-        # Appareil chargé, rechargé ou retiré : son aspirateur apparaît ou disparaît. Les autres
-        # changements d'état (toutes les quelques secondes en nettoyage) ne changent pas les zones.
-        return str(event_data.get("entity_id", "")).startswith("vacuum.") and (
-            event_data.get("old_state") is None or event_data.get("new_state") is None
-        )
-
-    @callback
-    def entry_changed(_change, entry) -> None:
-        # Appareil chargé ou déchargé (démarrage, rechargement) : ses zones ne sont lisibles
-        # qu'une fois l'entrée « chargée », après l'apparition de son aspirateur.
-        if getattr(entry, "domain", None) == DOMAIN:
-            schedule()
-
-    unsubs = [
-        async_dispatcher_connect(hass, SIGNAL_ANY_UPDATED, schedule),
-        async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, entry_changed),
-        hass.bus.async_listen(EVENT_STATE_CHANGED, schedule, event_filter=vacuum_added_or_removed),
-    ]
-    schedule()
-
-    def unregister() -> None:
-        for unsub in unsubs:
-            unsub()
-        if state["unsub"]:
-            state["unsub"]()
-            state["unsub"] = None
-
-    return unregister

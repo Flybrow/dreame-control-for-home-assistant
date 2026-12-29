@@ -6,7 +6,8 @@
 //   versions précédentes des zones (editor-snapshots.ts).
 
 import { html, nothing, type TemplateResult } from "lit";
-import { customElement, query, state } from "lit/decorators.js";
+import { query, state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { errorCode, errorText, isAdmin, isDisplayedFloorSelected, listHistory, type MapObjects, restoreSnapshot, type RoomSetting, saveMapObjects, saveRestrictions, saveRoomSetting, setCleaningZones, type Snapshot } from "../api";
 import { icon, mdiContentSave, mdiHistory, mdiPlus, mdiUndo } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
@@ -374,6 +375,9 @@ export class DcEditorSection extends SectionBase {
     if (!this.hass || !this.device) return;
     // Remplace toutes les zones et tous les murs du robot : toujours confirmé, comme une carte.
     if (!confirm(this.t(this._dirty ? "restore_discard_confirm" : "restore_zones_confirm"))) return;
+    // Zones en biais, de cette version ou de la carte (toute la liste est réécrite) : elles deviennent droites.
+    const straightened = snapshot.angled ? "restore_angled_confirm" : this.model?.angledZones ? "angled_zones_confirm" : undefined;
+    if (straightened && !confirm(this.t(straightened))) return;
     const mapId = this._mapId;
     let confirmed = true;
     const ok = await this._act(async () => {

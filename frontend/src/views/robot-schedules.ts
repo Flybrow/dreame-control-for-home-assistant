@@ -6,7 +6,6 @@
 
 import { DOMAIN, type DeviceInfo } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
-import { nextAt } from "./automations";
 import { ALL_DAYS } from "./days";
 
 export interface RobotTask {
@@ -67,7 +66,7 @@ export function robotTasks(vacuum?: HassEntity): RobotTask[] | undefined {
   return sortTasks(tasks);
 }
 
-export const sortTasks = (tasks: RobotTask[]) => tasks.sort((a, b) => a.time.localeCompare(b.time) || (a.id ?? 0) - (b.id ?? 0));
+const sortTasks = (tasks: RobotTask[]) => tasks.sort((a, b) => a.time.localeCompare(b.time) || (a.id ?? 0) - (b.id ?? 0));
 
 /**
  * Délai pendant lequel l'effet attendu d'une action (créée, modifiée, supprimée) l'emporte sur
@@ -89,19 +88,6 @@ export function withPending(tasks: RobotTask[], pending: Map<number, Pending>, n
   if (!pending.size) return tasks;
   const kept = tasks.filter((t) => !pending.has(t.id!));
   return sortTasks([...kept, ...[...pending.values()].flatMap((p) => (p.task ? [p.task] : []))]);
-}
-
-
-/**
- * Prochain départ d'une programmation du robot, `undefined` si elle ne partira pas
- * (désactivée, invalide, ou pièces d'une autre carte que l'étage sélectionné `floor`).
- * @param timeZone fuseau du robot (attribut `timezone` de l'aspirateur) : il compte l'heure.
- */
-export function nextRobotRun(task: RobotTask, floor: number | undefined, from = new Date(), timeZone?: string): Date | undefined {
-  if (!task.enabled || task.invalid) return undefined;
-  if (task.rooms.length && task.mapId && floor != null && task.mapId !== floor) return undefined;
-  // Une seule fois : à la prochaine heure dite, quel que soit le jour.
-  return nextAt([task.time], task.once ? ALL_DAYS : task.days, from, timeZone);
 }
 
 /** Code d'aspiration de l'état d'une entité select ; `fallback` si inconnu. */

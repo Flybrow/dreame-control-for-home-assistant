@@ -1,66 +1,127 @@
-"""Panneau latéral : présent dès qu'un appareil est configuré, même non chargé."""
+"""Panneau latéral et script de l'interface : présents avec un appareil configuré, même non chargé."""
 
 from unittest.mock import AsyncMock, patch
 
+import pytest
+
+from homeassistant.components import frontend
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dreame_control import control
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control import panel
 
+MODULE_URL = "/dreame_control_static/abc123/dreame-control.js"
+
 
 async def _fake_setup_panel(hass):
-    hass.data[panel.DATA_MODULE_URL] = "/dreame_control_static/dreame-control.js?v=test"
+    hass.data[panel.DATA_MODULE_URL] = MODULE_URL
 
 
-def _patches(register):
-    return (
+@pytest.fixture(autouse=True)
+def pages(hass):
+    """Scripts que Home Assistant charge sur ses pages (préparé par « frontend », absent des tests)."""
+    manager = frontend.UrlManager(lambda _change, _url: None, ["/local/autre.js"])
+    hass.data[frontend.DATA_EXTRA_MODULE_URL] = manager
+    return manager
+
+
+@pytest.fixture
+async def interface(hass):
+    """Vraie mise en place de l'interface (fichiers et commandes WebSocket mis à part)."""
+    with (
         patch.object(control, "async_setup_panel", _fake_setup_panel),
         patch.object(control, "async_setup_websocket"),
         patch.object(control.settings_api, "register"),
-        patch.object(panel.panel_custom, "async_register_panel", register),
-    )
+    ):
+
+        async def setup():
+            await control.async_setup_control(hass)
+            hass.config.components.add(DOMAIN)
+
+        yield setup
 
 
-async def test_panel_shown_for_configured_entry_even_if_not_loaded(hass):
+def _entry(hass, number):
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=f"aa:bb:cc:dd:ee:0{number}")
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def _retrying(hass, entry):
+    """Mise en place d'une entrée dont le robot est injoignable."""
+    entry.mock_state(hass, ConfigEntryState.SETUP_RETRY)
+    return False
+
+
+def _shown(hass, pages):
+    """Panneau et script : présents ensemble, ou absents ensemble."""
+    side_panel = panel.PANEL_URL_PATH in hass.data.get(frontend.DATA_PANELS, {})
+    assert (MODULE_URL in pages.urls) is side_panel
+    assert "/local/autre.js" in pages.urls
+    return side_panel
+
+
+async def test_shown_for_a_configured_robot_even_if_not_loaded(hass, interface, pages):
     # Entrée existante mais jamais chargée (robot injoignable au démarrage).
-    MockConfigEntry(domain=DOMAIN, unique_id="aa:bb:cc:dd:ee:01").add_to_hass(hass)
-    register = AsyncMock()
-    p1, p2, p3, p4 = _patches(register)
-    with p1, p2, p3, p4:
-        await control.async_setup_control(hass)
-    assert register.await_count == 1
+    _entry(hass, 1)
+    await interface()
+    assert _shown(hass, pages)
 
 
-async def test_panel_absent_without_entry_then_added_with_entry(hass):
-    register = AsyncMock()
-    p1, p2, p3, p4 = _patches(register)
-    with p1, p2, p3, p4:
-        await control.async_setup_control(hass)
-        assert register.await_count == 0
-        # Nouvelle entrée : le panneau apparaît avant même le chargement de l'appareil.
-        entry = MockConfigEntry(domain=DOMAIN, unique_id="aa:bb:cc:dd:ee:02")
-        with patch.object(hass.config_entries, "async_setup", AsyncMock(return_value=False)):
-            await hass.config_entries.async_add(entry)
-        await hass.async_block_till_done()
-    assert register.await_count == 1
+async def test_absent_without_robot_then_added_with_it(hass, interface, pages):
+    await interface()
+    assert not _shown(hass, pages)
+    # Nouvelle entrée : le panneau apparaît avant même le chargement de l'appareil.
+    with patch.object(hass.config_entries, "async_setup", AsyncMock(return_value=False)):
+        await hass.config_entries.async_add(MockConfigEntry(domain=DOMAIN, unique_id="aa:bb:cc:dd:ee:02"))
+    await hass.async_block_till_done()
+    assert _shown(hass, pages)
 
 
-async def test_dashboard_of_the_user_at_the_same_address(hass, caplog):
-    """Tableau de bord « Dreame Control » créé par l'utilisateur : l'intégration se charge quand même,
-    et supprimer le dernier robot ne retire pas ce tableau de bord."""
-    from homeassistant.components import frontend
+async def test_leaves_with_the_last_robot(hass, interface, pages):
+    """Script encore chargé sur toutes les pages de Home Assistant après la suppression du dernier
+    robot : panneau et script partent maintenant ensemble, et reviennent avec un nouveau robot."""
+    first, second = _entry(hass, 1), _entry(hass, 2)
+    await interface()
+    await hass.config_entries.async_remove(first.entry_id)
+    await hass.async_block_till_done()
+    assert _shown(hass, pages)
+    await hass.config_entries.async_remove(second.entry_id)
+    await hass.async_block_till_done()
+    assert not _shown(hass, pages)
+    with patch.object(hass.config_entries, "async_setup", AsyncMock(return_value=False)):
+        await hass.config_entries.async_add(MockConfigEntry(domain=DOMAIN, unique_id="aa:bb:cc:dd:ee:03"))
+    await hass.async_block_till_done()
+    assert _shown(hass, pages)
 
+
+async def test_disabled_robot_does_not_count(hass, interface, pages):
+    entry = _entry(hass, 1)
+    entry.mock_state(hass, ConfigEntryState.SETUP_RETRY)
+    await interface()
+    await hass.config_entries.async_set_disabled_by(entry.entry_id, ConfigEntryDisabler.USER)
+    await hass.async_block_till_done()
+    assert not _shown(hass, pages)
+    with patch.object(hass.config_entries, "async_setup", lambda *_, **__: _retrying(hass, entry)):
+        await hass.config_entries.async_set_disabled_by(entry.entry_id, None)
+    await hass.async_block_till_done()
+    assert _shown(hass, pages)
+
+
+async def test_dashboard_of_the_user_at_the_same_address(hass, interface, pages, caplog):
+    """Tableau de bord « Dreame Control » créé par l'utilisateur : l'intégration se charge quand même
+    (la carte Lovelace aussi), et supprimer le dernier robot ne retire pas ce tableau de bord."""
     frontend.async_register_built_in_panel(hass, "lovelace", "Dreame Control", frontend_url_path=panel.PANEL_URL_PATH)
     mine = hass.data[frontend.DATA_PANELS][panel.PANEL_URL_PATH]
-    entry = MockConfigEntry(domain=DOMAIN, unique_id="aa:bb:cc:dd:ee:03")
-    entry.add_to_hass(hass)
-    p1, p2, p3, _ = _patches(None)
-    with p1, p2, p3:
-        await control.async_setup_control(hass)
+    _entry(hass, 3)
+    await interface()
     assert "un tableau de bord utilise déjà l'adresse « dreame-control »" in caplog.text
+    assert MODULE_URL in pages.urls
     panel.async_hide_panel(hass)
     assert hass.data[frontend.DATA_PANELS][panel.PANEL_URL_PATH] is mine
+    assert MODULE_URL not in pages.urls
     # Adresse libérée : le panneau s'inscrit, et se retire.
     frontend.async_remove_panel(hass, panel.PANEL_URL_PATH)
     await panel.async_show_panel(hass)
@@ -89,15 +150,17 @@ def _a_chunk() -> str:
     return sorted(p.name for p in (WWW_DIR / "chunks").glob("*.js"))[0]
 
 
-async def test_module_url_has_fingerprint_in_path(hass):
+async def test_module_url_has_fingerprint_in_path(hass, pages):
     # Empreinte dans le CHEMIN : les morceaux importent ../dreame-control.js, même adresse
     # que le module chargé par HA (une empreinte en paramètre ?v= le chargerait deux fois).
-    with patch.object(panel, "add_extra_js_url") as add:
-        await async_setup_component(hass, "http", {})
-        await panel.async_setup_panel(hass)
+    await async_setup_component(hass, "http", {})
+    before = pages.urls
+    await panel.async_setup_panel(hass)
     url = hass.data[panel.DATA_MODULE_URL]
     assert re.fullmatch(r"/dreame_control_static/[0-9a-f]{12}/dreame-control\.js", url)
-    add.assert_called_once_with(hass, url)
+    assert pages.urls == before  # chargé par les pages seulement avec un robot
+    await panel.async_show_panel(hass)
+    assert pages.urls == before | {url}
 
 
 async def test_bundle_served_with_and_without_fingerprint(hass, hass_client_no_auth):

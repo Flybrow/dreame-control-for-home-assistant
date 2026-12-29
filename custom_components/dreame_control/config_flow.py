@@ -15,11 +15,13 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig
 
-from .const import CONF_DVC_KEY, DOMAIN
+from .const import DOMAIN
 from .flow_base import DreameVacuumFlowHandler
 
 TASSHACK_DOMAIN = "dreame_vacuum"
 CONF_SOURCE_ENTRY = "source_entry"
+# Clé de licence de la Dreame Vacuum Card (non reprise) : pas copiée.
+PAID_CARD_KEY = "dvc_key"
 
 
 class DreameControlFlowHandler(DreameVacuumFlowHandler, domain=DOMAIN):
@@ -69,5 +71,5 @@ class DreameControlFlowHandler(DreameVacuumFlowHandler, domain=DOMAIN):
             return self.async_abort(reason="nothing_to_import")
         await self.async_set_unique_id(source.unique_id)
         self._abort_if_unique_id_configured()
-        options = {k: v for k, v in source.options.items() if k != CONF_DVC_KEY}
+        options = {k: v for k, v in source.options.items() if k != PAID_CARD_KEY}
         return self.async_create_entry(title=source.title, data=dict(source.data), options=options)

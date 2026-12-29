@@ -59,7 +59,7 @@ async def test_live_map_asked_again_within_a_minute(hass):
     asked = []
     coordinator.device.update_map = lambda: asked.append(1)
     with patch.object(MapStream, "_build", lambda *_args: "frame"):
-        stop = async_subscribe(hass, "e", coordinator, 0, 0, lambda _p: None)
+        stop = async_subscribe(hass, "e", coordinator, 0, lambda _p: None)
         # Demande faite en tâche de fond : async_block_till_done() seul ne l'attend pas.
         await hass.async_block_till_done(wait_background_tasks=True)
         async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=60))

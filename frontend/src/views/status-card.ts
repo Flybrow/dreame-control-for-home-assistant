@@ -1,7 +1,8 @@
 // <dc-status-card> : état du robot (anneau, batterie, surface, durée, progression).
 
 import { LitElement, css, html, nothing } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { property } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { batteryOf, type DeviceInfo, vacuumOf } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";

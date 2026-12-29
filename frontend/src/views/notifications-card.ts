@@ -2,8 +2,10 @@
 // rappel des commandes vocales Assist.
 
 import { html, nothing } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
-import { errorText, forgetWearThreshold, getSettings, setSettings, type DeviceInfo } from "../api";
+import { property, state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
+import { DEVICES_CHANGED, errorText, getSettings, setSettings, type DeviceInfo } from "../api";
+import { fire } from "../events";
 import { type StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
 import { renderError, renderSwitch } from "./widgets";
@@ -54,7 +56,8 @@ export class DcNotificationsCard extends DcElement {
     this._data = { ...previous, settings: { ...previous.settings, ...patch } };
     try {
       const saved = await setSettings(this.hass, this.device.entry_id, patch);
-      forgetWearThreshold(this.device.entry_id);
+      // Seuil d'usure : donné avec la liste des robots, relue pour les alertes et l'Entretien.
+      if ("consumable_threshold" in patch) fire(this, DEVICES_CHANGED);
       // Valeurs réellement enregistrées par le serveur.
       if (saved && this._data) this._data = { ...this._data, settings: { ...this._data.settings, ...saved } };
       this._savedTargets = saved?.notify_targets ?? patch.notify_targets ?? this._savedTargets;

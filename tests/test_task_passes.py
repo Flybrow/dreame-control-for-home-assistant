@@ -254,13 +254,13 @@ async def test_map_stream_sends_the_task_with_the_map(hass):
     _launch(hass, repeats=3)
     await _clean(hass, 0, 0)
     await _clean(hass, 15, 19)
-    stream = MapStream(hass, SimpleNamespace(device=None), 0, 0, lambda _s: None, entry.entry_id)
+    stream = MapStream(hass, SimpleNamespace(device=None), 0, lambda _s: None, entry.entry_id)
     assert stream._with_task('{"map":{},"names":{}}') == '{"map":{},"names":{},"task":{"repeats": 3, "area_at": 15.0, "stall": 14.0}}'
     # Hors nettoyage, sans suivi (autre flux) ou sans carte : rien d'ajouté.
     assert stream._with_task(None) is None
     await _clean(hass, 15, 19, started=False)
     assert stream._with_task('{"map":{}}') == '{"map":{}}'
-    assert MapStream(hass, SimpleNamespace(device=None), 0, 0, lambda _s: None)._with_task('{"map":{}}') == '{"map":{}}'
+    assert MapStream(hass, SimpleNamespace(device=None), 0, lambda _s: None)._with_task('{"map":{}}') == '{"map":{}}'
     task.stop()
 
 

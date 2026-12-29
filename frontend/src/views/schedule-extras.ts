@@ -3,9 +3,11 @@
 // d'automatisations de Home Assistant (« Plus de déclencheurs », « Plus de conditions »).
 
 import { html, nothing, type TemplateResult } from "lit";
+import { guard } from "lit/directives/guard.js";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import type { StringKey } from "../i18n";
 import { icon, mdiClose } from "../icons";
+import { type EntityOption, entityOptions } from "./entity-options";
 import { type ExtraCondition, type ExtraTrigger } from "./schedule-rules";
 
 export interface ExtrasContext {
@@ -16,15 +18,6 @@ export interface ExtrasContext {
   uid: string;
 }
 
-const nameOf = (hass: HomeAssistant, id: string) => String(hass.states[id]?.attributes.friendly_name ?? id);
-
-/** Entités proposées, triées par nom ; `filter` restreint (numériques, calendriers…). */
-const entityOptions = (hass: HomeAssistant, filter: (e: HassEntity) => boolean) =>
-  Object.values(hass.states)
-    .filter(filter)
-    .map((e) => ({ id: e.entity_id, name: nameOf(hass, e.entity_id) }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
 const isNumeric = (e: HassEntity) => e.attributes.unit_of_measurement != null || (e.state !== "" && Number.isFinite(Number(e.state)));
 const isCalendar = (e: HassEntity) => e.entity_id.startsWith("calendar.");
 /** Capteur de l'intégration Workday (attribut « workdays »). */
@@ -33,22 +26,25 @@ const isWorkday = (e: HassEntity) => e.entity_id.startsWith("binary_sensor.") &&
 /** Exemple affiché dans le champ, selon les entités proposées. */
 const PLACEHOLDER: Record<string, string> = { all: "light.…", numeric: "sensor.…", calendar: "calendar.…", workday: "binary_sensor.…" };
 
-const LISTS: Record<string, (e: HassEntity) => boolean> = {
-  all: () => true,
-  numeric: isNumeric,
-  calendar: isCalendar,
-  workday: isWorkday,
+const LISTS: Record<string, (hass: HomeAssistant) => readonly EntityOption[]> = {
+  all: entityOptions(() => true),
+  numeric: entityOptions(isNumeric),
+  calendar: entityOptions(isCalendar),
+  workday: entityOptions(isWorkday),
 };
 
 /**
  * Listes de suggestions d'entités (une fois par éditeur), seulement celles des champs de `items` :
- * une grande installation y met des milliers d'options, refaites à chaque changement d'état.
+ * une grande installation y met des milliers d'options.
  */
 export const renderEntityLists = (ctx: ExtrasContext, items: ReadonlyArray<ExtraTrigger | ExtraCondition>) => {
   const used = new Set<string>(items.map((item) => (item.kind === "state" ? "all" : item.kind)));
   return Object.entries(LISTS)
     .filter(([key]) => used.has(key))
-    .map(([key, filter]) => html`<datalist id="${ctx.uid}-${key}">${entityOptions(ctx.hass, filter).map((e) => html`<option value=${e.id}>${e.name}</option>`)}</datalist>`);
+    .map(([key, listOf]) => {
+      const list = listOf(ctx.hass);
+      return html`<datalist id="${ctx.uid}-${key}">${guard([list], () => list.map((e) => html`<option value=${e.id}>${e.name}</option>`))}</datalist>`;
+    });
 };
 
 /** États proposés pour une entité : options d'une liste, états usuels de son domaine, état actuel. */
@@ -217,7 +213,7 @@ export const renderCondition = (ctx: ExtrasContext, cond: ExtraCondition, index:
     case "workday":
     case "calendar": {
       const list = cond.kind;
-      const none = !entityOptions(ctx.hass, LISTS[list]).length;
+      const none = !LISTS[list](ctx.hass).length;
       return frame(
         ctx,
         title,

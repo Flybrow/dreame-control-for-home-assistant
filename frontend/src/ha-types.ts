@@ -4,23 +4,25 @@ export interface HassEntity {
   entity_id: string;
   state: string;
   attributes: Record<string, any>;
-  last_changed: string;
-  last_updated: string;
 }
 
-export interface HassConnection {
+interface HassConnection {
+  /** Liaison ouverte ; faux entre une coupure et la reconnexion. */
+  readonly connected?: boolean;
   subscribeMessage<T>(
     callback: (msg: T) => void,
     msg: Record<string, unknown>,
+    options?: { resubscribe?: boolean },
   ): Promise<() => Promise<void>>;
-  addEventListener(event: "ready" | "disconnected", cb: () => void): void;
-  removeEventListener(event: "ready" | "disconnected", cb: () => void): void;
+  /** `ready` : liaison rétablie après une coupure. */
+  addEventListener(event: "ready", cb: () => void): void;
+  removeEventListener(event: "ready", cb: () => void): void;
 }
 
 export interface HomeAssistant {
   states: Record<string, HassEntity>;
-  /** Registre des entités actives, avec l'intégration (`platform`) qui les fournit et leur appareil. */
-  entities?: Record<string, { entity_id: string; platform?: string; device_id?: string }>;
+  /** Registre des entités actives, avec l'intégration (`platform`) qui les fournit. */
+  entities?: Record<string, { entity_id: string; platform?: string }>;
   language: string;
   locale?: { language: string; time_zone?: "local" | "server"; time_format?: "language" | "system" | "12" | "24" };
   user?: { is_admin: boolean; id?: string; name?: string };
@@ -32,7 +34,7 @@ export interface HomeAssistant {
   callWS<T>(msg: Record<string, unknown>): Promise<T>;
   /** Requête HTTP authentifiée (envoi de fichiers). */
   fetchWithAuth?(path: string, init?: RequestInit): Promise<Response>;
-  callApi<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, data?: Record<string, unknown>): Promise<T>;
+  callApi<T>(method: "GET" | "POST" | "DELETE", path: string, data?: Record<string, unknown>): Promise<T>;
   callService(
     domain: string,
     service: string,

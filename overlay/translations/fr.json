@@ -30,6 +30,9 @@
     "sensor": {
       "next_cleaning": {
         "name": "Prochain nettoyage"
+      },
+      "dirty_water_channel_dirty_time_left": {
+        "name": "Temps restant canal d'eau sale"
       }
     }
   },
@@ -45,6 +48,312 @@
         "repeats": {
           "name": "Passages",
           "description": "Nombre de passages."
+        }
+      }
+    },
+    "update": {
+      "name": "Actualiser la carte",
+      "description": "Actualise l'image d'une caméra de carte."
+    },
+    "vacuum_call_action": {
+      "name": "Appeler une action",
+      "description": "Lance une action du robot par son nom (usage avancé).",
+      "fields": {
+        "key": {
+          "name": "Action",
+          "description": "Nom de l'action, par exemple start_auto_empty."
+        },
+        "value": {
+          "name": "Valeur",
+          "description": "Valeur donnée à l'action, si elle en prend une."
+        }
+      }
+    },
+    "vacuum_set_property": {
+      "name": "Régler une propriété",
+      "description": "Change un réglage du robot par son nom (usage avancé).",
+      "fields": {
+        "key": {
+          "name": "Propriété",
+          "description": "Nom du réglage, par exemple volume."
+        },
+        "value": {
+          "name": "Valeur",
+          "description": "Nouvelle valeur."
+        },
+        "params": {
+          "name": "Paramètres",
+          "description": "Autres valeurs, pour un réglage qui en prend plusieurs."
+        }
+      }
+    },
+    "vacuum_merge_segments": {
+      "name": "Fusionner des pièces",
+      "description": "Fusionne deux pièces voisines en une seule.",
+      "fields": {
+        "map_id": {
+          "name": "ID de carte",
+          "description": "ID de la carte (par défaut, celle sélectionnée)."
+        },
+        "segments": {
+          "name": "Pièces",
+          "description": "ID des deux pièces."
+        }
+      }
+    },
+    "vacuum_split_segments": {
+      "name": "Diviser une pièce",
+      "description": "Divise une pièce en deux le long d'une ligne.",
+      "fields": {
+        "map_id": {
+          "name": "ID de carte",
+          "description": "ID de la carte (par défaut, celle sélectionnée)."
+        },
+        "segment": {
+          "name": "Pièce",
+          "description": "ID de la pièce."
+        },
+        "line": {
+          "name": "Ligne",
+          "description": "Extrémités de la ligne : x1, y1, x2, y2, en millimètres."
+        }
+      }
+    },
+    "vacuum_set_restricted_zone": {
+      "name": "Définir les zones interdites",
+      "description": "Remplace les murs virtuels, les zones interdites et les zones sans serpillière de la carte. Une liste non fournie est effacée.",
+      "fields": {
+        "walls": {
+          "name": "Murs virtuels",
+          "description": "Liste de lignes : x1, y1, x2, y2, en millimètres."
+        },
+        "zones": {
+          "name": "Zones interdites",
+          "description": "Liste de rectangles : x1, y1, x2, y2, en millimètres."
+        },
+        "no_mops": {
+          "name": "Zones sans serpillière",
+          "description": "Liste de rectangles : x1, y1, x2, y2, en millimètres."
+        }
+      }
+    },
+    "vacuum_set_carpet_area": {
+      "name": "Définir les tapis",
+      "description": "Remplace les tapis ajoutés à la main et les tapis détectés à ignorer. Une liste non fournie est effacée.",
+      "fields": {
+        "carpets": {
+          "name": "Tapis",
+          "description": "Liste de rectangles : x1, y1, x2, y2, en millimètres."
+        },
+        "deleted_carpets": {
+          "name": "Tapis ignorés",
+          "description": "Liste de rectangles : x1, y1, x2, y2, en millimètres."
+        }
+      }
+    },
+    "vacuum_set_carpet_type": {
+      "name": "Définir le type de tapis",
+      "description": "Définit le type d'un ou de plusieurs tapis.",
+      "fields": {
+        "id": {
+          "name": "Tapis",
+          "description": "ID du tapis, ou liste d'ID."
+        },
+        "object_type": {
+          "name": "Origine",
+          "description": "0 : détecté par le robot ; 1 : ajouté à la main ; 2 : pièce entière (l'ID est alors celui de la pièce)."
+        },
+        "carpet_type": {
+          "name": "Type",
+          "description": "5 : poils moyens ; 6 : poils ras ; 7 : tapis ; 8 : tapis de sol fin."
+        }
+      }
+    },
+    "vacuum_set_custom_carpet_cleaning": {
+      "name": "Définir le nettoyage des tapis",
+      "description": "Définit la façon de nettoyer un ou plusieurs tapis.",
+      "fields": {
+        "id": {
+          "name": "Tapis",
+          "description": "ID du tapis, ou liste d'ID."
+        },
+        "object_type": {
+          "name": "Origine",
+          "description": "0 : détecté par le robot ; 1 : ajouté à la main ; 2 : pièce entière (l'ID est alors celui de la pièce)."
+        },
+        "carpet_cleaning": {
+          "name": "Nettoyage",
+          "description": "0 : par défaut ; 1 : éviter ; 2 : adapter ; 3 : retirer la serpillière ; 4 : adapter sans trajet ; 5 : aspirer et laver ; 6 : ignorer ; 7 : traverser."
+        },
+        "carpet_preferences": {
+          "name": "Options",
+          "description": "Options à activer (sur les appareils compatibles) : clean_carpets_first, carpet_boost, intensive_carpet_cleaning, side_brush_carpet_rotate, lift_chassis_on_carpet."
+        }
+      }
+    },
+    "vacuum_set_threshold": {
+      "name": "Définir les seuils",
+      "description": "Remplace les seuils et les rampes de la carte. Une liste non fournie est effacée.",
+      "fields": {
+        "passable_thresholds": {
+          "name": "Seuils franchissables",
+          "description": "Liste de lignes : x1, y1, x2, y2, en millimètres."
+        },
+        "impassable_thresholds": {
+          "name": "Seuils infranchissables",
+          "description": "Liste de lignes : x1, y1, x2, y2, en millimètres."
+        },
+        "ramps": {
+          "name": "Rampes",
+          "description": "Liste de rectangles, puis leur angle : x1, y1, x2, y2, en millimètres, angle en degrés."
+        }
+      }
+    },
+    "vacuum_set_virtual_threshold": {
+      "name": "Définir les seuils virtuels",
+      "description": "Remplace les seuils virtuels de la carte.",
+      "fields": {
+        "virtual_thresholds": {
+          "name": "Seuils",
+          "description": "Liste de lignes : x1, y1, x2, y2, en millimètres."
+        }
+      }
+    },
+    "vacuum_set_furniture": {
+      "name": "Définir les meubles",
+      "description": "Remplace les meubles de la carte.",
+      "fields": {
+        "furnitures": {
+          "name": "Meubles",
+          "description": "Liste de meubles : ID (-1 pour un nouveau), type, pièce, largeur, hauteur, x et y du centre, angle, échelle, redimensionné (0 ou 1), modifié (0 ou 1). Longueurs en millimètres, angle en degrés."
+        }
+      }
+    },
+    "vacuum_set_curtain": {
+      "name": "Définir les rideaux",
+      "description": "Remplace les rideaux de la carte.",
+      "fields": {
+        "curtains": {
+          "name": "Rideaux",
+          "description": "Liste de lignes : x1, y1, x2, y2, en millimètres."
+        }
+      }
+    },
+    "vacuum_set_predefined_points": {
+      "name": "Définir les points enregistrés",
+      "description": "Remplace les points enregistrés de la carte, où l'on peut envoyer le robot (robots avec caméra).",
+      "fields": {
+        "points": {
+          "name": "Points",
+          "description": "Liste de points : x, y, en millimètres (20 au plus)."
+        }
+      }
+    },
+    "vacuum_set_router_position": {
+      "name": "Placer le routeur",
+      "description": "Place le routeur Wi-Fi sur la carte.",
+      "fields": {
+        "x": {
+          "name": "X",
+          "description": "Coordonnée X, en millimètres."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Coordonnée Y, en millimètres."
+        }
+      }
+    },
+    "vacuum_set_walls": {
+      "name": "Définir les murs et les portes",
+      "description": "Déplace les murs et les portes de la carte (sur les appareils compatibles). Leur nombre ne change pas.",
+      "fields": {
+        "walls": {
+          "name": "Murs",
+          "description": "Pour chaque ID de pièce, tous ses murs : extrémités (x1, y1, x2, y2), extrémités d'origine, type, x, y."
+        },
+        "doors": {
+          "name": "Portes",
+          "description": "Toutes les portes : extrémités (x1, y1, x2, y2), extrémités d'origine, type, ID, état."
+        },
+        "map_id": {
+          "name": "ID de carte",
+          "description": "ID de la carte (par défaut, celle sélectionnée)."
+        }
+      }
+    },
+    "vacuum_set_segment_type": {
+      "name": "Définir le type des pièces",
+      "description": "Définit le type des pièces, qui leur donne aussi leur nom.",
+      "fields": {
+        "type": {
+          "name": "Types",
+          "description": "Pour chaque ID de pièce : type, numéro, nom. Types : 0 nom personnalisé, 1 salon, 2 chambre principale, 3 bureau, 4 cuisine, 5 salle à manger, 6 salle de bain, 7 balcon, 8 couloir, 9 buanderie, 10 placard, 11 salle de réunion, 12 bureau professionnel, 13 salle de sport, 14 salle de loisirs, 15 chambre secondaire."
+        },
+        "map_id": {
+          "name": "ID de carte",
+          "description": "ID de la carte (par défaut, celle sélectionnée)."
+        }
+      }
+    },
+    "vacuum_set_hidden_segments": {
+      "name": "Masquer des pièces",
+      "description": "Masque des pièces de la carte. Celles qui ne sont pas citées sont de nouveau affichées.",
+      "fields": {
+        "segments": {
+          "name": "Pièces",
+          "description": "ID des pièces à masquer."
+        },
+        "map_id": {
+          "name": "ID de carte",
+          "description": "ID de la carte (par défaut, celle sélectionnée)."
+        }
+      }
+    },
+    "vacuum_set_floor_material": {
+      "name": "Définir le sol des pièces",
+      "description": "Définit le sol des pièces. Celles qui ne sont pas citées repassent à « Non défini ».",
+      "fields": {
+        "material": {
+          "name": "Sols",
+          "description": "Pour chaque ID de pièce : sol (1 parquet, 2 carrelage, 5 tapis à poils moyens, 6 tapis à poils ras, 7 tapis) et sens des lames (0 ou 90)."
+        },
+        "map_id": {
+          "name": "ID de carte",
+          "description": "ID de la carte (par défaut, celle sélectionnée)."
+        }
+      }
+    },
+    "vacuum_set_mop_type": {
+      "name": "Définir la serpillière des pièces",
+      "description": "Définit la serpillière utilisée dans chaque pièce (stations qui changent elles-mêmes de serpillière).",
+      "fields": {
+        "mop_type": {
+          "name": "Serpillières",
+          "description": "Pour chaque ID de pièce : A, B ou C."
+        },
+        "map_id": {
+          "name": "ID de carte",
+          "description": "ID de la carte (par défaut, celle sélectionnée)."
+        }
+      }
+    },
+    "vacuum_remote_control_move_step": {
+      "fields": {
+        "prompt": {
+          "name": "Annonce vocale",
+          "description": "Le robot annonce qu'il est télécommandé."
+        }
+      }
+    },
+    "vacuum_set_custom_cleaning": {
+      "fields": {
+        "custom_mopping_route": {
+          "name": "Itinéraire de lavage",
+          "description": "Itinéraire de lavage pour chaque pièce : -1 désactivé, 0 standard, 1 intensif, 2 profond (sur les appareils compatibles)."
+        },
+        "cleaning_route": {
+          "name": "Itinéraire",
+          "description": "Itinéraire pour chaque pièce : 1 standard, 2 intensif, 3 profond, 4 rapide (sur les appareils compatibles)."
         }
       }
     }
@@ -64,6 +373,12 @@
     },
     "zone_offline": {
       "message": "Le robot est injoignable : aucune zone n'a été lancée."
+    },
+    "rooms_other_floor": {
+      "message": "Les pièces à nettoyer sont sur un autre étage que celui sélectionné sur le robot."
+    },
+    "rooms_floor_unknown": {
+      "message": "L'étage du robot n'est pas connu (carte pas encore reçue, ou nouvelle carte en attente d'une décision) : aucune pièce n'a été lancée."
     }
   }
 }

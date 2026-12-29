@@ -5,7 +5,7 @@ import type { RoomSetting } from "../api";
 import type { StringKey } from "../i18n";
 import type { CarpetInfo, MapModel } from "../map/model";
 
-export interface CarpetsCtx {
+interface CarpetsCtx {
   t(key: StringKey, vars?: Record<string, string | number>): string;
   model?: MapModel;
   busy: boolean;

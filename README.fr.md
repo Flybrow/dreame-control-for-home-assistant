@@ -234,6 +234,6 @@ Un logement fictif, celui de la [démo en ligne](https://flybrow.github.io/dream
 
 <p align="center"><sub>
 Pilote du robot : <a href="https://github.com/Tasshack/dreame-vacuum">Tasshack/dreame-vacuum</a> (licence MIT), sans la <i>Dreame Vacuum Card</i> payante. Interface : <a href="https://lit.dev">Lit</a> et <a href="https://pictogrammers.com">Material Design Icons</a>.<br>
-Le pilote inclut des polices, icônes et images de carte de l'appli Dreame, qui restent la propriété de leurs auteurs (<a href="https://github.com/Flybrow/dreame-control-for-home-assistant/blob/main/THIRD_PARTY_NOTICES">mentions</a>).<br>
+Le pilote inclut les polices Roboto et Noto Sans, ainsi que des icônes et images de carte de l'appli Dreame, qui restent la propriété de leurs auteurs (<a href="https://github.com/Flybrow/dreame-control-for-home-assistant/blob/main/THIRD_PARTY_NOTICES">mentions</a>).<br>
 Projet indépendant, ni affilié à Dreame Technology, ni approuvé par elle.
 </sub></p>

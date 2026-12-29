@@ -3,15 +3,14 @@
 
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dreame_control.const import DOMAIN
-from custom_components.dreame_control.control import websocket_api as ws
+from custom_components.dreame_control.control import local_map, websocket_api as ws
 from custom_components.dreame_control.control.const import DATA_MAP_STREAMS, DATA_STREAMS
 from custom_components.dreame_control.control.devices import (
     DeviceNotFound,
@@ -20,8 +19,11 @@ from custom_components.dreame_control.control.devices import (
     floor_id,
     floor_key,
     get_coordinator,
+    known_device_ids,
     loaded_coordinators,
+    may_read,
 )
+from custom_components.dreame_control.control.settings import async_load_settings
 from custom_components.dreame_control.control.websocket_api import history_index
 from tests.helpers import serving
 
@@ -34,18 +36,17 @@ def _robot(mac: str = MAC):
         mac=mac,
         name="Robot",
         info=SimpleNamespace(model="dreame.vacuum.p2028", firmware_version="4.3.9_1234"),
-        capability=SimpleNamespace(backup_map=True, wifi_map=False),
-        status=SimpleNamespace(error=None, error_name="no_error", error_image=None),
+        capability=SimpleNamespace(wifi_map=True, carpet_type=False),
+        status=SimpleNamespace(error_image=None),
     )
 
 
 def _loaded_entry(hass, device, title="D10 Plus", unique_id=None, state=ConfigEntryState.LOADED):
-    """Entrée Dreame Control dans l'état `state`, son coordinateur rangé comme le fait
-    l'intégration (hass.data[DOMAIN][entry_id])."""
-    entry = MockConfigEntry(domain=DOMAIN, title=title, unique_id=unique_id or (device.mac.lower() if device else None))
+    """Entrée Dreame Control dans l'état `state`, avec son coordinateur."""
+    entry = MockConfigEntry(domain=DOMAIN, title=title, unique_id=unique_id or device.mac.lower())
     entry.add_to_hass(hass)
     entry.mock_state(hass, state)
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = SimpleNamespace(device=device)
+    entry.runtime_data = SimpleNamespace(device=device)
     return entry
 
 
@@ -53,16 +54,14 @@ def _loaded_entry(hass, device, title="D10 Plus", unique_id=None, state=ConfigEn
 
 
 async def test_only_loaded_devices_are_served(hass):
-    """Seuls les appareils chargés (entrée LOADED, appareil présent) sont servis : pas une
-    entrée en échec, ni un coordinateur sans appareil, ni un reste d'entrée supprimée."""
+    """Seuls les appareils chargés sont servis : pas une entrée en échec, ni en cours d'arrêt."""
     loaded = _loaded_entry(hass, _robot())
     failed = _loaded_entry(hass, _robot("AA:BB:CC:DD:EE:02"), state=ConfigEntryState.SETUP_RETRY)
-    without_device = _loaded_entry(hass, None, unique_id="aa:bb:cc:dd:ee:03")
-    hass.data[DOMAIN]["supprimee"] = SimpleNamespace(device=_robot("AA:BB:CC:DD:EE:04"))
+    leaving = _loaded_entry(hass, _robot("AA:BB:CC:DD:EE:03"), state=ConfigEntryState.UNLOAD_IN_PROGRESS)
 
     assert list(loaded_coordinators(hass)) == [loaded.entry_id]
     assert get_coordinator(hass, loaded.entry_id).device.mac == MAC
-    for entry_id in (failed.entry_id, without_device.entry_id, "supprimee", "absente"):
+    for entry_id in (failed.entry_id, leaving.entry_id, "absente"):
         with pytest.raises(DeviceNotFound):
             get_coordinator(hass, entry_id)
 
@@ -70,10 +69,9 @@ async def test_only_loaded_devices_are_served(hass):
 async def test_devices_keep_the_configured_order(hass):
     """Le robot démarré le premier ne passe pas devant : une carte sans robot choisi montre le
     premier de la liste, et changerait de robot d'un redémarrage de HA à l'autre."""
-    first = _loaded_entry(hass, _robot())
+    first = _loaded_entry(hass, _robot(), state=ConfigEntryState.SETUP_RETRY)
     second = _loaded_entry(hass, _robot("AA:BB:CC:DD:EE:02"))
-    started = hass.data[DOMAIN]
-    hass.data[DOMAIN] = {second.entry_id: started[second.entry_id], first.entry_id: started[first.entry_id]}
+    first.mock_state(hass, ConfigEntryState.LOADED)
 
     assert [d["entry_id"] for d in describe_devices(hass)] == [first.entry_id, second.entry_id]
 
@@ -93,11 +91,73 @@ async def test_devices_command_describes_loaded_devices(hass, hass_ws_client):
     assert device["model"] == "dreame.vacuum.p2028"
     assert device["firmware"] == "4.3.9_1234"
     assert device["entities"] == {"vacuum": {DOMAIN: "vacuum.robot"}}
-    assert device["capabilities"]["backup_map"] is True
-    assert device["capabilities"]["wifi_map"] is False
+    assert device["capabilities"]["wifi_map"] is True
+    assert device["capabilities"]["carpet_type"] is False
     # Capacité absente de l'appareil : fausse (pas d'erreur).
-    assert device["capabilities"]["camera_streaming"] is False
+    assert device["capabilities"]["ai_detection"] is False
     assert len(device["robot_id"]) == 16
+    # Seuil d'usure des consommables : valeur d'origine tant que rien n'est réglé.
+    assert device["wear_threshold"] == 10
+    settings = await async_load_settings(hass, entry.entry_id)
+    settings.data["consumable_threshold"] = 25
+    await client.send_json({"id": 2, "type": "dreame_control/devices"})
+    assert (await client.receive_json())["result"][0]["wear_threshold"] == 25
+
+
+async def test_former_device_id_of_the_robot_is_listed(hass, hass_ws_client):
+    """Appareil partagé avec un routeur, coupé en deux par Home Assistant 2026.8 : les
+    automatisations d'alors citent toujours l'ancien identifiant."""
+    entry = _loaded_entry(hass, _robot())
+    device = dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, MAC)})
+    [described] = describe_devices(hass)
+    assert described["device_ids"] == [device.id]
+    former = SimpleNamespace(id=device.id, composite_device_id="avant")
+    assert known_device_ids([former, former]) == [device.id, "avant"]
+
+
+# --- Droits de lecture -------------------------------------------------------------
+
+
+READ_COMMANDS = [
+    {"type": "dreame_control/map/subscribe"},
+    {"type": "dreame_control/map/native/subscribe"},
+    {"type": "dreame_control/map/history", "index": 1},
+    {"type": "dreame_control/error"},
+    {"type": "dreame_control/local_map/subscribe"},
+]
+
+
+async def test_a_restricted_user_only_sees_the_robots_he_may_read(hass, hass_ws_client, hass_read_only_user, hass_read_only_access_token):
+    """Compte limité à certaines entités (groupe et politique de HA) : un robot dont l'aspirateur
+    ne lui est pas ouvert n'existe pas pour lui."""
+    registry = er.async_get(hass)
+    entries = []
+    for number, name in ((1, "ouvert"), (2, "ferme")):
+        mac = f"AA:BB:CC:DD:EE:0{number}"
+        entry = _loaded_entry(hass, _robot(mac), title=name)
+        registry.async_get_or_create("vacuum", DOMAIN, f"{mac}_{DOMAIN}", config_entry=entry, suggested_object_id=name)
+        entries.append(entry)
+    opened, closed = entries
+    ws.async_setup_websocket(hass)
+    local_map.register(hass)
+    hass_read_only_user.mock_policy({"entities": {"entity_ids": {"vacuum.ouvert": True}}})
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+    await client.send_json({"id": 1, "type": "dreame_control/devices"})
+    msg = await client.receive_json()
+    assert [d["entry_id"] for d in msg["result"]] == [opened.entry_id]
+    for number, command in enumerate(READ_COMMANDS, 2):
+        await client.send_json({"id": number, "entry_id": closed.entry_id, **command})
+        msg = await client.receive_json()
+        assert msg["error"] == {"code": "not_found", "message": "Unknown device"}, command
+    await client.send_json({"id": 20, "type": "dreame_control/error", "entry_id": opened.entry_id})
+    assert (await client.receive_json())["result"] == {"image": None}
+
+
+async def test_a_robot_without_vacuum_entity_needs_full_access(hass, hass_read_only_user):
+    entry = _loaded_entry(hass, _robot())
+    assert may_read(hass, hass_read_only_user, entry.entry_id)
+    hass_read_only_user.mock_policy({"entities": {"entity_ids": {"vacuum.ouvert": True}}})
+    assert not may_read(hass, hass_read_only_user, entry.entry_id)
 
 
 def test_floor_helpers_without_map():
@@ -111,23 +171,14 @@ def test_floor_helpers_without_map():
 # --- Appareil introuvable ----------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
-        {"type": "dreame_control/map/subscribe"},
-        {"type": "dreame_control/map/native/subscribe"},
-        {"type": "dreame_control/map/history", "index": 1},
-        {"type": "dreame_control/error"},
-    ],
-)
+@pytest.mark.parametrize("command", [c for c in READ_COMMANDS if "local_map" not in c["type"]])
 async def test_unknown_device_is_reported(hass, hass_ws_client, command):
     """Appareil inconnu ou non chargé : réponse « not_found » immédiate, aucun flux ouvert
     (sinon l'interface attendrait une réponse qui n'arrive jamais)."""
-    _loaded_entry(hass, _robot(), state=ConfigEntryState.SETUP_RETRY)
+    entry = _loaded_entry(hass, _robot(), state=ConfigEntryState.SETUP_RETRY)
     ws.async_setup_websocket(hass)
     client = await hass_ws_client(hass)
-    entry_id = next(iter(hass.data[DOMAIN]))
-    await client.send_json({"id": 1, "entry_id": entry_id, **command})
+    await client.send_json({"id": 1, "entry_id": entry.entry_id, **command})
     msg = await client.receive_json()
     assert msg["success"] is False
     assert msg["error"] == {"code": "not_found", "message": "Unknown device"}
@@ -135,46 +186,18 @@ async def test_unknown_device_is_reported(hass, hass_ws_client, command):
     assert not hass.data.get(DATA_MAP_STREAMS)
 
 
-# --- Carte numérotée illisible ----------------------------------------------------
-
-
-async def test_unreadable_numbered_map_is_unknown(hass, hass_ws_client):
-    """Carte n° 2 dont la lecture lève : traitée comme inexistante (« Unknown map »), sans
-    abonnement fantôme."""
-    listeners = []
-
-    def get_map(_index):
-        raise RuntimeError("carte en cours de décodage")
-
-    device = SimpleNamespace(get_map=get_map, status=SimpleNamespace(robot_status=0, station_status=0))
-    coordinator = SimpleNamespace(device=device, async_add_listener=lambda cb: listeners.append(cb) or (lambda: None))
-    ws.async_setup_websocket(hass)
-    client = await hass_ws_client(hass)
-    with patch.object(ws, "get_coordinator", return_value=coordinator):
-        await client.send_json({"id": 1, "type": "dreame_control/map/subscribe", "entry_id": "e", "map_index": 2})
-        msg = await client.receive_json()
-    assert msg["error"] == {"code": "not_found", "message": "Unknown map"}
-    assert not listeners
-    assert not hass.data.get(DATA_STREAMS)
-
-
 # --- Erreur en cours ----------------------------------------------------------------
 
 
-async def test_error_info_gives_code_name_and_image(hass, hass_ws_client):
+async def test_error_info_gives_the_picture_of_the_solution(hass, hass_ws_client):
     device = _robot()
-    device.status = SimpleNamespace(error=SimpleNamespace(value=12), error_name="bin_full", error_image="iVBORw0KGgo=")
     ws.async_setup_websocket(hass)
     client = await hass_ws_client(hass)
     with serving(ws, device):
-        await client.send_json({"id": 1, "type": "dreame_control/error", "entry_id": "e"})
-        msg = await client.receive_json()
-        assert msg["result"] == {"code": 12, "name": "bin_full", "image": "iVBORw0KGgo="}
-        # Aucune erreur : code 0.
-        device.status = SimpleNamespace(error=None, error_name="no_error", error_image=None)
-        await client.send_json({"id": 2, "type": "dreame_control/error", "entry_id": "e"})
-        msg = await client.receive_json()
-    assert msg["result"] == {"code": 0, "name": "no_error", "image": None}
+        for number, image in enumerate(("iVBORw0KGgo=", None), 1):
+            device.status.error_image = image
+            await client.send_json({"id": number, "type": "dreame_control/error", "entry_id": "e"})
+            assert (await client.receive_json())["result"] == {"image": image}
 
 
 def test_two_cleanings_of_the_same_minute_are_told_apart():

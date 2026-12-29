@@ -6,7 +6,8 @@
 // schedule-editor-parts.ts.
 
 import { html, nothing } from "lit";
-import { customElement, property, query, state } from "lit/decorators.js";
+import { property, query, state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { type DeviceInfo, errorText, isAdmin, vacuumEntityOf } from "../api";
 import { icon, mdiDelete, mdiFan, mdiOpenInNew, mdiPencil, mdiPlayCircleOutline, mdiPlus, mdiRepeat } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
@@ -469,7 +470,6 @@ export class DcSchedulesSection extends SectionBase {
 
   private _renderItem(item: RobotAutomation) {
     const s = item.simple ?? item.editable?.schedule;
-    const admin = isAdmin(this.hass);
     const ctx = this._summaryCtx();
     const outdated = recheckOutdated(item.config) ? this.t("schedule_recheck_outdated") : "";
     return html`<div class="item">
@@ -479,9 +479,7 @@ export class DcSchedulesSection extends SectionBase {
         <div class="sub">${s ? [scheduleSummary(ctx, s), foreignSummary(ctx, item.editable?.foreign), outdated].filter(Boolean).join(" · ") : advancedSummary(ctx, item)}</div>
       </div>
       <button class="icon-button" title=${this.t("run_now")} aria-label=${this.t("label_value", { label: this.t("run_now"), value: item.name })} @click=${() => this._run(item)}>${icon(mdiPlayCircleOutline)}</button>
-      ${!admin
-        ? nothing
-        : s
+      ${s
         ? html`<button class="icon-button" title=${this.t("edit")} aria-label=${this.t("label_value", { label: this.t("edit"), value: item.name })} @click=${() => this._edit(item)}>${icon(mdiPencil)}</button>`
         : item.id
           ? html`<button class="icon-button" title=${this.t("open_in_ha")} aria-label=${this.t("label_value", { label: this.t("open_in_ha"), value: item.name })} @click=${() => openInHa(item.id)}>${icon(mdiOpenInNew)}</button>`
@@ -490,6 +488,12 @@ export class DcSchedulesSection extends SectionBase {
   }
 
   private _renderList() {
+    // Configuration des automatisations : réservée aux administrateurs, elle n'a pas été lue
+    // (« 0 » et « aucune programmation » seraient faux).
+    if (!isAdmin(this.hass)) {
+      return html`<h3 class="block-title">${this.t("ha_schedules")}</h3>
+        <div class="hint">${this.t("admin_only_schedules")}</div>`;
+    }
     const items = this._items;
     const open = this._listOpen;
     return html`
@@ -502,9 +506,7 @@ export class DcSchedulesSection extends SectionBase {
             : items.length
               ? html`<div class="list">${items.map((i) => this._renderItem(i))}</div>`
               : html`<div class="hint center">${this.t("no_schedule")}</div>`}
-          ${isAdmin(this.hass)
-            ? html`<button class="btn outline" @click=${() => this._edit()}>${icon(mdiPlus, 18)} ${this.t("new_schedule")}</button>`
-            : html`<div class="hint">${this.t("admin_only_schedules")}</div>`}
+          <button class="btn outline" @click=${() => this._edit()}>${icon(mdiPlus, 18)} ${this.t("new_schedule")}</button>
           <div class="hint"><em>${this.t("schedules_hint_automations")}</em></div>`,
       )}
     `;

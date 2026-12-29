@@ -24,9 +24,10 @@ import math
 import time
 from typing import Any
 
-from homeassistant.const import EVENT_CALL_SERVICE, EVENT_STATE_CHANGED, STATE_UNAVAILABLE
+from homeassistant.const import EVENT_CALL_SERVICE, STATE_UNAVAILABLE
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.entity_registry import EVENT_ENTITY_REGISTRY_UPDATED
+from homeassistant.helpers.event import TrackStates, async_track_state_change_filtered
 
 from ..const import DOMAIN
 from .devices import vacuum_entity_id
@@ -87,8 +88,7 @@ class TaskPasses:
         self._in_task = False
         # Départ de la tâche en cours (horloge monotone).
         self._started_at = 0.0
-        # Entité aspirateur, relue quand le registre change (aspirateur renommé) : tous les
-        # changements d'état passent ici, le registre n'est pas relu à chacun.
+        # Entité aspirateur, relue seulement quand le registre change (aspirateur renommé).
         self._vacuum_id: str | None = None
         self._vacuum_known = False
 
@@ -106,7 +106,8 @@ class TaskPasses:
     @callback
     def start(self) -> None:
         self._unsubs.append(self._hass.bus.async_listen(EVENT_CALL_SERVICE, self._on_call))
-        self._unsubs.append(self._hass.bus.async_listen(EVENT_STATE_CHANGED, self._on_state))
+        vacuums = async_track_state_change_filtered(self._hass, TrackStates(False, set(), {"vacuum"}), self._on_state)
+        self._unsubs.append(vacuums.async_remove)
         self._unsubs.append(self._hass.bus.async_listen(EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry))
         if (vacuum := self._vacuum) and (state := self._hass.states.get(vacuum)):
             self._observe(state.state, state.attributes)

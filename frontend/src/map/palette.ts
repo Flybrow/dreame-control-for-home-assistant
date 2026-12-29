@@ -15,12 +15,7 @@ export interface Palette {
   carpet: string;
   rooms: string[];
   selected: string;
-  primary: string;
-  error: string;
-  info: string;
   path: string;
-  text: string;
-  background: string;
 }
 
 // Pièces : teintes pastel douces (bleu ciel, sauge, lavande, pêche, sable, menthe, rose, tilleul),
@@ -128,12 +123,7 @@ export const readPalette = (host: Element, dark: boolean): Palette => {
     carpet: withAlpha(text, 0.18),
     rooms: dark ? ROOMS_DARK : ROOMS_LIGHT,
     selected: withAlpha(cssVar(style, "--primary-color", "#03a9f4"), 0.72),
-    primary: cssVar(style, "--primary-color", "#03a9f4"),
-    error: cssVar(style, "--error-color", "#db4437"),
-    info: cssVar(style, "--info-color", "#039be5"),
     path: withAlpha(text, 0.55),
-    text,
-    background: cssVar(style, "--card-background-color", dark ? "#1c1c1c" : "#ffffff"),
   };
 };
 

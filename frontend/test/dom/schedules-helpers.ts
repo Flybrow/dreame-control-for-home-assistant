@@ -102,8 +102,6 @@ export const setup = async (opts: Options = {}) => {
     switch (msg.type) {
       case "search/related":
         return opts.related ? opts.related() : { automation: autos.map((a) => a.entity) };
-      case "dreame_control/schedules/list":
-        return { automations: autos.map((a) => ({ entity_id: a.entity, id: a.id, name: a.name, config: a.config })) };
       case "config/label_registry/list":
         if (opts.organiseFails) throw new Error("étiquettes indisponibles");
         return [{ label_id: "l", name: "Dreame Control" }];

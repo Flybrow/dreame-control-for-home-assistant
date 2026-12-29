@@ -1,170 +1,27 @@
-"""Fichiers de l'intégration amont : domaine, vues HTTP, actions, boutons, capteurs, entités."""
+"""Fichiers de l'intégration amont : domaine, journaux, actions, boutons, capteurs, entités."""
 
 from __future__ import annotations
 
 import re
 
-from .tools import DOMAIN, OVERLAY, UPSTREAM_DOMAIN, WORK, edit, fail, regex_sub, replace_once
+from .tools import DOMAIN, OVERLAY, UPSTREAM_DOMAIN, WORK, drop, edit, fail, regex_sub, replace_once
 
 
 def patch_const() -> None:
-    def fn(t: str) -> str:
-        t = replace_once(t, f'DOMAIN = "{UPSTREAM_DOMAIN}"', f'DOMAIN = "{DOMAIN}"', "const.py")
-        # Ressources de la Dreame Vacuum Card (licence séparée) : vidées.
-        t = regex_sub(t, r"\nFRONTEND: Final = \(\n.*?\n\)\n", '\nFRONTEND: Final = ""\n', "const.py")
-        t = regex_sub(t, r"\nDVC: Final = \(\n.*?\n\)\n?", '\nDVC: Final = ""\n', "const.py")
-        return t
-
-    edit(WORK / "const.py", fn)
+    edit(WORK / "const.py", lambda t: replace_once(t, f'DOMAIN = "{UPSTREAM_DOMAIN}"', f'DOMAIN = "{DOMAIN}"', "const.py"))
 
 
-def patch_camera() -> None:
-    def fn(t: str) -> str:
-        # Vues HTTP sous un préfixe propre : coexistence avec dreame_vacuum.
-        t = regex_sub(t, r'"/api/camera_(?!proxy/)', f'"/api/{DOMAIN}/camera_', "camera.py", 11)
-        t = regex_sub(t, r'"api:camera:', f'"api:{DOMAIN}:', "camera.py", 7)
-        # Une seule inscription des vues, même avec plusieurs appareils.
-        t = replace_once(
-            t,
-            '        camera = hass.data["camera"]\n        hass.http.register_view(CameraDataView(camera))',
-            '        camera = hass.data["camera"]\n'
-            '        if hass.data.setdefault(DOMAIN + "_views", False):\n'
-            "            return\n"
-            '        hass.data[DOMAIN + "_views"] = True\n'
-            "        hass.http.register_view(CameraDataView(camera))",
-            "camera.py",
-        )
-        return blur_off_loop(compress_off_loop(t))
-
-    edit(WORK / "camera.py", fn)
-
-
-def blur_off_loop(t: str) -> str:
-    """Carte floutée d'un robot déconnecté : calculée quand un écran la demande, dans
-    l'exécuteur. Elle l'était dans la boucle d'événements à chaque coupure (0,1 s sur un PC)."""
-    t = replace_once(
-        t,
-        "            self._state = STATE_UNAVAILABLE\n"
-        "            self._image = self._default_map_image\n",
-        "            self._state = STATE_UNAVAILABLE\n"
-        "            self._image = None  # Drawn on demand (async_camera_image)\n",
-        "camera.py",
-    )
-    t = replace_once(
-        t,
-        "        if self.device and self._image and not self.device.cloud_connected:\n",
-        "        if self.device and not self.device.cloud_connected:\n",
-        "camera.py",
-    )
-    return replace_once(
-        t,
-        "            finally:\n"
-        "                self._should_poll = True\n"
-        "        return self._image\n",
-        "            finally:\n"
-        "                self._should_poll = True\n"
-        "        if self._image is None and self._render_task is not None and not self._render_task.done():\n"
-        "            await asyncio.shield(self._render_task)  # Being drawn for another request\n"
-        "        if self._image is None:\n"
-        "            image = await self.coordinator.hass.async_add_executor_job(lambda: self._default_map_image)\n"
-        "            if self._image is None:  # The map may be back meanwhile\n"
-        "                self._image = image\n"
-        "        return self._image\n",
-        "camera.py",
-    )
-
-
-def compress_off_loop(t: str) -> str:
-    """Réponses des cartes compressées hors de la boucle d'événements (une carte avec ses
-    ressources peut dépasser 1 Mo de JSON)."""
-    t = replace_once(
-        t,
-        'PNG_CONTENT_TYPE: Final = "image/png"\n',
-        'PNG_CONTENT_TYPE: Final = "image/png"\n'
-        "\n\n"
-        "def _gzip_text(text: str) -> bytes:\n"
-        '    return gzip.compress(text.encode("utf-8"))\n'
-        "\n\n"
-        "async def _gzip(hass, text: str) -> bytes:\n"
-        '    """JSON encodé et compressé dans l\'exécuteur (jamais dans la boucle d\'événements)."""\n'
-        "    return await hass.async_add_executor_job(_gzip_text, text)\n",
-        "camera.py",
-    )
-    t = replace_once(
-        t,
-        "                    else gzip.compress(\n"
-        "                        bytes(\n"
-        "                            data,\n"
-        '                            "utf-8",\n'
-        "                        )\n"
-        "                    )\n",
-        "                    else await _gzip(camera.hass, data)\n",
-        "camera.py",
-    )
-    t = regex_sub(
-        t,
-        re.escape('gzip.compress(bytes(result, "utf-8"))'),
-        "await _gzip(camera.hass, result)",
-        "camera.py",
-        3,
-    )
-    # Cartes (réponses authentifiées) : jamais gardées par un cache partagé (proxy inverse).
-    t = regex_sub(
-        t,
-        re.escape('"public, max-age=7776000, immutable"'),
-        '"private, max-age=7776000, immutable"',
-        "camera.py",
-        4,
-    )
-    # Ressources d'icônes : vue sans authentification qui ne servait qu'à la Dreame Vacuum Card
-    # (non reprise) ; plus inscrite (aucun accès anonyme, aucun calcul à la demande).
-    return replace_once(
-        t,
-        "        hass.http.register_view(CameraResourcesView(camera))\n",
-        "",
-        "camera.py",
-    )
-
-
-def patch_init() -> None:
-    def fn(t: str) -> str:
-        t = replace_once(
-            t,
-            '    """Set up the Dreame Vacuum integration."""\n',
-            '    """Set up the Dreame Vacuum integration."""\n'
-            "    from .control import async_setup_control\n\n"
-            "    await async_setup_control(hass)\n",
-            "__init__.py",
-        )
-        t = replace_once(
-            t,
-            "    entry.async_on_unload(entry.add_update_listener(update_listener))\n",
-            "    entry.async_on_unload(entry.add_update_listener(update_listener))\n\n"
-            "    from .control import async_setup_entry_control\n\n"
-            "    await async_setup_entry_control(hass, entry)\n",
-            "__init__.py",
-        )
-        # Après le déchargement des plateformes : si celui-ci échoue, l'appareil reste complet.
-        t = replace_once(
-            t,
-            "    if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):\n",
-            "    if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):\n"
-            "        from .control import async_unload_entry_control\n\n"
-            "        async_unload_entry_control(hass, entry)\n",
-            "__init__.py",
-        )
-        # Appareil supprimé : réglages et historique Dreame Control supprimés aussi.
-        t = replace_once(
-            t,
-            '    """Handle removal of a Dreame Vacuum config entry."""\n',
-            '    """Handle removal of a Dreame Vacuum config entry."""\n'
-            "    from .control import async_remove_entry_control\n\n"
-            "    await async_remove_entry_control(hass, entry)\n",
-            "__init__.py",
-        )
-        return t
-
-    edit(WORK / "__init__.py", fn)
+def quiet_logs() -> None:
+    """Messages de suivi du pilote en débogage, comme le demande HA : « info » est réservé à ce qui
+    s'adresse à l'utilisateur. Plus de 200 en 5 minutes déclenchaient son avertissement."""
+    total = 0
+    for name in ("coordinator.py", "dreame/device.py", "dreame/map.py", "dreame/protocol.py"):
+        path = WORK / name
+        text = path.read_text(encoding="utf-8")
+        total += len(re.findall(r"\b_?LOGGER\.info\(", text))
+        path.write_text(re.sub(r"\b(_?LOGGER)\.info\(", r"\1.debug(", text), encoding="utf-8", newline="\n")
+    if total < 50:
+        fail(f"messages « info » du pilote : {total} trouvés, au moins 50 attendus")
 
 
 def patch_services() -> None:
@@ -197,20 +54,42 @@ def patch_services() -> None:
             "      required: true\n",
             "services.yaml",
         )
+        # Champs acceptés mais pas proposés, et un consommable proposé sous un nom que l'action refuse.
+        t = replace_once(
+            t,
+            "    velocity:\n",
+            '    prompt:\n      example: "true"\n      required: false\n      selector:\n        boolean:\n    velocity:\n',
+            "services.yaml",
+        )
+        t = replace_once(
+            t,
+            '    mop_temperature:\n      example: "[0,0,1,0,1]"\n',
+            '    custom_mopping_route:\n      example: "[0,1,2,-1,0]"\n      required: false\n      selector:\n        object:\n'
+            '    cleaning_route:\n      example: "[1,1,2,3,1]"\n      required: false\n      selector:\n        object:\n'
+            '    mop_temperature:\n      example: "[0,0,1,0,1]"\n',
+            "services.yaml",
+        )
+        t = replace_once(t, '            - "dirty_water_tank"\n', '            - "dirty_water_channel"\n', "services.yaml")
         return t.rstrip("\n") + "\n" + own
 
     edit(WORK / "services.yaml", fn)
+
+
+def with_ours(t: str, module: str, name: str, where: str) -> str:
+    """Plateforme amont qui ajoute aussi nos entités (control/) : importées avec elle."""
+    line = "from .coordinator import DreameVacuumDataUpdateCoordinator\n"
+    return replace_once(t, line, f"from .control.{module} import {name}\n{line}", where)
 
 
 def patch_button() -> None:
     """Un bouton par zone de nettoyage nommée (control/zone_buttons.py)."""
 
     def fn(t: str) -> str:
+        t = with_ours(t, "zone_buttons", "async_setup_zone_buttons", "button.py")
         return replace_once(
             t,
             "    if coordinator.device.capability.shortcuts:\n"
             "        update_buttons = partial(async_update_buttons, coordinator, {}, async_add_entities)\n",
-            "    from .control.zone_buttons import async_setup_zone_buttons\n\n"
             "    await async_setup_zone_buttons(hass, entry, coordinator, async_add_entities)\n\n"
             "    if coordinator.device.capability.shortcuts:\n"
             "        update_buttons = partial(async_update_buttons, coordinator, {}, async_add_entities)\n",
@@ -224,6 +103,7 @@ def patch_sensor() -> None:
     """Prochain nettoyage programmé, pour tous les utilisateurs (control/next_cleaning.py)."""
 
     def fn(t: str) -> str:
+        t = with_ours(t, "next_cleaning", "async_setup_next_cleaning_sensor", "sensor.py")
         return replace_once(
             t,
             "    remove_entities(hass, entry, coordinator, \"sensor\", SENSORS)\n"
@@ -238,7 +118,6 @@ def patch_sensor() -> None:
             "        for description in SENSORS\n"
             "        if description.exists_fn(description, coordinator.device)\n"
             "    )\n\n"
-            "    from .control.next_cleaning import async_setup_next_cleaning_sensor\n\n"
             "    await async_setup_next_cleaning_sensor(hass, entry, coordinator, async_add_entities)\n",
             "sensor.py",
         )
@@ -336,6 +215,14 @@ def patch_vacuum() -> None:
     action est enregistrée avec `guarded(nom, méthode)`, qui choisit selon la liste."""
 
     def fn(t: str) -> str:
+        # Zones basses : le pilote refuse toujours de les modifier. Action retirée.
+        t = regex_sub(
+            t,
+            r'    platform\.async_register_entity_service\(\n        "vacuum_set_low_lying_area",\n.*?\n    \)\n\n',
+            "",
+            "vacuum.py",
+        )
+        t = drop(t, "vacuum.py", "DreameVacuum.async_set_low_lying_area")
         t = replace_once(
             t,
             "from .recorder import VACUUM_UNRECORDED_ATTRIBUTES\n",
@@ -378,20 +265,57 @@ def patch_vacuum() -> None:
         return new
 
     edit(WORK / "vacuum.py", fn)
+    edit(WORK / "dreame" / "device.py", lambda t: drop(t, "dreame/device.py", "DreameVacuumDevice.set_low_lying_area"))
+
+
+def failure_is_an_error(t: str) -> str:
+    """Commande refusée ou sans réponse : une erreur de l'action, dans tous les cas. L'amont la taisait
+    quand les derniers relevés avaient échoué aussi (l'action « réussissait »), et l'écrivait en plus
+    dans le journal quand il la rendait."""
+    return replace_once(
+        t,
+        "    async def _try_command(self, mask_error, func, *args, **kwargs) -> bool:\n"
+        '        """Call a vacuum command handling error messages."""\n'
+        "        if not self.device.device_connected:\n"
+        "            self._raise_error(DeviceUnavailableException())\n"
+        "\n"
+        "        try:\n"
+        "            await self.hass.async_add_executor_job(partial(func, *args, **kwargs))\n"
+        "            return True\n"
+        "        except InvalidActionException as exc:\n"
+        "            LOGGER.error(mask_error, exc)\n"
+        "            self._raise_error(exc)\n"
+        "        except DeviceException as exc:\n"
+        "            if self.device.available:\n"
+        "                self._raise_error(exc)\n"
+        "            return False\n",
+        "    async def _try_command(self, mask_error, func, *args, **kwargs) -> None:\n"
+        '        """Call a vacuum command handling error messages."""\n'
+        "        if not self.device.device_connected:\n"
+        "            self._raise_error(DeviceUnavailableException())\n"
+        "\n"
+        "        try:\n"
+        "            await self.hass.async_add_executor_job(partial(func, *args, **kwargs))\n"
+        "        except DeviceException as exc:\n"
+        "            LOGGER.debug(mask_error, exc)\n"
+        "            self._raise_error(exc)\n",
+        "entity.py",
+    )
+
+
+def our_entities_kept(t: str) -> str:
+    """Nettoyage du registre au démarrage : l'amont retire les entités qu'il ne connaît pas. Les nôtres
+    (boutons des zones de nettoyage nommées, prochain nettoyage) étaient supprimées puis recréées à
+    chaque démarrage (et perdues si leur recréation échouait)."""
+    return replace_once(
+        t,
+        '            and "_shortcut_" not in entity_id\n        ):\n',
+        '            and "_shortcut_" not in entity_id\n'
+        '            and not any(p in (entry.unique_id or "") for p in ("_cleaning_zone_", "_next_cleaning"))\n'
+        "        ):\n",
+        "entity.py",
+    )
 
 
 def patch_entity() -> None:
-    # Nettoyage du registre au démarrage : l'amont retire les entités qu'il ne connaît pas.
-    # Les nôtres (boutons des zones de nettoyage nommées, prochain nettoyage) étaient
-    # supprimées puis recréées à chaque démarrage (et perdues si leur recréation échouait).
-    edit(
-        WORK / "entity.py",
-        lambda t: replace_once(
-            t,
-            '            and "_shortcut_" not in entity_id\n        ):\n',
-            '            and "_shortcut_" not in entity_id\n'
-            '            and not any(p in (entry.unique_id or "") for p in ("_cleaning_zone_", "_next_cleaning"))\n'
-            "        ):\n",
-            "entity.py",
-        ),
-    )
+    edit(WORK / "entity.py", lambda t: failure_is_an_error(our_entities_kept(t)))

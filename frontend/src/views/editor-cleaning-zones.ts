@@ -2,15 +2,15 @@
 // Assist, programmations), nom demandé à la création, unique, affichable sur la carte. Celles
 // d'autres cartes sont listées aussi : une carte remplacée ne se rouvre plus, et ses zones
 // garderaient sinon pour toujours leur nom et leur bouton.
-// Contrôleur de la section : les formes restent à la section (enregistrées avec les autres).
+// Les formes restent à la section (enregistrées avec les autres).
 
-import { html, nothing, type ReactiveController, type ReactiveControllerHost } from "lit";
+import { html, nothing, type ReactiveControllerHost } from "lit";
 import type { StringKey } from "../i18n";
 import { icon, mdiDelete, mdiEye, mdiEyeOff, mdiPlus } from "../icons";
 import { MAX_ZONE_NAME, type ZoneElsewhere, zoneKey } from "../map/local-map";
 import { rectAround, type Shape } from "../map/shapes";
 
-export interface CleaningZonesDeps {
+interface CleaningZonesDeps {
   t(key: StringKey, vars?: Record<string, string | number>): string;
   /** Formes de l'étage en cours d'édition (toutes sortes). */
   shapes(): Shape[];
@@ -28,18 +28,14 @@ export interface CleaningZonesDeps {
   saveRow(): unknown;
 }
 
-export class CleaningZonesTool implements ReactiveController {
+export class CleaningZonesTool {
   /** Nom proposé pour la prochaine zone. */
   private _name = "";
 
   constructor(
     private readonly _host: ReactiveControllerHost,
     private readonly _deps: CleaningZonesDeps,
-  ) {
-    _host.addController(this);
-  }
-
-  hostConnected(): void {}
+  ) {}
 
   private _setName(name: string): void {
     this._name = name;

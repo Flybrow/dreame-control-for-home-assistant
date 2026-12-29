@@ -40,6 +40,7 @@ interface Sub {
   entry: string;
   cb: Callback;
   unsub: ReturnType<typeof vi.fn>;
+  options?: { resubscribe?: boolean };
 }
 
 /** Faux HA : chaque abonnement est noté ; `fail` fait échouer les abonnements à la carte. */
@@ -54,9 +55,10 @@ const fakeHass = (opts: { fail?: () => boolean; state?: string; attributes?: Rec
     states: { "vacuum.robot": { entity_id: "vacuum.robot", state: opts.state ?? "docked", attributes: opts.attributes ?? {} } },
     themes: { darkMode: false },
     connection: {
-      subscribeMessage: (cb: Callback, msg: { type: string; entry_id: string }) => {
+      connected: true,
+      subscribeMessage: (cb: Callback, msg: { type: string; entry_id: string }, options?: Sub["options"]) => {
         const unsub = vi.fn(async () => undefined);
-        subs.push({ type: msg.type, entry: msg.entry_id, cb, unsub });
+        subs.push({ type: msg.type, entry: msg.entry_id, cb, unsub, options });
         if (msg.type === "dreame_control/map/subscribe" && opts.fail?.()) return Promise.reject(new Error("down"));
         return Promise.resolve(unsub);
       },
@@ -199,17 +201,70 @@ describe("abonnement à la carte", () => {
     expect(mapSubs(subs)).toHaveLength(3);
   });
 
-  it("reconnexion à HA : réabonnement 1 s plus tard", async () => {
+  /** Robot avec caméra de carte, carte native choisie : les trois flux sont ouverts. */
+  const mountNative = async (hass: HomeAssistant) => {
+    localStorage.setItem("dreame_control.native.e1", "1");
+    const view = document.createElement("dc-feed-test-view") as FeedView;
+    view.hass = hass;
+    view.device = { ...(device() as object), entities: { vacuum: { vacuum: "vacuum.robot" }, camera: { map_map: "camera.robot" } } } as never;
+    document.body.append(view);
+    await flush(view);
+    localStorage.removeItem("dreame_control.native.e1");
+    return view;
+  };
+  const STREAMS = ["dreame_control/local_map/subscribe", "dreame_control/map/native/subscribe", "dreame_control/map/subscribe"];
+  const types = (subs: Sub[]) => subs.map((s) => s.type).sort();
+
+  it("reconnexion à HA : chaque flux rouvert une fois, 1 s plus tard ; ceux d'avant la coupure ne sont pas fermés (leur numéro peut être celui d'une autre carte)", async () => {
     vi.useFakeTimers();
     const { hass, subs, listeners } = fakeHass();
+    const view = await mountNative(hass);
+    expect(types(subs)).toEqual(STREAMS);
+    // La bibliothèque de Home Assistant ne les rouvre pas de son côté.
+    expect(subs.map((s) => s.options)).toEqual(subs.map(() => ({ resubscribe: false })));
+    listeners.get("ready")!();
+    view.hass = { ...hass } as HomeAssistant;
+    await vi.advanceTimersByTimeAsync(999);
+    expect(subs).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(types(subs.slice(3))).toEqual(STREAMS);
+    for (const s of subs) expect(s.unsub).not.toHaveBeenCalled();
+    // Liaison en place : les flux rouverts sont bien fermés avec la vue.
+    view.remove();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(subs.map((s) => s.unsub.mock.calls.length)).toEqual([0, 0, 0, 1, 1, 1]);
+  });
+
+  it("liaison coupée : rien n'est demandé avant la reconnexion ; la carte d'un autre robot choisi entre-temps est oubliée", async () => {
+    vi.useFakeTimers();
+    let hidden = false;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+    const { hass, subs, listeners } = fakeHass();
+    const connection = hass.connection as { connected: boolean };
     const view = await mount(hass);
     await flush(view);
-    listeners.get("ready")!();
-    await vi.advanceTimersByTimeAsync(999);
+    mapSubs(subs)[0].cb(EVENT);
+    await flush(view);
+    // Onglet caché longtemps : flux coupés, puis Home Assistant ferme la liaison.
+    hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(30_000);
+    connection.connected = false;
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    view.hass = { ...hass } as HomeAssistant;
+    await flush(view);
     expect(mapSubs(subs)).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(mapSubs(subs)).toHaveLength(2);
-    expect(mapSubs(subs)[0].unsub).toHaveBeenCalled();
+    expect($(view, "dc-map-view")).not.toBeNull();
+    view.device = device("e2");
+    await flush(view);
+    expect($(view, "dc-map-view")).toBeNull();
+    expect(mapSubs(subs)).toHaveLength(1);
+    connection.connected = true;
+    listeners.get("ready")!();
+    view.hass = { ...hass } as HomeAssistant;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(mapSubs(subs).map((s) => s.entry)).toEqual(["e1", "e2"]);
   });
 
   it("onglet caché 30 s : abonnements coupés ; de retour : repris (un aller-retour rapide ne coupe rien)", async () => {

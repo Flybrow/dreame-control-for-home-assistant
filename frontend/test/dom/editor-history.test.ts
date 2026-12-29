@@ -10,6 +10,7 @@ import type { DeviceInfo, Snapshot } from "../../src/api";
 import type { MapModel } from "../../src/map/model";
 import type { HomeAssistant } from "../../src/ha-types";
 import { settle } from "./helpers";
+import { fr } from "./fake-hass";
 
 const data = (zones: number) => ({ zones: Array.from({ length: zones }, () => [0, 0, 1000, 1000]), no_mops: [], walls: [] });
 // Étage affiché : carte enregistrée 3, carte en direct 13 (comme sur un vrai D10 Plus).
@@ -23,7 +24,7 @@ const HISTORY: Snapshot[] = [
   { id: "e", ts: 1_765_000_400_000, map_id: 13, floor_key: true, reason: "edit", data: data(5) },
 ] as unknown as Snapshot[];
 
-const setup = async (selectedMap = 3) => {
+const setup = async (selectedMap = 3, angledZones = false, history = HISTORY) => {
   const sent: Record<string, any>[] = [];
   const hass = {
     user: { is_admin: true },
@@ -32,12 +33,12 @@ const setup = async (selectedMap = 3) => {
     states: { "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes: { selected_map_id: selectedMap } } },
     callWS: async (msg: Record<string, any>) => {
       sent.push(msg);
-      return msg.type === "dreame_control/history/list" ? HISTORY : null;
+      return msg.type === "dreame_control/history/list" ? history : null;
     },
     callService: async () => undefined,
   } as unknown as HomeAssistant;
   const device = { entry_id: "e1", name: "Robot", model: null, firmware: null, entities: { vacuum: { vacuum: "vacuum.robot" } } } as DeviceInfo;
-  const model = { floorId: 3, mapId: 13, rooms: [], noGo: [], noMop: [], walls: [], furnitures: [] } as unknown as MapModel;
+  const model = { floorId: 3, mapId: 13, rooms: [], noGo: [], noMop: [], walls: [], furnitures: [], angledZones } as unknown as MapModel;
   const el = document.createElement("dc-editor-section") as DcEditorSection;
   Object.assign(el, { hass, device, model });
   document.body.append(el);
@@ -88,6 +89,32 @@ describe("historique des zones (DOM)", () => {
     restoreButtons(el)[0].click();
     await settle(el);
     expect(sent.filter((m) => m.type === "dreame_control/history/restore").map((m) => m.snapshot_id ?? m.id)).toEqual(["a"]);
+  });
+
+  it("zones en biais sur la carte : elles seraient redressées, avertissement avant de restaurer", async () => {
+    const { el, sent } = await setup(3, true);
+    const restored = () => sent.filter((m) => m.type === "dreame_control/history/restore");
+    const straighten = fr("angled_zones_confirm");
+    const confirm = vi.fn((text: string) => text !== straighten);
+    vi.stubGlobal("confirm", confirm);
+    restoreButtons(el)[0].click();
+    await settle(el);
+    expect(confirm).toHaveBeenLastCalledWith(straighten);
+    expect(restored()).toEqual([]);
+    vi.stubGlobal("confirm", () => true);
+    restoreButtons(el)[0].click();
+    await settle(el);
+    expect(restored()).toHaveLength(1);
+  });
+
+  it("version d'une carte à zones en biais : la question dit qu'elles reviendront droites, une seule fois", async () => {
+    const { el, sent } = await setup(3, true, [{ ...HISTORY[0], angled: true }]);
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirm);
+    restoreButtons(el)[0].click();
+    await settle(el);
+    expect(confirm.mock.calls).toEqual([[fr("restore_zones_confirm")], [fr("restore_angled_confirm")]]);
+    expect(sent.filter((m) => m.type === "dreame_control/history/restore")).toHaveLength(1);
   });
 
   it("autre étage affiché pendant la restauration : ses zones ne sont pas remplacées", async () => {

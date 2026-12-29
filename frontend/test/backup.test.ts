@@ -138,11 +138,11 @@ describe("programmation complétée dans l'éditeur de Home Assistant", () => {
   it("relue sans ses ajouts ; encore dans HA : fusionnée avec elle, jamais prise pour « personnalisée »", () => {
     const [item] = importablesOf([completed]);
     expect(item.schedule).toMatchObject({ mode: "rooms", rooms: [2], presence: "skip" });
-    const current: ExistingAutomation = { id: "dreame_control_a", editable: parseEditable(completed), config: completed };
+    const current: ExistingAutomation = { id: "dreame_control_a", editable: parseEditable(completed) };
     const opts = { otherRobot: false, suctions: [], settings: NO_SETTINGS, live, knownFloors: floors, newId: () => "dreame_control_new" };
-    expect(planImport([item], { ...opts, existing: [current] })).toEqual([{ action: "save", id: "dreame_control_a", schedule: item.schedule, current, dropped: false }]);
+    expect(planImport([item], { ...opts, existing: [current] })).toEqual([{ action: "save", id: "dreame_control_a", schedule: item.schedule, dropped: false }]);
     // Recréée sous un autre identifiant, avec un ajout : la recopier la ferait partir malgré cet ajout.
-    expect(planImport([item], { ...opts, existing: [{ ...current, id: "autre" }] })).toEqual([{ action: "skip", reason: "duplicate" }]);
+    expect(planImport([item], { ...opts, existing: [{ ...current, id: "autre" }] })).toEqual([{ action: "skip" }]);
   });
 
   it("retouche du fichier absente de l'automatisation enregistrée : repérée", () => {
@@ -194,7 +194,7 @@ describe("planImport", () => {
       ],
       { ...base, otherRobot: true, existing: [] },
     );
-    expect(steps.map((s) => (s.action === "skip" ? s.reason : "save"))).toEqual(["other_robot_rooms", "other_robot_rooms", "save"]);
+    expect(steps.map((s) => s.action)).toEqual(["skip", "skip", "save"]);
     const saved = steps[2] as Extract<(typeof steps)[number], { action: "save" }>;
     expect(saved.id).not.toBe("c");
     expect(saved.schedule.mapId).toBeNull();
@@ -218,24 +218,24 @@ describe("planImport", () => {
   it("autre robot : déjà présent à l'identique = doublon", () => {
     const existing: ExistingAutomation[] = [{ id: "z", simple: { ...full, mapId: null } }];
     const steps = planImport([{ id: "c", schedule: full }], { ...base, otherRobot: true, existing });
-    expect(steps[0]).toEqual({ action: "skip", reason: "duplicate" });
+    expect(steps[0]).toEqual({ action: "skip" });
   });
 
-  it("même robot : même identifiant, fusion avec l'existante", () => {
-    const current: ExistingAutomation = { id: "a", simple: rooms, config: config(rooms, "a") };
+  it("même robot : même identifiant que l'existante (celle qui sera fusionnée)", () => {
+    const current: ExistingAutomation = { id: "a", simple: rooms };
     const steps = planImport([{ id: "a", schedule: rooms }], { ...base, otherRobot: false, existing: [current] });
-    expect(steps[0]).toMatchObject({ action: "save", id: "a", current });
+    expect(steps[0]).toMatchObject({ action: "save", id: "a" });
   });
 
   it("même robot : identifiant disparu de HA mais programmation recréée à l'identique = doublon", () => {
     const existing: ExistingAutomation[] = [{ id: "recree", simple: rooms }];
     const steps = planImport([{ id: "a", schedule: rooms }], { ...base, otherRobot: false, existing });
-    expect(steps[0]).toEqual({ action: "skip", reason: "duplicate" });
+    expect(steps[0]).toEqual({ action: "skip" });
   });
 
   it("même robot : automatisation devenue « avancée » non touchée", () => {
-    const steps = planImport([{ id: "a", schedule: rooms }], { ...base, otherRobot: false, existing: [{ id: "a", config: {} }] });
-    expect(steps[0]).toEqual({ action: "skip", reason: "advanced" });
+    const steps = planImport([{ id: "a", schedule: rooms }], { ...base, otherRobot: false, existing: [{ id: "a" }] });
+    expect(steps[0]).toEqual({ action: "skip" });
   });
 
   it("même robot : étage de la v1.0.0 corrigé, puissance inconnue écartée", () => {
@@ -330,7 +330,7 @@ describe("import : automatisation de HA hors de la liste du robot", () => {
     );
     expect([...foreign]).toEqual(["a"]);
     const steps = planImport([{ id: "a", schedule: schedule() }], { ...base, foreignIds: foreign });
-    expect(steps).toEqual([{ action: "skip", reason: "foreign" }]);
+    expect(steps).toEqual([{ action: "skip" }]);
   });
 
   it("identifiant inconnu de HA : recréé normalement", () => {

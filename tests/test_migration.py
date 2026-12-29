@@ -3,7 +3,10 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from homeassistant.helpers import entity_registry as er
+import attr
+import pytest
+
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dreame_control.const import DOMAIN
@@ -145,7 +148,8 @@ async def test_resume_reapplies_options_after_failure(hass, hass_ws_client):
         await client.send_json({"id": 1, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
         msg = await client.receive_json()
     assert msg["success"], msg
-    assert any(f["entity"] == "vacuum.robot_2" for f in msg["result"]["failed"])
+    # Désignée par son identifiant définitif : elle le porte déjà.
+    assert [f["entity"] for f in msg["result"]["failed"]] == ["vacuum.robot"]
     assert reg.async_get("vacuum.robot").platform == DOMAIN
     with patch.object(migration, "get_coordinator", return_value=_coordinator()), patch.object(
         reg, "async_update_entity_options", side_effect=real_options
@@ -155,6 +159,87 @@ async def test_resume_reapplies_options_after_failure(hass, hass_ws_client):
     assert msg["success"] and not msg["result"]["failed"], msg
     assert reg.async_get("vacuum.robot").options.get("conversation", {}).get("should_expose") is True
     assert await migration._store(hass, new_entry.entry_id).async_load() is None
+
+
+async def test_refused_customization_does_not_keep_the_entity_from_its_identifier(hass, hass_ws_client):
+    """Personnalisation refusée par Home Assistant : l'identifiant d'origine est repris quand même
+    (automatisations et tableaux de bord l'utilisent), et la bascule peut être terminée ensuite."""
+    _old_entry, new_entry = await _setup(hass)
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    reg = er.async_get(hass)
+    real_update = reg.async_update_entity
+
+    def update(entity_id, **kwargs):
+        if "icon" in kwargs:
+            raise ValueError("refusé")
+        return real_update(entity_id, **kwargs)
+
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()):
+        with patch.object(reg, "async_update_entity", side_effect=update):
+            await client.send_json({"id": 1, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+            msg = await client.receive_json()
+        assert msg["result"] == {"renamed": 1, "failed": [{"entity": "sensor.robot_battery", "error": "refusé"}]}
+        assert reg.async_get("sensor.robot_battery").platform == DOMAIN
+        await client.send_json({"id": 2, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        msg = await client.receive_json()
+    assert msg["result"] == {"renamed": 1, "failed": []}
+    assert reg.async_get("sensor.robot_battery").icon == "mdi:battery"
+
+
+@pytest.mark.parametrize("former", [None, "Entrée"])
+async def test_area_of_the_vacuum_goes_to_its_device(hass, hass_ws_client, former):
+    """Pièce posée sur l'aspirateur avant HA 2026.10, qui la refuse maintenant à une entité sans nom
+    à elle : toutes ses personnalisations étaient refusées avec, et la bascule jamais terminée."""
+    old_entry, new_entry = await _setup(hass)
+    reg, devices, areas = er.async_get(hass), dr.async_get(hass), ar.async_get(hass)
+    room, hall = areas.async_create("Salon"), areas.async_create("Entrée")
+    ours = {}
+    for entry, domain, vacuum in ((old_entry, "dreame_vacuum", "vacuum.robot"), (new_entry, DOMAIN, "vacuum.robot_2")):
+        ours[domain] = devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={(domain, MAC)}, name="D10 Plus")
+        reg.async_update_entity(vacuum, device_id=ours[domain].id, original_name="D10 Plus", icon="mdi:robot" if entry is old_entry else None)
+    if former:
+        devices.async_update_device(ours["dreame_vacuum"].id, area_id=hall.id)
+    reg.entities["vacuum.robot"] = attr.evolve(reg.entities["vacuum.robot"], area_id=room.id)
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()):
+        await client.send_json({"id": 1, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        msg = await client.receive_json()
+    assert msg["result"] == {"renamed": 2, "failed": []}
+    vacuum = reg.async_get("vacuum.robot")
+    assert (vacuum.platform, vacuum.icon, vacuum.area_id) == (DOMAIN, "mdi:robot", None)
+    # L'appareil avait déjà une pièce : c'est la sienne qui compte.
+    assert devices.async_get(ours[DOMAIN].id).area_id == (hall.id if former else room.id)
+
+
+async def test_area_of_a_named_entity_is_kept(hass, hass_ws_client):
+    _old_entry, new_entry = await _setup(hass)
+    reg = er.async_get(hass)
+    room = ar.async_get(hass).async_create("Salon")
+    reg.async_update_entity("sensor.robot_battery", area_id=room.id)
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()):
+        await client.send_json({"id": 1, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        msg = await client.receive_json()
+    assert msg["result"] == {"renamed": 2, "failed": []}
+    assert reg.async_get("sensor.robot_battery").area_id == room.id
+
+
+async def test_removed_voice_alias_stays_removed(hass, hass_ws_client):
+    """Nom de l'entité retiré de ses alias vocaux sous Dreame Vacuum : il revenait à la bascule."""
+    _old_entry, new_entry = await _setup(hass)
+    reg = er.async_get(hass)
+    reg.async_update_entity("vacuum.robot", aliases=[])
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()):
+        await client.send_json({"id": 1, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        assert (await client.receive_json())["result"] == {"renamed": 2, "failed": []}
+    assert reg.async_get("vacuum.robot").aliases == []
+    # Jamais touchés : Home Assistant garde le nom calculé.
+    assert reg.async_get("sensor.robot_battery").aliases == [er.COMPUTED_NAME]
 
 
 async def test_run_keeps_only_user_choices_for_disabled_and_hidden(hass, hass_ws_client):
@@ -232,8 +317,6 @@ async def test_plan_matches_by_platform_and_suffix(hass):
 async def test_device_customization_failure_is_reported_not_raised(hass):
     """Personnalisation de l'appareil refusée : rendue dans le compte rendu (comme une entité),
     sans interrompre la bascule ni empêcher l'enregistrement du plan de reprise."""
-    from homeassistant.helpers import device_registry as dr
-
     _old, new_entry = await _setup(hass)
     devices = dr.async_get(hass)
     devices.async_get_or_create(config_entry_id=new_entry.entry_id, identifiers={(DOMAIN, MAC)}, name="D10 Plus")
@@ -315,7 +398,8 @@ async def test_plan_and_run_for_unknown_device(hass, hass_ws_client):
 
 
 def test_changes_keep_only_set_values_in_registry_types():
-    """Valeurs vides ignorées ; étiquettes en ensemble, masquage et désactivation en énumérations."""
+    """Valeurs vides ignorées (sauf les alias vocaux : retirés par l'utilisateur) ; étiquettes en
+    ensemble, masquage et désactivation en énumérations."""
     changes = migration._changes(
         {
             "name": "Batterie",
@@ -334,6 +418,7 @@ def test_changes_keep_only_set_values_in_registry_types():
         "labels": {"cuisine", "robot"},
         "hidden_by": er.RegistryEntryHider.USER,
         "disabled_by": er.RegistryEntryDisabler.USER,
+        "aliases": [],
     }
 
 
@@ -346,8 +431,6 @@ async def test_customizations_skip_entities_already_gone(hass):
 
 async def test_device_labels_taken_over(hass, hass_ws_client):
     """Étiquettes et pièce de l'appareil Dreame Vacuum reprises sur celui de Dreame Control."""
-    from homeassistant.helpers import device_registry as dr
-
     old_entry, new_entry = await _setup(hass)
     devices = dr.async_get(hass)
     old_device = devices.async_get_or_create(config_entry_id=old_entry.entry_id, identifiers={("dreame_vacuum", MAC)})

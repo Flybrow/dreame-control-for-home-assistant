@@ -9,7 +9,8 @@ ouverte.
 - Zones de nettoyage nommées (cleaning_zones.py) : rectangles à nettoyer d'un geste
   (onglet Nettoyage, bouton, action, Assist, Planning). Remplacent les anciens « meubles
   gardés par HA », repris au premier chargement sous le libellé qu'affichait l'interface.
-Lecture pour tous (chaque carte les affiche), modification réservée aux administrateurs.
+Lecture pour tous ceux qui voient le robot (chaque carte les affiche), modification réservée
+aux administrateurs.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from homeassistant.helpers.storage import Store
 
 from ..const import DOMAIN, LOGGER
 from .cleaning_zones import ZONES, DuplicateName, check_names, from_legacy
+from .devices import may_read
 from .ws_util import send_unknown_device, ws_guard
 
 STORAGE_VERSION = 1
@@ -33,7 +35,8 @@ DATA_LOCAL_MAPS = f"{DOMAIN}_local_maps"
 SIGNAL_UPDATED = f"{DOMAIN}_local_map_updated_{{}}"
 # Changement sur n'importe quel appareil (phrases Assist des zones).
 SIGNAL_ANY_UPDATED = f"{DOMAIN}_local_map_any_updated"
-# Collection de l'intégration image_upload (hass.data["image_upload"]).
+# Collection de l'intégration image_upload (hass.data["image_upload"]) : HA n'a pas de fonction publique pour y
+# chercher ou y supprimer une image (test_local_map.py l'essaie avec la vraie collection).
 IMAGE_UPLOAD = "image_upload"
 # Préfixe du nom des images envoyées par l'interface (api.ts, IMAGE_PREFIX) : seules celles-ci
 # peuvent servir de fond et être supprimées ici (jamais une photo de profil ou d'une autre carte).
@@ -181,8 +184,9 @@ async def async_remove_local_map(hass: HomeAssistant, entry_id: str) -> None:
 
 
 def _known_entry(hass: HomeAssistant, connection, msg) -> bool:
+    """Robot configuré (même injoignable : ses ajouts restent lisibles) que l'utilisateur peut voir."""
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
-    if entry is None or entry.domain != DOMAIN:
+    if entry is None or entry.domain != DOMAIN or not may_read(hass, connection.user, entry.entry_id):
         send_unknown_device(connection, msg["id"])
         return False
     return True

@@ -63,7 +63,8 @@ limits, see the [README](README.md).
 A **Dreame Control** entry in the Home Assistant sidebar, with six tabs:
 Control, Map & zones, Schedules, Settings, Care, History. On a large
 screen, the status cards are on the left and the floor map on the right; on a
-phone, everything fits in one column, map first.
+phone, everything fits in one column, map first. *Map & zones* and *Schedules*
+are shown to administrators only.
 
 ### Dashboard card (`custom:dreame-control-card`)
 Set up in the visual editor:
@@ -90,9 +91,8 @@ clickable box with a round chevron, so you spot them at a glance.
 - **Robot** seen from above, surrounded by a **battery ring** that spins while
   cleaning and pulses while charging; state and battery.
 - **Agenda**: next scheduled cleaning (Home Assistant schedules, even changed in
-  HA, from their set time, and robot schedules) and last cleaning. For a user who
-  is not an administrator, the next cleaning comes from the "Next cleaning"
-  sensor (automation configuration is reserved to them, as in Home Assistant).
+  HA, from their set time, and robot schedules; same value as the "Next cleaning"
+  sensor) and last cleaning.
 - **Care**: "all good", or the current alerts (robot error, consumables
   below the chosen threshold, station: clean water tank empty or missing,
   dirty water tank full, dust bag to check, detergent low).
@@ -187,6 +187,8 @@ AZERTY). Release to stop.
 If a cleaning is running, these actions ask to confirm that they replace it.
 
 ## 5. Map & zones tab
+
+Reserved to **administrators**, like the actions that change the map.
 
 Two collapsible sections, one open at a time, each with a short explanation:
 **Zone management** (open on arrival, on no-go zones), what you draw on the map
@@ -451,11 +453,14 @@ finished" gives the end time, area and duration ("Finished at 15:43: 21 m² in
 
 ## 12. Voice commands (Assist)
 
-In English and French, with the Home Assistant voice assistant:
+In English and French, with the Home Assistant voice assistant, for the robots
+**exposed to Assist** (*Settings → Voice assistants → Expose*; new vacuums are
+exposed by default). Hide the robot there to leave these sentences to Home
+Assistant or to your conversation agent:
 - "Clean the kitchen", "Vacuum the living room and the kitchen twice" (up to 3
   rooms, with the number of passes);
 - "Start the vacuum", "Stop the vacuum", "Send the vacuum back to the dock"
-  (when there is a single vacuum in Home Assistant).
+  (when it is the only vacuum exposed to Assist, whatever the brand).
 - "Clean the sofa zone", "Nettoie la zone canapé": a named cleaning zone (the
   word "zone" is required), with the number of passes.
 - Only the rooms of the selected map are recognised; a zone on another floor
@@ -529,15 +534,16 @@ Usable in automations and scripts (`dreame_control.*`):
 Home Assistant's standard actions work too: `vacuum.start`, `vacuum.pause`,
 `vacuum.stop`, `vacuum.return_to_base`, `vacuum.locate`, and
 `vacuum.clean_area`, which cleans by Home Assistant area once your areas are
-linked to the robot's rooms.
+linked to the robot's rooms (rooms of another floor than the selected one: the
+action fails and says so).
 
 Those that change the map or the robot deeply (Maps except `vacuum_request_map`
 and `vacuum_select_map`; renaming, merging, splitting, hiding rooms, room type
 and floor type; Zones and objects except `vacuum_set_custom_carpet_cleaning`; shortcut
-renaming and deletion, voice pack, Advanced), as well as the raw
+renaming and deletion, ignoring an obstacle, voice pack, Advanced), as well as the raw
 `vacuum.send_command`, are reserved for administrators when a user calls them,
 directly or through a script they run; automations can still use them. The
-others (cleaning, room settings, consumables, obstacles) stay open to anyone who
+others (cleaning, room settings, consumables) stay open to anyone who
 can call actions in Home Assistant, as do the integration's entities (selects,
 buttons). The interface's other protections (below: lock, floor check, backup)
 do not apply to actions.
@@ -578,7 +584,8 @@ In *Settings → Devices & services → Dreame Control → Configure*:
 - **Refused during a cleaning**: deleting or switching maps, new mapping,
   restore, merge, split, renaming a room, saving carpets.
 - **Angled zones** (drawn in the Dreame app): saving straightens them, after
-  confirmation.
+  confirmation. A saved version of such a map only keeps their straight rectangle:
+  a message says so before restoring it.
 - Zones, walls and renames: "Saved" is only shown once the robot
   acknowledges; otherwise "sent, not yet confirmed" (carpets, thresholds,
   furniture and curtains: the robot does not acknowledge them).
@@ -597,7 +604,8 @@ In *Settings → Devices & services → Dreame Control → Configure*:
 - **Reduced motion** when your system asks for it.
 - **Wall tablet**: the map pauses when the tab is hidden and resumes as soon as
   it is back.
-- **After an update**, an already open page offers to reload.
+- **After an update**, an already open page offers to reload (the notice can be
+  closed).
 - **Keyboard** friendly (remote control, menus, Escape to close).
 
 ## 21. Good to know
@@ -606,19 +614,18 @@ In *Settings → Devices & services → Dreame Control → Configure*:
   (Xiaomi accounts), with the points of the path travelled in between; the
   robot follows them from one position to the next, about one position behind
   reality (~3 s), like the app.
-- **Dreame, Mova and Trouver accounts: server address**: the integration asks
-  a public DNS service for it (223.6.6.6), like the app. If your own DNS gives
-  it a local address (local cloud, Pi-hole, AdGuard), that one is used, with no
-  outside request. The server certificate is checked in every case. Xiaomi
-  accounts are not concerned.
+- **Dreame, Mova and Trouver accounts: server address**: asked to your network's
+  DNS, like any other address. A local address given by that DNS (local cloud,
+  Pi-hole, AdGuard) is used as is. The server certificate is checked in every
+  case.
 - **Home Assistant started without Internet**: with an account, the integration
   waits and retries by itself, even when the robot is controlled locally
   (Xiaomi); the robot is back less than two minutes after the Internet. An outage
   later on does not block a robot controlled locally: only the map and the
   history wait.
 - **Account refused** (password changed…): Home Assistant asks you to sign in
-  again. Meanwhile, a robot controlled locally stays usable, without its map;
-  but after a Home Assistant restart, the integration waits for you to sign in.
+  again. Meanwhile, a robot controlled locally stays usable, without its map,
+  even after a Home Assistant restart (unless "Prefer the cloud" is on).
 - **Progress with several passes**: the robot reports the *distinct* area
   cleaned and does its passes room by room; during a room's extra passes, the
   area no longer grows. Dreame Control keeps the number of passes requested
@@ -667,8 +674,8 @@ In *Settings → Devices & services → Dreame Control → Configure*:
 - **Voice commands**: only rooms of the selected map are recognised, by name
   (up to 3 per sentence); a sentence without a known room ("clean the dishes")
   is left to other intents. "Start /
-  stop the vacuum" and "send the vacuum home" only work when Home Assistant has a single
-  vacuum.
+  stop the vacuum" and "send the vacuum home" only work when the robot is the only
+  vacuum exposed to Assist. An automation of yours with the same sentence runs too.
 - **Backup file**: import lists the schedules before confirming, updates
   without duplicates, brings the zone versions back into the history and
   refuses zones from another robot or another map. From another robot, only

@@ -2,8 +2,10 @@
   "domain": "dreame_control",
   "name": "Dreame Control",
   "after_dependencies": [
-    "conversation",
-    "lovelace"
+    "conversation"
+  ],
+  "categories": [
+    "appliances_cleaning.cleaning"
   ],
   "codeowners": [
     "@Flybrow"
@@ -17,14 +19,18 @@
     "websocket_api"
   ],
   "documentation": "https://github.com/Flybrow/dreame-control-for-home-assistant",
+  "integration_type": "device",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/Flybrow/dreame-control-for-home-assistant/issues",
+  "loggers": [
+    "miio"
+  ],
   "requirements": [
-    "numpy",
-    "pycryptodome",
-    "python-miio",
-    "mini-racer",
-    "paho-mqtt"
+    "numpy>=2.0.0",
+    "pycryptodome>=3.6.6",
+    "python-miio>=0.5.12",
+    "mini-racer>=0.12.2",
+    "paho-mqtt>=2.0.0"
   ],
   "version": "1.7.2"
 }

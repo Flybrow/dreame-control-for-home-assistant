@@ -4,11 +4,11 @@ import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
 
 /** Écart toléré : pixels différents (anticrénelage exclu), au plus 0,1 % de l'image. */
-export const MAX_RATIO = 0.001;
-export const MIN_PIXELS = 100;
+const MAX_RATIO = 0.001;
+const MIN_PIXELS = 100;
 /** Et au même endroit (carré de 40 px) : 0,1 % de l'image suffirait à un bouton entier. */
-export const SQUARE = 40;
-export const MAX_IN_SQUARE = 60;
+const SQUARE = 40;
+const MAX_IN_SQUARE = 60;
 
 /** Le plus grand nombre de pixels différents dans un même carré (carrés décalés d'un demi-côté). */
 function densest(diff, width, height) {

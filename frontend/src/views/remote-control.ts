@@ -6,7 +6,8 @@
 // Au clavier : flèches maintenues, arrêt au relâchement.
 
 import { LitElement, css, html } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
+import { property, state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { callDreame, errorText } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize } from "../i18n";

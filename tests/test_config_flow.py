@@ -1,5 +1,6 @@
 """Parcours de configuration : import depuis Dreame Vacuum."""
 
+import threading
 from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
@@ -231,19 +232,56 @@ async def test_robot_added_again_at_a_new_address_reloads_once(hass, caplog, run
 
 async def test_robot_added_without_dreame_vacuum(hass):
     """Ajout complet jusqu'à l'entrée créée (adresse et jeton, robot simulé) : connexion, options,
-    puis création directe, sans le formulaire de clé de la carte payante (non reprise)."""
+    puis création directe, sans le formulaire de clé de la carte payante (non reprise). La liste des
+    modèles (250 Ko à décompresser) est lue une fois, hors de la boucle d'événements."""
+    loop, in_loop, decompress = threading.get_ident(), [], flow_base.zlib.decompress
+
+    def spied(*args):
+        in_loop.append(threading.get_ident() == loop)
+        return decompress(*args)
+
     protocol = MagicMock(cloud=None)
     protocol.connect.return_value = {"mac": "AA:BB:CC:DD:EE:01", "model": "dreame.vacuum.p2028"}
     p1, p2, p3 = _patch_setup()
-    with p1, p2, p3, patch.object(flow_base, "DreameVacuumProtocol", return_value=protocol):
+    connects = patch.object(flow_base, "DreameVacuumProtocol", return_value=protocol)
+    with p1, p2, p3, connects, patch.object(flow_base.zlib, "decompress", spied):
         flow = hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
         result = await flow.async_configure(result["flow_id"], {"configuration_type": "local"})
         assert result["step_id"] == "local", result
         result = await flow.async_configure(result["flow_id"], {"host": "192.0.2.10", "token": "0" * 32})
         assert result["step_id"] == "options", result
+        assert in_loop == [False]
         result = await flow.async_configure(result["flow_id"], result["data_schema"]({"name": "Robot"}))
     assert result["type"] is FlowResultType.CREATE_ENTRY, result
     assert result["title"] == "Robot"
     assert result["result"].unique_id == "aa:bb:cc:dd:ee:01"
     assert (result["data"]["host"], result["data"]["mac"]) == ("192.0.2.10", "AA:BB:CC:DD:EE:01")
+    # Réglages choisis gardés avec la version du pilote (sinon conversion au premier démarrage).
+    assert result["options"]["version"] == flow_base.VERSION
+    assert set(result["options"]) == {
+        "notify", "color_scheme", "icon_set", "hidden_map_objects", "square", "low_resolution", "prefer_cloud", "version",
+    }
+
+
+@pytest.mark.parametrize("username", ["moi@example.com", None])
+async def test_settings_of_a_robot_are_changed_without_losing_the_others(hass, username):
+    """Bouton « Configurer » : les réglages choisis s'ajoutent à ceux déjà enregistrés. Robot
+    ajouté sans compte : pas de carte, donc seulement les notifications."""
+    saved = {
+        "notify": ["warning"], "color_scheme": "Dreame Light", "icon_set": "Dreame", "hidden_map_objects": ["icon"],
+        "square": False, "low_resolution": False, "prefer_cloud": True, "version": flow_base.VERSION,
+    }
+    entry = MockConfigEntry(domain=DOMAIN, data={"username": username, "account_type": "mi"}, options=saved)
+    entry.add_to_hass(hass)
+    map_fields = {"color_scheme", "icon_set", "hidden_map_objects", "square", "low_resolution", "prefer_cloud"}
+    chosen = {"notify": ["error"], **({"square": True} if username else {})}
+    p1, p2, p3 = _patch_setup()
+    with p1, p2, p3:
+        options = hass.config_entries.options
+        result = await options.async_init(entry.entry_id)
+        assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "init")
+        assert {str(key) for key in result["data_schema"].schema} == {"notify"} | (map_fields if username else set())
+        result = await options.async_configure(result["flow_id"], result["data_schema"](chosen))
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert dict(entry.options) == {**saved, **chosen}

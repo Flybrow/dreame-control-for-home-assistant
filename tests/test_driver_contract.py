@@ -146,7 +146,7 @@ async def test_actions_accept_what_the_interface_sends(hass):
     platform = Mock()
     platform.async_register_entity_service = lambda name, schema, func, **_kw: schemas.update({name: (schema, func)})
     entry = MockConfigEntry(domain=DOMAIN)
-    hass.data[DOMAIN] = {entry.entry_id: SimpleNamespace()}
+    entry.runtime_data = SimpleNamespace()
     token = entity_platform.current_platform.set(platform)
     try:
         with patch.object(vacuum.DreameVacuum, "__init__", lambda *_args: None):

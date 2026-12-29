@@ -1,13 +1,14 @@
-# Analyse statique du code propre au projet. Le code amont (généré par
-# scripts/sync_upstream.py depuis Tasshack/dreame-vacuum) n'est pas analysé.
+# Analyse statique du projet. Le code amont (généré par scripts/sync_upstream.py depuis
+# Tasshack/dreame-vacuum) n'est vérifié que pour ce qui n'existe pas ou ne sert à rien (F).
 target-version = "py313"
-include = [
-  "custom_components/dreame_control/control/**/*.py",
-  "custom_components/dreame_control/config_flow.py",
-  "scripts/**/*.py",
-  "tests/**/*.py",
-]
+include = ["custom_components/**/*.py", "scripts/**/*.py", "tests/**/*.py"]
 
 [lint]
 # Erreurs réelles : noms non définis, imports inutiles, pièges courants, asyncio.
 select = ["F", "E9", "B", "ASYNC", "RUF006"]
+
+[lint.per-file-ignores]
+"custom_components/dreame_control/{__init__,binary_sensor,button,camera,const,coordinator,diagnostics,entity,flow_base,number,recorder,select,sensor,switch,time,vacuum}.py" = ["B", "ASYNC", "RUF006"]
+"custom_components/dreame_control/dreame/*.py" = ["B", "ASYNC", "RUF006"]
+# Présente les noms du pilote aux plateformes ; la synchro n'y laisse que ceux dont elles se servent.
+"custom_components/dreame_control/dreame/__init__.py" = ["F401", "B", "ASYNC", "RUF006"]

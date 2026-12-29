@@ -36,7 +36,7 @@ async def test_notifier_failure_does_not_prevent_assist(hass):
 
 async def test_half_started_notifier_is_stopped_at_unload(hass):
     entry = _entry(hass)
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = SimpleNamespace()
+    entry.runtime_data = SimpleNamespace()
     stopped = []
 
     class HalfStarted:
@@ -66,49 +66,39 @@ def _stored_keys(entry_id):
     return [f"{DOMAIN}.{kind}.{entry_id}" for kind in ("settings", "history", "migration", "local_map")]
 
 
-async def test_removed_device_forgets_its_storage_and_hides_panel(hass, hass_storage):
-    """Dernier appareil supprimé : réglages, historique, bascule et ajouts de carte effacés ;
-    panneau latéral retiré et phrases Assist désinscrites."""
-    from custom_components.dreame_control.control import panel
-
-    entry = _entry(hass)
-    for key in _stored_keys(entry.entry_id):
-        hass_storage[key] = {"version": 1, "minor_version": 1, "key": key, "data": {}}
-    hass.data[panel.DATA_PANEL_SHOWN] = True
-    unregistered = []
-    hass.data[control.DATA_ASSIST] = lambda: unregistered.append(True)
-    with patch.object(panel.frontend, "async_remove_panel") as remove_panel:
-        # Appelée par HA alors que l'entrée figure encore dans la liste : elle ne compte pas.
-        await control.async_remove_entry_control(hass, entry)
-    for key in _stored_keys(entry.entry_id):
-        assert key not in hass_storage, key
-    remove_panel.assert_called_once_with(hass, panel.PANEL_URL_PATH)
-    assert unregistered == [True]
-    assert control.DATA_ASSIST not in hass.data
-    assert panel.DATA_PANEL_SHOWN not in hass.data
-
-
-async def test_removed_device_keeps_panel_while_another_remains(hass, hass_storage):
-    """Un autre appareil reste : panneau et Assist gardés ; ses fichiers à lui intacts."""
-    from custom_components.dreame_control.control import panel
-
-    entry = _entry(hass)
-    other = MockConfigEntry(domain=DOMAIN, title="L10s")
-    other.add_to_hass(hass)
+async def test_removed_device_forgets_its_storage(hass, hass_storage):
+    """Réglages, historique, bascule et ajouts de carte effacés ; ceux d'un autre robot intacts."""
+    entry, other = _entry(hass), _entry(hass)
     for key in _stored_keys(entry.entry_id) + _stored_keys(other.entry_id):
         hass_storage[key] = {"version": 1, "minor_version": 1, "key": key, "data": {}}
-    hass.data[panel.DATA_PANEL_SHOWN] = True
-    unregistered = []
-    hass.data[control.DATA_ASSIST] = lambda: unregistered.append(True)
-    with patch.object(panel.frontend, "async_remove_panel") as remove_panel:
-        await control.async_remove_entry_control(hass, entry)
+    await control.async_remove_entry_control(hass, entry)
     for key in _stored_keys(entry.entry_id):
         assert key not in hass_storage, key
     for key in _stored_keys(other.entry_id):
         assert key in hass_storage, key
-    remove_panel.assert_not_called()
-    assert not unregistered
-    assert hass.data[panel.DATA_PANEL_SHOWN] is True
+
+
+async def test_assist_ends_with_the_last_robot(hass):
+    """Phrases Assist retirées avec le dernier robot configuré, pas avant, et réinscrites au
+    chargement du suivant."""
+    entry, other = _entry(hass), _entry(hass)
+    unregistered = []
+    with (
+        patch.object(control, "async_setup_websocket"),
+        patch.object(control.settings_api, "register"),
+        patch.object(control, "async_setup_panel"),
+        patch.object(control, "async_show_panel"),
+        patch.object(control, "async_setup_assist", side_effect=lambda _hass: lambda: unregistered.append(True)) as setup_assist,
+        patch.object(control, "async_load_settings", side_effect=ValueError("illisible")),
+    ):
+        await control.async_setup_control(hass)
+        await control.async_setup_entry_control(hass, entry)
+        await hass.config_entries.async_remove(entry.entry_id)
+        assert not unregistered
+        await hass.config_entries.async_remove(other.entry_id)
+        assert unregistered == [True]
+        await control.async_setup_entry_control(hass, _entry(hass))
+        assert setup_assist.call_count == 2
 
 
 async def test_removed_device_drops_loaded_settings_and_maps(hass, hass_storage):
@@ -121,8 +111,7 @@ async def test_removed_device_drops_loaded_settings_and_maps(hass, hass_storage)
     settings.data["consumable_threshold"] = 30
     await settings.async_save()
     local_map.get_local_map(hass, entry.entry_id)
-    with patch.object(control, "async_hide_panel"):
-        await control.async_remove_entry_control(hass, entry)
+    await control.async_remove_entry_control(hass, entry)
     assert settings_api.get_settings(hass, entry.entry_id) is None
     assert entry.entry_id not in hass.data.get(local_map.DATA_LOCAL_MAPS, {})
     assert f"{DOMAIN}.settings.{entry.entry_id}" not in hass_storage
@@ -145,9 +134,7 @@ async def test_assist_failure_does_not_fail_the_entry(hass, caplog):
     """Phrases Assist impossibles à préparer : journalisé, l'entrée reste utilisable et les
     notifications sont quand même prêtes."""
     entry = _entry(hass)
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = SimpleNamespace(
-        device=SimpleNamespace(mac="aa:bb"), async_add_listener=lambda _cb: lambda: None
-    )
+    entry.runtime_data = SimpleNamespace(device=SimpleNamespace(mac="aa:bb"), async_add_listener=lambda _cb: lambda: None)
     with patch.object(control, "async_setup_assist", side_effect=RuntimeError("conversation absente")):
         await control.async_setup_entry_control(hass, entry)
     assert "phrases Assist non préparées" in caplog.text

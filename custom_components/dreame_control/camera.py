@@ -1,33 +1,29 @@
 from __future__ import annotations
 
-import collections
 from enum import IntEnum
 import time
 import asyncio
 import traceback
-import gzip
 from typing import Any, Dict, Final
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from functools import partial
 from aiohttp import web
 
-from homeassistant.components.http import HomeAssistantView
 from homeassistant.components.camera import (
     Camera,
     CameraEntityDescription,
     CameraView,
+    DATA_COMPONENT,
     ENTITY_ID_FORMAT,
     DEFAULT_CONTENT_TYPE,
-    TOKEN_CHANGE_INTERVAL,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_UNAVAILABLE, CONTENT_TYPE_MULTIPART
+from homeassistant.const import MATCH_ALL, STATE_UNAVAILABLE, CONTENT_TYPE_MULTIPART
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory, async_generate_entity_id
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers import entity_platform, entity_registry
-from .recorder import CAMERA_UNRECORDED_ATTRIBUTES
 
 from .const import (
     DOMAIN,
@@ -71,19 +67,9 @@ from .dreame.map import (
     DreameVacuumMapDataJsonRenderer,
 )
 
-DREAME_TOKEN_CHANGE_INTERVAL: Final = timedelta(minutes=60)
 
 JSON_CONTENT_TYPE: Final = "application/json"
 PNG_CONTENT_TYPE: Final = "image/png"
-
-
-def _gzip_text(text: str) -> bytes:
-    return gzip.compress(text.encode("utf-8"))
-
-
-async def _gzip(hass, text: str) -> bytes:
-    """JSON encodé et compressé dans l'exécuteur (jamais dans la boucle d'événements)."""
-    return await hass.async_add_executor_job(_gzip_text, text)
 
 MAP_IMAGE_URL: Final = "/api/camera_proxy/{0}?token={1}&v={2}"
 HISTORY_MAP_IMAGE_URL: Final = "/api/dreame_control/camera_history_map_proxy/{0}?token={1}&index={2}&v={3}"
@@ -119,71 +105,23 @@ CAMERAS: tuple[CameraEntityDescription, ...] = (
 )
 
 
-class CameraDataView(CameraView):
-    """Camera view to serve the map data."""
-
-    url = "/api/dreame_control/camera_map_data_proxy/{entity_id}"
-    name = "api:dreame_control:map_data"
+class MapCameraView(CameraView):
+    """Images of our own cameras: any other camera is unknown here."""
 
     async def handle(self, request: web.Request, camera: Camera) -> web.Response:
-        """Serve camera data."""
-        resources = request.query.get("resources")
-        saved = request.query.get("saved")
-        file = False
-        object_name = None
-        if saved and (saved == True or saved == "true" or saved == "1"):
-            index = request.query.get("index")
-            if str(index).isnumeric():
-                recovery = request.query.get("recovery")
-                if recovery and (recovery == True or recovery == "true" or recovery == "1"):
-                    recovery_index = request.query.get("recovery_index")
-                    if str(recovery_index).isnumeric():
-                        file = request.query.get("file")
-                        file = file and (file == True or file == "true" or file == "1")
-                        data, map_url, object_name = await camera.recovery_map_data_string(
-                            index,
-                            recovery_index,
-                            resources and (resources == True or resources == "true" or resources == "1"),
-                            file,
-                        )
-                else:
-                    data = await camera.saved_map_data_string(
-                        index, resources and (resources == True or resources == "true" or resources == "1")
-                    )
-        else:
-            data = await camera.map_data_string(
-                resources and (resources == True or resources == "true" or resources == "1")
-            )
-
-        if data:
-            response = web.Response(
-                body=(
-                    data
-                    if file
-                    else await _gzip(camera.hass, data)
-                ),
-                content_type=JSON_CONTENT_TYPE,
-            )
-
-            if object_name:
-                response.content_type = "application/x-tar+gzip"
-                response.headers["Content-Disposition"] = (
-                    f'attachment; filename={object_name.replace("/", "-").replace(".mb.tbz2", "")}.mb.tbz2'
-                )
-            else:
-                response.headers["Content-Encoding"] = "gzip"
-                response.headers["Cache-Control"] = "private, max-age=7776000, immutable"
-            return response
-        raise web.HTTPNotFound()
+        """Serve one of our cameras."""
+        if not isinstance(camera, DreameVacuumCameraEntity):
+            raise web.HTTPNotFound()
+        return await self.serve(request, camera)
 
 
-class CameraObstacleView(CameraView):
+class CameraObstacleView(MapCameraView):
     """Camera view to serve the map data obstacle image."""
 
     url = "/api/dreame_control/camera_map_obstacle_proxy/{entity_id}"
     name = "api:dreame_control:map_obstacle"
 
-    async def handle(self, request: web.Request, camera: Camera) -> web.Response:
+    async def serve(self, request: web.Request, camera: Camera) -> web.Response:
         """Serve camera obstacle image."""
         if camera.map_index == 0:
             crop = request.query.get("crop")
@@ -211,56 +149,16 @@ class CameraObstacleView(CameraView):
         raise web.HTTPNotFound()
 
 
-class CameraObstacleHistoryView(CameraView):
-    """Camera view to serve the map history data obstacle image."""
-
-    url = "/api/dreame_control/camera_map_obstacle_history_proxy/{entity_id}"
-    name = "api:dreame_control:map_obstacle_history"
-
-    async def handle(self, request: web.Request, camera: Camera) -> web.Response:
-        """Serve camera obstacle image."""
-        if camera.map_index == 0:
-            crop = request.query.get("crop")
-            box = request.query.get("box")
-            color = request.query.get("color")
-            file = request.query.get("file")
-            file = file and (file == True or file == "true" or file == "1")
-            cruising = request.query.get("cruising")
-            result, object_name = await camera.obstacle_history_image(
-                request.query.get("index", 1),
-                request.query.get("history_index", 1),
-                cruising and (cruising == True or cruising == "true" or cruising == "1"),
-                not box or (box and (box == True or box == "true" or box == "1")),
-                not crop or (crop and (crop == True or crop == "true" or crop == "1")),
-                color,
-            )
-            if result:
-                response = web.Response(
-                    body=result,
-                    content_type=DEFAULT_CONTENT_TYPE,
-                )
-                if file:
-                    response.headers["Content-Disposition"] = (
-                        f'attachment; filename={object_name.replace(".jpg","").replace(".jpeg","")}.jpg'
-                    )
-                return response
-
-        raise web.HTTPNotFound()
-
-
-class CameraHistoryView(CameraView):
+class CameraHistoryView(MapCameraView):
     """Camera view to serve the cleaning or cruising history map."""
 
     url = "/api/dreame_control/camera_history_map_proxy/{entity_id}"
     name = "api:dreame_control:history_map"
 
-    async def handle(self, request: web.Request, camera: Camera) -> web.Response:
+    async def serve(self, request: web.Request, camera: Camera) -> web.Response:
         """Serve camera cleaning history or cruising data."""
         if camera.map_index == 0:
-            data = request.query.get("data")
-            data = data and (data == True or data == "true" or data == "1")
             cruising = request.query.get("cruising")
-            resources = request.query.get("resources")
             cleaning = request.query.get("cleaning")
             wifi = request.query.get("wifi")
             info = request.query.get("info")
@@ -268,122 +166,68 @@ class CameraHistoryView(CameraView):
                 request.query.get("index", 1),
                 not info or (info and (info == True or info == "true" or info == "1")),
                 cruising and (cruising == True or cruising == "true" or cruising == "1"),
-                data,
                 cleaning and (cleaning == True or cleaning == "true" or cleaning == "1"),
                 wifi and (wifi == True or wifi == "true" or wifi == "1"),
-                data and resources and (resources == True or resources == "true" or resources == "1"),
             )
             if result:
                 response = web.Response(
-                    body=await _gzip(camera.hass, result) if data else result,
-                    content_type=JSON_CONTENT_TYPE if data else PNG_CONTENT_TYPE,
+                    body=result,
+                    content_type=PNG_CONTENT_TYPE,
                 )
-                if data:
-                    response.headers["Content-Encoding"] = "gzip"
                 response.headers["Cache-Control"] = "private, max-age=7776000, immutable"
                 return response
         raise web.HTTPNotFound()
 
 
-class CameraRecoveryView(CameraView):
+class CameraRecoveryView(MapCameraView):
     """Camera view to serve the recovery map."""
 
     url = "/api/dreame_control/camera_recovery_map_proxy/{entity_id}"
     name = "api:dreame_control:recovery_map"
 
-    async def handle(self, request: web.Request, camera: Camera) -> web.Response:
+    async def serve(self, request: web.Request, camera: Camera) -> web.Response:
         """Serve camera recovery map data."""
         index = request.query.get("index", 1)
         file = request.query.get("file")
-        data = False
         file = file and (file == True or file == "true" or file == "1")
         if file:
             result, map_url, object_name = await camera.recovery_map_file(index)
         else:
-            data = request.query.get("data")
-            data = data and (data == True or data == "true" or data == "1")
-            resources = request.query.get("resources")
             info = request.query.get("info")
             result = await camera.recovery_map(
                 index,
                 not info or (info and (info == True or info == "true" or info == "1")),
-                data,
-                data and resources and (resources == True or resources == "true" or resources == "1"),
             )
         if result:
             response = web.Response(
-                body=await _gzip(camera.hass, result) if data and not file else result,
-                content_type="application/x-tar+gzip" if file else JSON_CONTENT_TYPE if data else PNG_CONTENT_TYPE,
+                body=result,
+                content_type="application/x-tar+gzip" if file else PNG_CONTENT_TYPE,
             )
             if file:
                 response.headers["Content-Disposition"] = (
                     f'attachment; filename={object_name.replace("/", "-").replace(".mb.tbz2", "")}.mb.tbz2'
                 )
-            elif data:
-                response.headers["Content-Encoding"] = "gzip"
-                response.headers["Cache-Control"] = "private, max-age=7776000, immutable"
             return response
         raise web.HTTPNotFound()
 
 
-class CameraWifiView(CameraView):
+class CameraWifiView(MapCameraView):
     """Camera view to serve the saved wifi map."""
 
     url = "/api/dreame_control/camera_wifi_map_proxy/{entity_id}"
     name = "api:dreame_control:wifi_map"
 
-    async def handle(self, request: web.Request, camera: Camera) -> web.Response:
+    async def serve(self, request: web.Request, camera: Camera) -> web.Response:
         """Serve camera wifi map data."""
-        data = request.query.get("data")
-        data = data and (data == True or data == "true" or data == "1")
-        resources = request.query.get("resources")
-        result = await camera.wifi_map_data(
-            data,
-            data and resources and (resources == True or resources == "true" or resources == "1"),
-        )
+        result = await camera.wifi_map_data()
         if result:
             response = web.Response(
-                body=await _gzip(camera.hass, result) if data else result,
-                content_type=JSON_CONTENT_TYPE if data else PNG_CONTENT_TYPE,
+                body=result,
+                content_type=PNG_CONTENT_TYPE,
             )
-            if data:
-                response.headers["Content-Encoding"] = "gzip"
             response.headers["Cache-Control"] = "private, max-age=7776000, immutable"
             return response
         raise web.HTTPNotFound()
-
-
-class CameraResourcesView(HomeAssistantView):
-    """Camera view to serve the map data resources."""
-
-    url = "/api/dreame_control/camera_resources_proxy/{entity_id}"
-    name = "api:dreame_control:resources"
-
-    requires_auth = False
-
-    def __init__(self, component) -> None:
-        """Initialize camera view."""
-        self.component = component
-
-    async def get(self, request: web.Request, entity_id: str) -> web.StreamResponse:
-        """Serve resources data."""
-        if (camera := self.component.get_entity(entity_id)) is None or camera.map_index != 0 or not camera.device:
-            raise web.HTTPNotFound
-
-        icon_set = request.query.get("icon_set")
-        resources = await camera.hass.async_add_executor_job(camera.resources, icon_set)
-        response = web.Response(
-            body=gzip.compress(
-                bytes(
-                    resources,
-                    "utf-8",
-                )
-            ),
-            content_type=JSON_CONTENT_TYPE,
-        )
-        response.headers["Content-Encoding"] = "gzip"
-        response.headers["Cache-Control"] = "private, max-age=7776000, immutable"
-        return response
 
 
 async def async_setup_entry(
@@ -392,7 +236,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up Dreame Vacuum Camera based on a config entry."""
-    coordinator: DreameVacuumDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator: DreameVacuumDataUpdateCoordinator = entry.runtime_data
     if coordinator.device.capability.map:
         color_scheme = entry.options.get(CONF_COLOR_SCHEME)
         icon_set = entry.options.get(CONF_ICON_SET)
@@ -426,16 +270,14 @@ async def async_setup_entry(
         )
         platform = entity_platform.current_platform.get()
         platform.async_register_entity_service("update", {}, DreameVacuumCameraEntity.async_update.__name__)
-        coordinator.async_add_listener(update_map_cameras)
+        entry.async_on_unload(coordinator.async_add_listener(update_map_cameras))
         update_map_cameras()
 
-        camera = hass.data["camera"]
+        camera = hass.data[DATA_COMPONENT]
         if hass.data.setdefault(DOMAIN + "_views", False):
             return
         hass.data[DOMAIN + "_views"] = True
-        hass.http.register_view(CameraDataView(camera))
         hass.http.register_view(CameraObstacleView(camera))
-        hass.http.register_view(CameraObstacleHistoryView(camera))
         hass.http.register_view(CameraHistoryView(camera))
         hass.http.register_view(CameraRecoveryView(camera))
         hass.http.register_view(CameraWifiView(camera))
@@ -531,7 +373,7 @@ def async_remove_map_cameras(
     if "init" in current:
         return
 
-    entry_id = coordinator._entry.entry_id if hasattr(coordinator, "_entry") else coordinator.config_entry.entry_id
+    entry_id = coordinator.config_entry.entry_id
     for entry in entity_registry.async_entries_for_config_entry(registry, entry_id):
         if entry.domain == "camera" and f"{coordinator.device.mac}_" in entry.unique_id and "map_" in entry.unique_id:
             try:
@@ -547,11 +389,7 @@ def async_remove_map_cameras(
 class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
     """Defines a Dreame Vacuum Camera entity."""
 
-    _unrecorded_attributes = frozenset(CAMERA_UNRECORDED_ATTRIBUTES)
-    _webrtc_provider = None
-    _legacy_webrtc_provider = None
-    _supports_native_sync_webrtc = False
-    _supports_native_async_webrtc = False
+    _unrecorded_attributes = frozenset({MATCH_ALL})
 
     def __init__(
         self,
@@ -566,12 +404,8 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
     ) -> None:
         """Initialize a Dreame Vacuum Camera entity."""
         super().__init__(coordinator, description)
+        Camera.__init__(self)
         self.content_type = PNG_CONTENT_TYPE
-        self.stream = None
-        self._access_token_update_counter = 0
-        self.access_tokens = collections.deque([], 2)
-        self.async_update_token()
-        self._rtsp_to_webrtc = False
         self._should_poll = True
         self._last_updated = -1
         self._frame_id = -1
@@ -629,9 +463,6 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
         self._render_task = None
         self.map_index = map_index
         self._state = STATE_UNAVAILABLE
-        if self.map_index == 0 and not self.map_data_json:
-            self._image = self._renderer.default_map_image
-
         map_data = self._map_data
         self._map_id = map_data.map_id if map_data else None
 
@@ -648,10 +479,6 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
                 hass=self.coordinator.hass,
             )
         else:
-            if not self._name_placeholder:
-                self._attr_name = self._localized_name(
-                    "camera", description.key, f"Current {description.key.replace('_', ' ').title()}"
-                )
             self._attr_unique_id = f"{self.device.mac}_map_{'wifi_' if self.wifi_map else ''}{description.key}"
             self.entity_id = async_generate_entity_id(
                 ENTITY_ID_FORMAT,
@@ -681,6 +508,9 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        if self.map_index == 0 and not self.wifi_map and not self.map_data_json:
+            self.coordinator.live_map = self
+            self.async_on_remove(partial(setattr, self.coordinator, "live_map", None))
 
         @callback
         def on_config_update(event) -> None:
@@ -702,14 +532,9 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
             else f"{self._map_name.replace('_', ' ').replace('-', ' ').title()}"
         )
         key = "wifi_map" if wifi_map else "saved_map"
-        if self._name_placeholder:
-            self._attr_translation_key = key
-            self._attr_translation_placeholders = {"name": name}
-            self.__dict__.pop("name", None)
-        else:
-            self._attr_name = self._localized_name(
-                "camera", key, f"Saved {'Wifi ' if wifi_map else ''}Map {name}", name=name
-            )
+        self._attr_translation_key = key
+        self._attr_translation_placeholders = {"name": name}
+        self.__dict__.pop("name", None)
 
     @callback
     def _handle_coordinator_update(self) -> None:
@@ -798,9 +623,6 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
         try:
             while True:
                 img_bytes = await self.async_camera_image()
-                if not img_bytes:
-                    img_bytes = self._default_map_image
-
                 if img_bytes != last_image:
                     # Always write twice, otherwise chrome ignores last frame and displays previous frame after second one
                     for k in range(2):
@@ -822,30 +644,10 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
             LOGGER.debug("Stream closed by frontend")
         return response
 
-    @callback
-    def async_update_token(self) -> None:
-        """Update the used token."""
-        if self._access_token_update_counter:
-            self._access_token_update_counter = self._access_token_update_counter + 1
-
-        if not self._access_token_update_counter or self._access_token_update_counter > int(
-            DREAME_TOKEN_CHANGE_INTERVAL.total_seconds() / TOKEN_CHANGE_INTERVAL.total_seconds()
-        ):
-            self._access_token_update_counter = 1
-            super().async_update_token()
-
     async def async_update(self) -> None:
         self._frame_id = None
         self._last_updated = None
         self.update()
-
-    def __del__(self):
-        if self._renderer:
-            del self._renderer
-            self._renderer = None
-        if self._proxy_renderer:
-            del self._proxy_renderer
-            self._proxy_renderer = None
 
     def update(self) -> None:
         map_data = self._map_data
@@ -884,27 +686,7 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
                 )
         return (None, None)
 
-    async def obstacle_history_image(self, index, history_index, cruising, box=False, crop=False, color=None):
-        if self.map_index == 0:
-            response, obstacle = await self._try_call(
-                self.device.obstacle_history_image, index, history_index, cruising
-            )
-            if response and obstacle:
-                return (
-                    await self._get_proxy_obstacle_image(
-                        response,
-                        obstacle,
-                        box,
-                        crop,
-                        DreameVacuumMapRenderer.color_to_tuple(color) if color else None,
-                        "obstacle_history",
-                        1,
-                    ),
-                    obstacle.object_name,
-                )
-        return (None, None)
-
-    async def history_map_image(self, index, info_text, cruising, data, cleaning_map, wifi_map, include_resources):
+    async def history_map_image(self, index, info_text, cruising, cleaning_map, wifi_map):
         if self.map_index == 0:
             map_data = await self._try_call(self.device.history_map, index, cruising)
             if map_data:
@@ -917,14 +699,6 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
                 else:
                     map_data = map_data.cleaning_map_data
 
-                if data:
-                    return await self.hass.async_add_executor_job(
-                        DreameVacuumMapRenderer.get_data,
-                        map_data,
-                        self.device.capability,
-                        self._icon_set,
-                        include_resources,
-                    )
                 return await self._get_proxy_image(
                     index,
                     map_data,
@@ -943,7 +717,7 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
                 return await self._try_call(self.device.recovery_map_file, map_id, index)
         return (None, None, None)
 
-    async def recovery_map(self, index, info_text, data, include_resources):
+    async def recovery_map(self, index, info_text):
         if not self.map_data_json and not self.wifi_map:
             if self.map_index == 0:
                 selected_map = self.device.status.selected_map
@@ -955,94 +729,23 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
             else:
                 map_data = await self._try_call(self.device.recovery_map, self._map_id, index)
             if map_data:
-                if data:
-                    return await self.hass.async_add_executor_job(self._map_data_json, map_data, include_resources)
-                else:
-                    map_data = await self._try_call(self.device.get_map_for_render, map_data)
-                    return await self._get_proxy_image(index, map_data, info_text, "recovery")
+                map_data = await self._try_call(self.device.get_map_for_render, map_data)
+                return await self._get_proxy_image(index, map_data, info_text, "recovery")
 
-    async def wifi_map_data(self, data, include_resources):
+    async def wifi_map_data(self):
         if not self.wifi_map:
             map_data = self.device.status.selected_map if self.map_index == 0 else self.device.get_map(self.map_index)
             if map_data:
                 map_data = map_data.wifi_map_data
                 if map_data:
-                    if data:
-                        return await self.hass.async_add_executor_job(self._map_data_json, map_data, include_resources)
-                    else:
-                        map_data = await self._try_call(self.device.get_map_for_render, map_data)
-                        return await self._get_proxy_image(
-                            map_data.map_index if self.map_index == 0 else self.map_index,
-                            map_data,
-                            False,
-                            "wifi",
-                            1,
-                        )
-
-    def _map_data_json(self, map_data, include_resources, robot_status=0, station_status=0) -> str:
-        return DreameVacuumMapRenderer.get_data(
-            self.device.get_map_for_render(map_data),
-            self.device.capability,
-            self._icon_set,
-            include_resources,
-            robot_status,
-            station_status,
-        )
-
-    async def map_data_string(self, include_resources) -> str:
-        if self._map_data:
-            if self.map_index == 0 and self.device:
-                self._last_map_request = time.time()
-                self.device.update_map()
-            return await self.hass.async_add_executor_job(
-                self._map_data_json,
-                self._map_data,
-                include_resources,
-                self.device.status.robot_status,
-                self.device.status.station_status,
-            )
-
-    async def saved_map_data_string(self, index, include_resources) -> str:
-        if self.device:
-            data = None
-            for v in self.device.status.map_data_list.values():
-                if v.map_index == int(index) or (not self.device.status.multi_map and int(index) == 1):
-                    data = v
-
-            if data:
-                return await self.hass.async_add_executor_job(self._map_data_json, data, include_resources)
-
-    async def recovery_map_data_string(self, index, recovery_index, include_resources, file) -> str:
-        if self.device:
-            data = None
-            for v in self.device.status.map_data_list.values():
-                if v.map_index == int(index) or (not self.device.status.multi_map and int(index) == 1):
-                    data = v
-
-            if data:
-                map_list = data.recovery_map_list
-                if map_list:
-                    if file:
-                        return await self._try_call(self.device.recovery_map_file, data.map_id, recovery_index)
-                    else:
-                        data = await self._try_call(self.device.recovery_map, data.map_id, recovery_index)
-                        if data:
-                            return (
-                                await self.hass.async_add_executor_job(self._map_data_json, data, include_resources),
-                                None,
-                                None,
-                            )
-
-    def resources(self, icon_set=None) -> str:
-        return (
-            DreameVacuumMapRenderer.get_resources(
-                self.device.capability,
-                self._icon_set if icon_set is None or not str(icon_set).isdecimal() else int(icon_set),
-                True,
-            )
-            if self.device
-            else "{}"
-        )
+                    map_data = await self._try_call(self.device.get_map_for_render, map_data)
+                    return await self._get_proxy_image(
+                        map_data.map_index if self.map_index == 0 else self.map_index,
+                        map_data,
+                        False,
+                        "wifi",
+                        1,
+                    )
 
     def _render_map(self, map_data, robot_status, station_status) -> bytes:
         return self._renderer.render_map(self.device.get_map_for_render(map_data), robot_status, station_status)
@@ -1138,6 +841,11 @@ class DreameVacuumCameraEntity(DreameVacuumEntity, Camera):
                 default=obstacle_type.name.replace("_", " ").title(),
             )
         )
+
+    @property
+    def labels(self) -> dict[str, Any]:
+        """Room names, texts and units of a map renderer, in the language of Home Assistant."""
+        return {"segment_names": self._segment_names, "locale": self._locale, "imperial": self._imperial}
 
     @property
     def _segment_names(self) -> dict[int, str]:

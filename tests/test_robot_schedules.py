@@ -10,6 +10,7 @@ import pytest
 from custom_components.dreame_control.control import robot_schedules
 from custom_components.dreame_control.control.robot_ops import RobotError
 from custom_components.dreame_control.control.robot_schedules import split_tasks, with_task
+from custom_components.dreame_control.dreame.device import DreameVacuumDevice
 from custom_components.dreame_control.dreame.types import DreameVacuumProperty
 from tests.helpers import serving
 
@@ -93,7 +94,9 @@ def test_unknown_or_vanished_task_is_refused():
 
 
 def _device(raw=REAL, connected=True, ok=True):
-    device = MagicMock()
+    device = MagicMock(_answers={})
+    # Relecture : le robot répond (l'amont range ses réponses dans `_answers`).
+    device._request_properties.side_effect = lambda props: device._answers[props[0].value].append(raw)
     device.device_connected = connected
     device.get_property.side_effect = lambda prop: raw if prop is DreameVacuumProperty.SCHEDULE else None
     device.set_property.return_value = ok
@@ -226,6 +229,7 @@ class _StaleRobot:
     device_connected = True
 
     def __init__(self, raw):
+        self._answers = {}
         self.value = raw
         self.robot = raw
         self.late = None
@@ -262,6 +266,7 @@ class _StaleRobot:
         assert props == [DreameVacuumProperty.SCHEDULE]
         self.rereads += 1
         self.value = self.robot if self.late is None else self.late
+        self._answers[DreameVacuumProperty.SCHEDULE.value].append(self.value)
         self._parse()
         return True
 
@@ -348,6 +353,37 @@ async def test_schedule_deleted_in_the_app_is_not_found(hass, hass_ws_client):
     msg = await _send(hass, hass_ws_client, robot, {"type": "dreame_control/robot_schedule/delete", "schedule_id": 2})
     assert msg["error"]["code"] == "not_found"
     assert robot.deleted == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "writes"),
+    [
+        ([{"code": 0}], [REAL.replace("2-1-10:30", "2-0-10:30") + ";4-1-07:00-1000000-1-0-1-2-0"]),
+        ([{"code": -9999}], []),
+        ([], []),
+    ],
+    ids=["liste", "code d'erreur", "sans réponse"],
+)
+async def test_list_the_robot_does_not_send_is_never_rewritten(hass, hass_ws_client, answer, writes):
+    """Relecture sans la liste (code d'erreur, que l'amont ne signale pas) : la copie de l'amont,
+    peut-être ancienne, était renvoyée au robot et effaçait la programmation ajoutée dans l'appli."""
+    in_robot = REAL + ";4-1-07:00-1000000-1-0-1-2-0"
+    device = DreameVacuumDevice("Robot", "127.0.0.1", "0" * 32)
+    device.info = SimpleNamespace(model="dreame.vacuum.r2205", version=1316)
+    sent = []
+    device._protocol = MagicMock(
+        cloud=None,
+        dreame_cloud=False,
+        prefer_cloud=False,
+        get_properties=lambda batch, timeout=None: [{**batch[0], **a, **({} if a["code"] else {"value": in_robot})} for a in answer],
+        set_property=lambda _siid, _piid, value: sent.append(value) or [{"code": 0}],
+    )
+    device.schedule_update = MagicMock()
+    device._ready = True
+    device.data[DreameVacuumProperty.SCHEDULE.value] = REAL
+    msg = await _send(hass, hass_ws_client, device, {"type": "dreame_control/robot_schedule/toggle", "schedule_id": 2, "enabled": False})
+    assert sent == writes
+    assert msg["success"] if writes else msg["error"]["code"] == "refused"
 
 
 async def test_reread_failure_writes_nothing(hass, hass_ws_client):

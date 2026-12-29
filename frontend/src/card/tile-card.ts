@@ -2,7 +2,8 @@
 // un appui sur la tuile ouvre la vue complète dans une fenêtre.
 
 import { LitElement, css, html, nothing } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
+import { property, state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { batteryOf, type DeviceInfo, vacuumOf } from "../api";
 import { DevicesController } from "../devices-controller";
 import type { HassEntity, HomeAssistant } from "../ha-types";

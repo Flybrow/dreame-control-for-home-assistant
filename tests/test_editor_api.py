@@ -8,6 +8,7 @@ import pytest
 
 from custom_components.dreame_control.control import editor_api, maps_api, settings as settings_api
 from custom_components.dreame_control.control.devices import floor_id, same_floor
+from custom_components.dreame_control.dreame.types import Area
 from tests.helpers import serving
 
 ENTRY = "entry"
@@ -160,6 +161,31 @@ async def test_new_snapshots_are_marked_and_marker_survives_import(hass, client)
     assert "a2" not in imported
 
 
+async def test_snapshot_of_angled_zones_says_so(hass, client):
+    """Zone en biais dessinée dans l'appli : le robot n'accepte de HA que des zones droites. La version gardée
+    n'en a que le rectangle, et le dit (l'interface prévient avant de restaurer) ; un import le garde aussi."""
+    from custom_components.dreame_control.control.history import get_history
+
+    device, _ = _zones_device(True)
+    # Couloir de 4 m sur 40 cm, incliné de 45°.
+    device.status.current_map.no_go_areas = [Area(-1556, -1273, 1273, 1556, 1556, 1273, -1273, -1556, 45)]
+    save = {"type": "dreame_control/restrictions/save", "entry_id": ENTRY, "map_id": 3, "walls": [], "no_mops": []}
+    with serving(editor_api, device):
+        await client.send_json({"id": 1, **save, "zones": [[1, 2, 3, 4]]})
+        assert (await client.receive_json())["success"]
+        device.status.current_map.no_go_areas = [Area(1, 2, 3, 2, 3, 4, 1, 4, 0)]
+        await client.send_json({"id": 2, **save, "zones": []})
+        assert (await client.receive_json())["success"]
+        straight, angled = await get_history(hass, ENTRY).async_list()
+        assert angled["angled"] is True and angled["data"]["zones"] == [[-1556, -1556, 1556, 1556]]
+        assert "angled" not in straight
+        await client.send_json(
+            {"id": 3, "type": "dreame_control/history/import", "entry_id": ENTRY, "snapshots": [{**angled, "id": "a1"}]}
+        )
+        assert (await client.receive_json())["result"] == {"added": 1}
+    assert next(s for s in await get_history(hass, ENTRY).async_list() if s["id"] == "a1")["angled"] is True
+
+
 async def test_restrictions_save_refuses_other_floor(hass, client):
     device, _ = _device()
     with serving(editor_api, device):
@@ -278,7 +304,7 @@ def _zones_device(accept: bool):
 
     def set_restricted_zone(walls, zones, no_mops, cb=None):
         # L'éditeur amont applique les zones localement avant l'envoi (état « déjà là »).
-        device.status.current_map.no_go_areas = [SimpleNamespace(x0=z[0], y0=z[1], x1=z[2], y1=z[1], x2=z[2], y2=z[3], x3=z[0], y3=z[3]) for z in zones]
+        device.status.current_map.no_go_areas = [Area(z[0], z[1], z[2], z[1], z[2], z[3], z[0], z[3], 0) for z in zones]
         sent.append((walls, zones, no_mops))
         if accept and cb:
             cb()
@@ -296,8 +322,8 @@ async def test_zones_reload_while_saving_the_snapshot_sends_nothing(hass, client
     history = get_history(hass, ENTRY)
     real_add = history.async_add
 
-    async def add(*args):
-        await real_add(*args)
+    async def add(*args, **kwargs):
+        await real_add(*args, **kwargs)
         device.disconnected = True
 
     with serving(editor_api, device), patch.object(history, "async_add", add):
@@ -316,7 +342,7 @@ async def test_lists_missing_from_a_provisional_map_are_not_replaced(hass, clien
 
     device, sent = _zones_device(True)
     device.set_virtual_threshold = sent.append
-    zone = SimpleNamespace(x0=0, y0=0, x1=9, y1=0, x2=9, y2=9, x3=0, y3=9)
+    zone = Area(0, 0, 9, 0, 9, 9, 0, 9, 0)
     live, saved = device.status.current_map, device.status.map_data_list[3]
     saved.no_go_areas, saved.virtual_thresholds = [zone], ["seuil"]
     live.saved_map_status = 1
@@ -824,7 +850,7 @@ async def test_describe_devices_exposes_robot_id(hass):
     device = SimpleNamespace(mac="AA:BB:CC:DD:EE:01", name="Robot", info=None, capability=SimpleNamespace())
     with patch.object(devices, "loaded_coordinators", return_value={"e1": SimpleNamespace(device=device)}), patch.object(
         devices, "entities_of", return_value={}
-    ), patch.object(devices, "robot_device_ids", return_value=[]):
+    ):
         hass.data[devices.DATA_ROBOT_SALT] = "instance-1"
         described = devices.describe_devices(hass)
     assert described[0]["robot_id"] == devices.robot_id("aa:bb:cc:dd:ee:01", "instance-1")

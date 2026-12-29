@@ -5,6 +5,8 @@ Vrai client Xiaomi et vrai pilote (code amont patché par la synchro) ; seuls le
 
 import base64
 import json
+import locale
+import warnings
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -216,3 +218,11 @@ def test_new_address_of_the_robot_is_used(xiaomi, device):
     device._protocol.cloud.send("get_properties", [])
     _run(device, 5)
     assert device.host == "192.0.2.8" and device._protocol.device.ip == "192.0.2.8"
+
+
+def test_client_uses_nothing_python_is_about_to_remove():
+    """Python 3.15 retire `locale.getdefaultlocale` : tous les comptes Xiaomi auraient cessé de marcher."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        client = Client("u", "p", "de")
+    assert client._locale == locale.getlocale()[0]

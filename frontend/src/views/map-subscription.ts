@@ -17,20 +17,20 @@ const EMPTY_AFTER = 20_000;
 /** Délai avant de couper la carte d'un onglet caché (un aller-retour rapide ne la coupe pas). */
 const HIDDEN_PAUSE_MS = 30_000;
 
-export interface MapSubscriptionHost extends ReactiveControllerHost {
+interface MapSubscriptionHost extends ReactiveControllerHost {
   readonly hass?: HomeAssistant;
   readonly isConnected: boolean;
 }
 
-export interface MapSubscriptionDeps {
+interface MapSubscriptionDeps {
   /** Robot (entrée de configuration) dont la carte est suivie. */
   entry(): string | undefined;
   /** Autre robot : la vue oublie tout ce qui concernait l'ancien. */
   robotChanged(): void;
   /** Abonnement ouvert : flux annexes (image native, ajouts gardés par HA). */
   opened(hass: HomeAssistant, entry: string): void;
-  /** Abonnement fermé : flux annexes arrêtés. */
-  closed(): void;
+  /** Abonnement fermé : flux annexes arrêtés, ou seulement oubliés (`lost` : liaison coupée). */
+  closed(lost: boolean): void;
   map(ev: MapEvent): void;
   /** Abonnement en échec (un nouvel essai est programmé). */
   failed(): void;
@@ -84,15 +84,24 @@ export class MapSubscription implements ReactiveController {
     this._paused = false;
     this._unsubscribe();
     window.clearTimeout(this._retryTimer);
-    this._conn?.removeEventListener("ready", this.reconnected);
+    this._conn?.removeEventListener("ready", this._onReady);
     this._conn = undefined;
   }
 
-  /** Reconnexion (redémarrage de HA) : on se réabonne, l'intégration peut avoir rechargé. */
+  /** Intégration rechargée ou liaison rétablie : on se réabonne un peu après, elle peut encore démarrer. */
   readonly reconnected = (): void => {
     window.clearTimeout(this._retryTimer);
     this._retryDelay = RETRY_MIN;
     this._retryTimer = window.setTimeout(() => this.subscribe(true), 1000);
+  };
+
+  /**
+   * Liaison rétablie (redémarrage de HA) : le serveur a oublié les flux d'avant. Les fermer
+   * couperait d'autres abonnements de la page, qui ont pu reprendre leurs numéros (HA 2026.10).
+   */
+  private _onReady = (): void => {
+    this._unsubscribe(true);
+    this.reconnected();
   };
 
   private _onVisibility = () => {
@@ -120,9 +129,9 @@ export class MapSubscription implements ReactiveController {
     if (!hass || !entry || !this._host.isConnected || this._paused) return;
     if (!retry && this._subscribedTo === entry && this._unsub) return;
     if (this._conn !== hass.connection) {
-      this._conn?.removeEventListener("ready", this.reconnected);
+      this._conn?.removeEventListener("ready", this._onReady);
       this._conn = hass.connection;
-      this._conn.addEventListener("ready", this.reconnected);
+      this._conn.addEventListener("ready", this._onReady);
     }
     const sameRobot = this._subscribedTo === entry;
     this._unsubscribe();
@@ -131,8 +140,10 @@ export class MapSubscription implements ReactiveController {
       this._deps.robotChanged();
       this._retryDelay = RETRY_MIN;
     }
+    // Liaison coupée (retour sur la page) : une demande mise en attente s'ajouterait à celle de `_onReady`.
+    if (hass.connection.connected === false) return;
     const gen = ++this._gen;
-    const unsub = subscribeMap(hass, entry, 0, (ev: MapEvent) => {
+    const unsub = subscribeMap(hass, entry, (ev: MapEvent) => {
       if (gen !== this._gen) return;
       // L'intégration a été rechargée : le flux d'origine est terminé.
       if ((ev as { reload?: boolean }).reload) return this.reconnected();
@@ -153,12 +164,12 @@ export class MapSubscription implements ReactiveController {
     });
   }
 
-  private _unsubscribe(): void {
+  private _unsubscribe(lost = false): void {
     const unsub = this._unsub;
     this._unsub = undefined;
     window.clearTimeout(this._emptyTimer);
     this._gen++;
-    this._deps.closed();
-    unsub?.then((fn) => fn()).catch(() => undefined);
+    this._deps.closed(lost);
+    if (!lost) unsub?.then((fn) => fn()).catch(() => undefined);
   }
 }

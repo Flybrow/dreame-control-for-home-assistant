@@ -24,12 +24,11 @@ const LATER_PASS_FACTOR = 0.6;
 /** Plusieurs passages estimés au temps : jamais 100 % avant la fin réelle. */
 const ESTIMATE_MAX = 0.99;
 
-export type RoomState = "done" | "current" | "todo";
+type RoomState = "done" | "current" | "todo";
 
-export interface RoomProgress {
+interface RoomProgress {
   id: number;
   name: string;
-  area: number;
   state: RoomState;
 }
 
@@ -92,7 +91,6 @@ export class ProgressTracker {
     const rooms = planned.map((r): RoomProgress => ({
       id: r.id,
       name: r.name,
-      area: r.area,
       state: r.id === current ? "current" : done.has(r.id) ? "done" : "todo",
     }));
     const total = zoneTask ? 0 : Math.round(planned.reduce((s, r) => s + r.area, 0));

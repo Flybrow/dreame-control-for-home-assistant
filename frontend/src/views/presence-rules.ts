@@ -7,11 +7,9 @@
 // indisponible compte comme une présence (dans le doute, pas de nettoyage).
 
 import type { HassEntity, HomeAssistant } from "../ha-types";
+import { type EntityOption, entityName, entityOptions } from "./entity-options";
 
-/**
- * États qui empêchent de nettoyer : présent (home / on) ou inconnu. Recopiés dans le gabarit
- * reconnu par le serveur (control/schedules_api.py, ENTITIES_AWAY) : changer les deux ensemble.
- */
+/** États qui empêchent de nettoyer : présent (home / on) ou inconnu. */
 const PRESENT_STATES = ["home", "on", "unknown", "unavailable"];
 
 /** Domaines proposés et classes de capteur binaire retenues. */
@@ -78,25 +76,15 @@ export const replacePresenceCondition = (old: Record<string, any>, built: Record
 };
 
 /** L'entité indique-t-elle une présence (ou un état inconnu) ? */
-export const isPresent = (obj: HassEntity | undefined): boolean => !obj || PRESENT_STATES.includes(obj.state);
+const isPresent = (obj: HassEntity | undefined): boolean => !obj || PRESENT_STATES.includes(obj.state);
 
-const nameOf = (obj: HassEntity) => String(obj.attributes.friendly_name ?? obj.entity_id);
-
-export interface Candidate {
-  id: string;
-  name: string;
-}
+const domainRank = (id: string) => DOMAINS.indexOf(id.split(".")[0]);
 
 /** Entités proposées : personnes, traceurs, capteurs de présence, d'occupation ou de mouvement. */
-export const presenceCandidates = (hass: HomeAssistant): Candidate[] =>
-  Object.values(hass.states)
-    .filter((s) => {
-      const domain = s.entity_id.split(".")[0];
-      if (!DOMAINS.includes(domain)) return false;
-      return domain !== "binary_sensor" || SENSOR_CLASSES.has(String(s.attributes.device_class));
-    })
-    .map((s) => ({ id: s.entity_id, name: nameOf(s) }))
-    .sort((a, b) => DOMAINS.indexOf(a.id.split(".")[0]) - DOMAINS.indexOf(b.id.split(".")[0]) || a.name.localeCompare(b.name));
+export const presenceCandidates = entityOptions(
+  (s) => domainRank(s.entity_id) >= 0 && (!s.entity_id.startsWith("binary_sensor.") || SENSOR_CLASSES.has(String(s.attributes.device_class))),
+  (a: EntityOption, b: EntityOption) => domainRank(a.id) - domainRank(b.id) || a.name.localeCompare(b.name),
+);
 
 /**
  * Ce qui empêche de nettoyer maintenant : noms des personnes à la maison (zone Maison)
@@ -106,7 +94,7 @@ export const presentNow = (hass: HomeAssistant, entities: readonly string[]): st
   if (!entities.length) {
     return Object.values(hass.states)
       .filter((s) => s.entity_id.startsWith("person.") && s.state === "home")
-      .map(nameOf);
+      .map((s) => entityName(hass, s.entity_id));
   }
-  return entities.filter((id) => isPresent(hass.states[id])).map((id) => (hass.states[id] ? nameOf(hass.states[id]) : id));
+  return entities.filter((id) => isPresent(hass.states[id])).map((id) => entityName(hass, id));
 };

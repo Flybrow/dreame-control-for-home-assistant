@@ -20,24 +20,31 @@ import sys
 import tempfile
 from pathlib import Path
 
+from upstream_patches.areas import patch_areas
+from upstream_patches.camera import patch_camera
 from upstream_patches.cloud import patch_protocol
+from upstream_patches.compat import patch_compat
 from upstream_patches.coordinator import patch_coordinator
 from upstream_patches.device import patch_device
-from upstream_patches.flow import write_flow_base
+from upstream_patches.flow import patch_flow_base, write_flow_base
+from upstream_patches.lifecycle import patch_init, patch_lifecycle
 from upstream_patches.map import patch_map
+from upstream_patches.paid_card import patch_paid_card
 from upstream_patches.platforms import (
     patch_button,
-    patch_camera,
     patch_const,
     patch_entity,
-    patch_init,
     patch_select,
     patch_sensor,
     patch_services,
     patch_vacuum,
+    quiet_logs,
 )
+from upstream_patches.privacy import patch_privacy
+from upstream_patches.rooms import patch_rooms
 from upstream_patches.texts import patch_translations
-from upstream_patches.tools import DEST, DOMAIN, ROOT, ROOT_URL, UPSTREAM_DOMAIN, WORK, fail
+from upstream_patches.tools import DEST, DOMAIN, OWN, ROOT, ROOT_URL, UPSTREAM_DOMAIN, WORK, fail
+from upstream_patches.unused import drop_unused
 
 VERSION_FILE = ROOT / "upstream" / "VERSION"
 # Commit amont du tag synchronisé : un tag déplacé en amont est détecté.
@@ -59,10 +66,21 @@ EXPECTED_DRIVER = {
     "__init__.py", "const.py", "device.py", "exceptions.py", "map.py", "protocol.py", "resources.py", "types.py",
 }
 
-# Fichiers et dossiers qui nous appartiennent : jamais écrasés par la synchro.
-OWN = {"control", "config_flow.py", "manifest.json", "brand"}
-# Dépendances facultatives propres à Dreame Control (gardées quoi que dise l'amont).
-OWN_AFTER_DEPENDENCIES = {"conversation", "lovelace"}
+# Dépendances de l'amont : « lovelace » ne servait qu'à sa carte payante.
+UPSTREAM_DEPENDENCIES = (["http"], ["lovelace"])
+# image_upload : images de fond de la carte (control/local_map.py) ; conversation : phrases Assist.
+DEPENDENCIES = ["frontend", "http", "image_upload", "panel_custom", "websocket_api"]
+AFTER_DEPENDENCIES = ["conversation"]
+
+# Première version qui a ce que le code emploie (fermeture de MiniRacer, version d'API de paho), ou celle
+# que Home Assistant impose. Jamais de version figée : HA et d'autres intégrations les partagent.
+REQUIREMENTS = {
+    "numpy": "2.0.0",
+    "pycryptodome": "3.6.6",
+    "python-miio": "0.5.12",
+    "mini-racer": "0.12.2",
+    "paho-mqtt": "2.0.0",
+}
 
 
 def clone(tag: str, into: Path) -> Path:
@@ -137,20 +155,26 @@ def copy_upstream(src: Path) -> dict:
 
 
 def write_manifest(upstream: dict, tag: str) -> None:
+    if (upstream["dependencies"], upstream["after_dependencies"]) != UPSTREAM_DEPENDENCIES:
+        fail(f"dépendances de l'amont : {upstream['dependencies']}, {upstream['after_dependencies']}")
+    if upstream["requirements"] != list(REQUIREMENTS):
+        fail(f"bibliothèques de l'amont : {upstream['requirements']}")
     path = WORK / "manifest.json"
     current = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     manifest = {
         "domain": DOMAIN,
         "name": "Dreame Control",
-        "after_dependencies": sorted(set(upstream.get("after_dependencies", [])) | OWN_AFTER_DEPENDENCIES),
+        "after_dependencies": AFTER_DEPENDENCIES,
+        "categories": upstream["categories"],
         "codeowners": ["@Flybrow"],
         "config_flow": True,
-        # image_upload : images de fond de la carte (control/local_map.py).
-        "dependencies": sorted(set(upstream.get("dependencies", [])) | {"frontend", "http", "image_upload", "panel_custom", "websocket_api"}),
+        "dependencies": DEPENDENCIES,
         "documentation": ROOT_URL,
-        "iot_class": upstream.get("iot_class", "cloud_polling"),
+        "integration_type": "device",
+        "iot_class": upstream["iot_class"],
         "issue_tracker": f"{ROOT_URL}/issues",
-        "requirements": upstream.get("requirements", []),
+        "loggers": ["miio"],
+        "requirements": [f"{name}>={version}" for name, version in REQUIREMENTS.items()],
         "version": current.get("version", "0.1.0"),
     }
     path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
@@ -186,6 +210,8 @@ def main() -> None:
             upstream_manifest = copy_upstream(src)
             write_flow_base(src)
             license_text = lf((Path(tmp) / "upstream" / "LICENSE").read_bytes())
+        patch_paid_card()
+        patch_flow_base()
         patch_const()
         patch_camera()
         patch_init()
@@ -195,10 +221,17 @@ def main() -> None:
         patch_sensor()
         patch_vacuum()
         patch_coordinator()
+        patch_lifecycle()
         patch_entity()
         patch_protocol()
         patch_map()
         patch_device()
+        patch_privacy()
+        patch_compat()
+        patch_rooms()
+        patch_areas()
+        quiet_logs()
+        drop_unused()
         patch_translations()
         write_manifest(upstream_manifest, tag)
         # Avis de licence dans le paquet installé (HACS n'installe que ce dossier).

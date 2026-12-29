@@ -65,6 +65,7 @@ Une entrée **Dreame Control** dans la barre latérale de Home Assistant, avec
 six onglets : Contrôle, Carte & zones, Planning, Réglages, Entretien,
 Historique. Sur grand écran, les cartes d'état sont à gauche et la carte du
 logement à droite ; sur téléphone, tout tient sur une colonne, la carte d'abord.
+*Carte & zones* et *Planning* ne sont montrés qu'aux administrateurs.
 
 ### Carte de tableau de bord (`custom:dreame-control-card`)
 Configurable dans l'éditeur visuel :
@@ -93,10 +94,8 @@ les repérer d'un coup d'œil.
 - **Robot** vu de dessus, entouré d'un **anneau de batterie** qui tourne pendant
   le nettoyage et pulse pendant la charge ; état et batterie.
 - **Agenda** : prochain nettoyage programmé (programmations de Home Assistant,
-  même modifiées dans HA, d'après leur heure fixe, et du robot) et dernier
-  nettoyage. Pour un utilisateur qui n'est pas administrateur, le prochain
-  nettoyage vient du capteur « Prochain nettoyage » (la configuration des
-  automatisations lui est réservée, comme dans Home Assistant).
+  même modifiées dans HA, d'après leur heure fixe, et du robot ; même valeur que
+  le capteur « Prochain nettoyage ») et dernier nettoyage.
 - **Entretien** : « tout va bien », ou les alertes en cours (erreur du robot,
   consommables sous le seuil choisi, station : réservoir d'eau vide ou absent,
   réservoir d'eau sale plein, sac à vérifier, détergent bas).
@@ -198,6 +197,8 @@ Si un nettoyage est en cours, lancer une de ces actions demande de confirmer
 qu'elle le remplace.
 
 ## 5. Onglet Carte & zones
+
+Réservé aux **administrateurs**, comme les actions qui modifient la carte.
 
 Deux sections repliables, une seule dépliée à la fois, chacune avec une courte
 explication : **Gestion des zones** (dépliée à l'arrivée, sur les zones
@@ -486,11 +487,14 @@ notifiée.
 
 ## 12. Commandes vocales (Assist)
 
-En français et en anglais, avec l'assistant vocal de Home Assistant :
+En français et en anglais, avec l'assistant vocal de Home Assistant, pour les
+robots **exposés à Assist** (*Paramètres → Assistants vocaux → Exposer* ; un
+nouvel aspirateur l'est d'office). Retirez-y le robot pour laisser ces phrases à
+Home Assistant ou à votre agent de conversation :
 - « Nettoie la cuisine », « Aspire le salon et la cuisine deux fois » (jusqu'à
   3 pièces, avec le nombre de passages) ;
 - « Lance l'aspirateur », « Arrête l'aspirateur », « Renvoie l'aspirateur à la
-  base » (s'il n'y a qu'un aspirateur dans Home Assistant).
+  base » (s'il est le seul aspirateur exposé à Assist, toutes marques confondues).
 - « Nettoie la zone canapé », « Clean the sofa zone » : une zone de nettoyage
   nommée (le mot « zone » est nécessaire), avec le nombre de passages.
 - Seules les pièces de la carte sélectionnée sont reconnues ; une zone d'un
@@ -567,16 +571,18 @@ Utilisables dans les automatisations et scripts (`dreame_control.*`) :
 Les actions standard de Home Assistant marchent aussi : `vacuum.start`,
 `vacuum.pause`, `vacuum.stop`, `vacuum.return_to_base`, `vacuum.locate`, et
 `vacuum.clean_area`, qui nettoie selon vos pièces de Home Assistant une fois
-associées à celles du robot.
+associées à celles du robot (pièces d'un autre étage que celui sélectionné :
+l'action échoue et le dit).
 
 Celles qui modifient la carte ou le robot en profondeur (Cartes sauf
 `vacuum_request_map` et `vacuum_select_map` ; renommer, fusionner, diviser,
 masquer des pièces, type de pièce et type de sol ; Zones et objets sauf
-`vacuum_set_custom_carpet_cleaning` ; renommer et supprimer un raccourci, pack
-vocal, Avancé), ainsi que la commande brute `vacuum.send_command`, sont
+`vacuum_set_custom_carpet_cleaning` ; renommer et supprimer un raccourci,
+ignorer un obstacle, pack vocal, Avancé), ainsi que la commande brute
+`vacuum.send_command`, sont
 réservées aux administrateurs quand un utilisateur les appelle, directement ou
 par un script qu'il lance ; les automatisations peuvent toujours s'en servir.
-Les autres (nettoyage, réglages des pièces, consommables, obstacles) restent
+Les autres (nettoyage, réglages des pièces, consommables) restent
 ouvertes à quiconque peut appeler des actions dans Home Assistant, comme les
 entités de l'intégration (listes de choix, boutons). Les autres protections
 de l'interface (ci-dessous : verrou, contrôle d'étage, sauvegarde) ne
@@ -622,7 +628,8 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
   cartographie, restauration, fusion, division, renommage d'une pièce,
   enregistrement des tapis.
 - **Zones en biais** (dessinées dans l'appli Dreame) : l'enregistrement les
-  redresse, après confirmation.
+  redresse, après confirmation. Une version sauvegardée d'une telle carte n'en
+  garde que le rectangle droit : un message le dit avant de la restaurer.
 - Zones, murs et renommages : « Enregistré » n'est affiché qu'avec l'accusé de
   réception du robot ; sinon « envoyé, pas encore confirmé » (tapis, seuils,
   meubles et rideaux : le robot n'en accuse pas réception).
@@ -641,7 +648,8 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
 - **Moins d'animations** si votre système le demande.
 - **Tablette murale** : la carte se met en pause quand l'onglet est caché, et
   reprend dès qu'il revient.
-- **Après une mise à jour**, une page déjà ouverte propose de se recharger.
+- **Après une mise à jour**, une page déjà ouverte propose de se recharger (le
+  message peut être fermé).
 - Utilisable **au clavier** (télécommande, menus, Échap pour fermer).
 
 ## 21. Bon à savoir
@@ -650,11 +658,10 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
   toutes les ~2,5 à 4 s (comptes Xiaomi), et les points du trajet parcouru
   entre deux ; le robot les suit d'une position à l'autre, avec environ une
   position de retard (~3 s), comme dans l'appli.
-- **Comptes Dreame, Mova et Trouver : adresse du serveur** : l'intégration la
-  demande à un service DNS public (223.6.6.6), comme l'appli. Si votre propre
-  DNS lui donne une adresse locale (cloud local, Pi-hole, AdGuard), c'est elle
-  qui est utilisée, sans demande extérieure. Le certificat du serveur est
-  vérifié dans tous les cas. Les comptes Xiaomi ne sont pas concernés.
+- **Comptes Dreame, Mova et Trouver : adresse du serveur** : demandée au DNS de
+  votre réseau, comme toute autre adresse. Une adresse locale donnée par ce DNS
+  (cloud local, Pi-hole, AdGuard) est utilisée telle quelle. Le certificat du
+  serveur est vérifié dans tous les cas.
 - **Home Assistant démarré sans Internet** : avec un compte, l'intégration attend
   et réessaie toute seule, même si le robot est commandé en local (Xiaomi) ; il
   revient moins de deux minutes après Internet. Une coupure en cours de route ne
@@ -662,8 +669,8 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
   attendent.
 - **Compte refusé** (mot de passe changé…) : Home Assistant demande de se
   reconnecter. En attendant, un robot commandé en local reste utilisable, sans
-  sa carte ; mais après un redémarrage de Home Assistant, l'intégration attend
-  la reconnexion du compte.
+  sa carte, même après un redémarrage de Home Assistant (sauf si « Préférer le
+  cloud » est activé).
 - **Progression avec plusieurs passages** : le robot annonce la surface
   *distincte* nettoyée et fait ses passages pièce par pièce ; pendant les
   passages supplémentaires d'une pièce, la surface ne bouge plus. Dreame
@@ -718,8 +725,10 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
   qui peut accepter la demande puis échouer.
 - **Commandes vocales** : seules les pièces de la carte sélectionnée sont
   reconnues, par leur nom (jusqu'à 3 par phrase) ; une phrase sans pièce connue
-  (« nettoie la vaisselle ») est laissée aux autres intentions. « Lance / arrête l'aspirateur » et « renvoie-le à la base » ne
-  fonctionnent que s'il n'y a qu'un aspirateur dans Home Assistant.
+  (« nettoie la vaisselle ») est laissée aux autres intentions. « Lance / arrête
+  l'aspirateur » et « renvoie-le à la base » ne fonctionnent que si le robot est le
+  seul aspirateur exposé à Assist. Une automatisation à vous qui a la même phrase se
+  déclenche aussi.
 - **Sauvegarde dans un fichier** : l'import montre la liste des programmations
   avant de confirmer, met à jour sans doublon, reprend les versions de zones
   dans l'historique et refuse les zones d'un autre robot ou d'une autre carte.

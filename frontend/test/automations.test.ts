@@ -3,10 +3,7 @@
 // les programmations des utilisateurs sans aucun message.
 
 import { describe, expect, it } from "vitest";
-import type { DeviceInfo } from "../src/api";
-import type { HomeAssistant } from "../src/ha-types";
 import {
-  aimsAt,
   buildConfig,
   defaultScheduleName,
   editableName,
@@ -16,17 +13,14 @@ import {
   isValidTime,
   knownFloorsOf,
   mergeConfig,
-  mapOfConfig,
-  nextFromConfig,
-  nextAt,
   newSchedule,
   parseConfig,
   parseEditable,
   scheduleFloor,
   timeoutHours,
-  WAIT_AWAY_TEMPLATE,
   type SimpleSchedule,
 } from "../src/views/automations";
+import { ZONE_AWAY_TEMPLATE } from "../src/views/presence-rules";
 
 const targets = {
   vacuum: "vacuum.robot",
@@ -108,7 +102,7 @@ describe("attendre que la maison soit vide", () => {
   it("présence inconnue = on ne démarre pas (comme « seulement si personne »)", () => {
     const config = buildConfig({ ...rooms(3), presence: "wait" }, targets, "a", "R") as Record<string, any>;
     const wait = config.actions.find((a: any) => a.alias === "dc:wait_away");
-    expect(wait.wait_template).toBe(WAIT_AWAY_TEMPLATE);
+    expect(wait.wait_template).toBe(ZONE_AWAY_TEMPLATE);
     // states('zone.home') vaut « unknown » : | int(-1) donne -1, donc pas « == 0 ».
     expect(wait.wait_template).toContain("int(-1)");
   });
@@ -117,7 +111,7 @@ describe("attendre que la maison soit vide", () => {
     const old = buildConfig({ ...rooms(3), presence: "wait" }, targets, "a", "R") as Record<string, any>;
     old.actions.find((a: any) => a.alias === "dc:wait_away").wait_template = "{{ states('zone.home') | int(0) == 0 }}";
     const merged = mergeConfig(old, buildConfig({ ...rooms(3), presence: "wait" }, targets, "a", "R"));
-    expect(merged.actions.find((a: any) => a.alias === "dc:wait_away").wait_template).toBe(WAIT_AWAY_TEMPLATE);
+    expect(merged.actions.find((a: any) => a.alias === "dc:wait_away").wait_template).toBe(ZONE_AWAY_TEMPLATE);
   });
 
   it("gabarit modifié dans HA conservé au réenregistrement, délai mis à jour", () => {
@@ -328,47 +322,6 @@ describe("mergeConfig : champs du déclencheur conservés", () => {
   });
 });
 
-describe("prochain instant d'une heure (nextAt)", () => {
-  const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
-
-  it("dans le fuseau de Home Assistant, pas celui du navigateur", () => {
-    // Lundi 2 mars 2026 à 08:00 UTC = 09:00 à Paris ; programmation 10:00 tous les jours.
-    const from = new Date(Date.UTC(2026, 2, 2, 8, 0));
-    const paris = nextAt(["10:00"], EVERY_DAY, from, "Europe/Paris");
-    expect(paris?.toISOString()).toBe("2026-03-02T09:00:00.000Z");
-    const tokyo = nextAt(["10:00"], EVERY_DAY, from, "Asia/Tokyo");
-    // 08:00 UTC = 17:00 à Tokyo : prochaine à 10:00 le lendemain (01:00 UTC).
-    expect(tokyo?.toISOString()).toBe("2026-03-03T01:00:00.000Z");
-  });
-
-  it("changement d'heure (passage à l'heure d'été à Paris le 29 mars 2026)", () => {
-    // Samedi 28 mars 2026, 12:00 UTC ; programmation dimanche 10:00 (heure d'été : UTC+2).
-    const from = new Date(Date.UTC(2026, 2, 28, 12, 0));
-    const next = nextAt(["10:00"], [6], from, "Europe/Paris");
-    expect(next?.toISOString()).toBe("2026-03-29T08:00:00.000Z");
-  });
-
-  it("heure sautée au passage à l'heure d'été (02:30 le 29 mars à Paris) : ce jour-là, pas de départ (comme HA)", () => {
-    const from = new Date(Date.UTC(2026, 2, 28, 12, 0));
-    // Tous les jours à 02:30 : le dimanche 29, 02:30 n'existe pas ; lundi 30, 02:30 (UTC+2).
-    expect(nextAt(["02:30"], EVERY_DAY, from, "Europe/Paris")?.toISOString()).toBe("2026-03-30T00:30:00.000Z");
-    // Le dimanche seulement : le suivant.
-    expect(nextAt(["02:30"], [6], from, "Europe/Paris")?.toISOString()).toBe("2026-04-05T00:30:00.000Z");
-  });
-
-  it("dans l'heure qui précède ce passage (01:30 le 29 mars à Paris) : annoncé cette nuit-là", () => {
-    const from = new Date(Date.UTC(2026, 2, 28, 12, 0));
-    expect(nextAt(["01:30"], [6], from, "Europe/Paris")?.toISOString()).toBe("2026-03-29T00:30:00.000Z");
-  });
-
-  it("jour choisi seulement, et aucun jour = jamais", () => {
-    const from = new Date(Date.UTC(2026, 2, 2, 8, 0)); // lundi
-    const wednesday = nextAt(["10:00"], [2], from, "Europe/Paris");
-    expect(wednesday?.toISOString()).toBe("2026-03-04T09:00:00.000Z");
-    expect(nextAt(["10:00"], [], from, "Europe/Paris")).toBeUndefined();
-  });
-});
-
 describe("nom par défaut d'une programmation", () => {
   it("« Robot 10:00 » relu puis heure changée : le nom suit la nouvelle heure", () => {
     const saved = parseConfig(buildConfig({ ...newSchedule(), name: "", time: "10:00" }, targets, "dreame_control_a", defaultScheduleName("Robot", "10:00")))!;
@@ -528,127 +481,6 @@ describe("réglages du robot avant le nettoyage", () => {
   });
 });
 
-describe("prochain départ d'une automatisation personnalisée (agenda)", () => {
-  const CLEAN = [{ action: "dreame_control.vacuum_clean_segment", target: { entity_id: "vacuum.robot" }, data: { segments: [1, 2] } }];
-  // Configuration réelle d'un « Nettoyage quotidien » complété dans HA (condition « volet ouvert »).
-  const REAL = {
-    triggers: [{ trigger: "time", at: "10:00:00", weekday: ["mon", "tue", "wed", "thu", "fri"] }],
-    conditions: [
-      { alias: "dc:map", condition: "template", value_template: "{{ state_attr('vacuum.dreamebot_d10_plus', 'selected_map_id') | int(-1) == 3 }}" },
-      { condition: "cover.shutter_is_open", target: { entity_id: "cover.chambre_parental" }, options: { for: "00:00:00" } },
-    ],
-    actions: [{ alias: "dc:suction", action: "select.select_option" }, { alias: "dc:clean_all", action: "dreame_control.vacuum_clean_segment" }],
-  };
-  // Vendredi 11 décembre 2026, 12:00 à Paris.
-  const NOON = new Date("2026-12-11T11:00:00Z");
-  const next = (config: Record<string, unknown>, from = NOON) => nextFromConfig(config, from, "Europe/Paris")?.toISOString();
-
-  it("heure fixe et jours du déclencheur, dans le fuseau de Home Assistant ; étage de la condition de carte", () => {
-    // Vendredi 21:44 : prochain départ lundi 14 à 10:00 ; vendredi 9:00 : le jour même.
-    expect(next(REAL, new Date("2026-12-11T20:44:00Z"))).toBe("2026-12-14T09:00:00.000Z");
-    expect(next(REAL, new Date("2026-12-11T08:00:00Z"))).toBe("2026-12-11T09:00:00.000Z");
-    expect(mapOfConfig(REAL)).toBe(3);
-  });
-
-  it("sans nettoyage (rappel, retour à la base, notification) : pas dans l'agenda", () => {
-    expect(next({ triggers: REAL.triggers, actions: [{ action: "vacuum.return_to_base" }] })).toBeUndefined();
-    expect(next({ triggers: REAL.triggers, actions: [{ action: "notify.mobile", data: {} }] })).toBeUndefined();
-    // Nettoyage dans un bloc (choix, si/sinon) : compte ; désactivé : non.
-    expect(next({ triggers: REAL.triggers, actions: [{ choose: [{ conditions: [], sequence: CLEAN }] }] })).toBeDefined();
-    expect(next({ triggers: REAL.triggers, actions: [{ ...CLEAN[0], enabled: false }] })).toBeUndefined();
-  });
-
-  it("deux robots dans une automatisation : départ de celui que vise l'action ; cible inconnue ou calculée : gardé", () => {
-    const entity = (entity_id: string, device_id?: string) => ({ entity_id, device_id });
-    const hass = { entities: { "vacuum.bas": entity("vacuum.bas", "d1"), "vacuum.haut": entity("vacuum.haut", "d2") } } as unknown as HomeAssistant;
-    const goes = (action: Record<string, unknown>, ids: string[] | null = ["d1", "d1-ancien"]) =>
-      !!nextFromConfig({ triggers: REAL.triggers, actions: [action] }, NOON, "Europe/Paris", aimsAt(hass, { device_ids: ids ?? undefined } as DeviceInfo));
-    const start = (target: unknown, data?: unknown) => ({ action: "vacuum.start", target, data });
-    for (const other of [
-      start({ entity_id: "vacuum.haut" }),
-      start({ entity_id: ["vacuum.haut"] }),
-      start({ device_id: "d2" }),
-      { action: "vacuum.start", data: { entity_id: "vacuum.haut" } },
-      { service: "vacuum.start", entity_id: "vacuum.haut" },
-      // Action « d'appareil » : l'entité y est un identifiant du registre.
-      { domain: "vacuum", type: "clean", device_id: "d2", entity_id: "0a1b2c" },
-    ]) {
-      expect(goes(other), JSON.stringify(other)).toBe(false);
-    }
-    for (const mine of [
-      start({ entity_id: "vacuum.bas" }),
-      start({ entity_id: "vacuum.haut, vacuum.bas" }),
-      start({ entity_id: "vacuum.haut", device_id: ["d1"] }),
-      start({ device_id: "d1-ancien" }),
-      { domain: "vacuum", type: "clean", device_id: "d1", entity_id: "0a1b2c" },
-      // On ne peut pas savoir : groupe, « all », pièce, étiquette, modèle, sans cible.
-      start({ entity_id: "group.robots" }),
-      start({ entity_id: "all" }),
-      start({ area_id: "salon" }),
-      start({ label_id: "robots", entity_id: "vacuum.haut" }),
-      start({ entity_id: "{{ states('input_text.robot') }}" }),
-      start({ device_id: "{{ device_id('vacuum.bas') }}" }),
-      start("{{ cible }}"),
-      start(undefined, "{{ donnees }}"),
-      start(undefined),
-    ]) {
-      expect(goes(mine), JSON.stringify(mine)).toBe(true);
-    }
-    // Appareils du robot inconnus : rien n'est écarté.
-    expect(goes(start({ entity_id: "vacuum.haut" }), null)).toBe(true);
-    expect(goes(start({ entity_id: "vacuum.haut" }), [])).toBe(true);
-  });
-
-  it("toutes les façons de lancer un nettoyage : zone de HA, action d'appareil, bloc « répéter »", () => {
-    const device = { domain: "vacuum", type: "clean", device_id: "d1", entity_id: "e1" };
-    for (const action of [{ action: "vacuum.clean_area" }, device, { repeat: { count: 2, sequence: CLEAN } }]) {
-      expect(next({ triggers: REAL.triggers, actions: [action] })).toBeDefined();
-    }
-    for (const action of [{ ...device, type: "dock" }, { repeat: { count: 2 } }]) {
-      expect(next({ triggers: REAL.triggers, actions: [action] })).toBeUndefined();
-    }
-  });
-
-  it("plusieurs heures (à un chiffre aussi), déclencheurs non horaires ou désactivés ignorés", () => {
-    const config = {
-      trigger: [
-        { platform: "time", at: ["7:30", "18:00:00"] },
-        { platform: "time", at: "06:00", enabled: false },
-        { platform: "state", entity_id: "person.x" },
-        { platform: "time", at: "input_datetime.reveil" },
-      ],
-      condition: [{ condition: "time", weekday: "sat" }],
-      action: CLEAN,
-    };
-    expect(next(config)).toBe("2026-12-12T06:30:00.000Z");
-    expect(next({ triggers: [{ trigger: "state" }], actions: CLEAN })).toBeUndefined();
-    expect(mapOfConfig(config)).toBeUndefined();
-  });
-
-  it("conditions horaires : jours et plage appliqués, aussi dans un bloc « et » ; désactivées ignorées", () => {
-    const at10 = [{ trigger: "time", at: "10:00" }];
-    // Plage qui exclut 10:00 : ne partira jamais.
-    expect(next({ triggers: at10, conditions: [{ condition: "time", before: "09:00" }], actions: CLEAN })).toBeUndefined();
-    // Plage qui contient 10:00, jours limités au dimanche.
-    expect(next({ triggers: at10, conditions: [{ condition: "time", after: "08:00", before: "12:00", weekday: "sun" }], actions: CLEAN })).toBe(
-      "2026-12-13T09:00:00.000Z",
-    );
-    // Plage qui passe minuit (22:00 → 11:00) : 10:00 compris.
-    expect(next({ triggers: at10, conditions: [{ condition: "time", after: "22:00", before: "11:00" }], actions: CLEAN })).toBe("2026-12-12T09:00:00.000Z");
-    // Comme HA : fin égale au début (« avant 00:00 » seul compris), la plage dure toute la journée.
-    for (const window of [{ before: "00:00:00" }, { after: "08:00", before: "08:00" }]) {
-      expect(next({ triggers: at10, conditions: [{ condition: "time", ...window }], actions: CLEAN })).toBe("2026-12-12T09:00:00.000Z");
-    }
-    const sunday = { condition: "time", weekday: "sun" };
-    for (const nested of [{ condition: "and", conditions: [sunday] }, { and: [sunday] }]) {
-      expect(next({ triggers: at10, conditions: [nested], actions: CLEAN })).toBe("2026-12-13T09:00:00.000Z");
-    }
-    // « ou » : non obligatoire, pas appliqué ; condition désactivée : ignorée.
-    expect(next({ triggers: at10, conditions: [{ condition: "or", conditions: [sunday] }], actions: CLEAN })).toBe("2026-12-12T09:00:00.000Z");
-    expect(next({ triggers: at10, conditions: [{ ...sunday, enabled: false }], actions: CLEAN })).toBe("2026-12-12T09:00:00.000Z");
-  });
-});
-
 describe("programmation complétée dans HA : bases modifiables, ajouts gardés", () => {
   // Configuration réelle d'un « Nettoyage quotidien » auquel une condition de volet a été ajoutée dans HA.
   const REAL = {
@@ -727,7 +559,6 @@ describe("zones de nettoyage nommées", () => {
     const parsed = parseConfig(config)!;
     expect(parsed.mode).toBe("named");
     expect(parsed.namedZones).toEqual(["Canapé", "Table"]);
-    expect(nextFromConfig(config, new Date(2026, 11, 7, 8))).toBeDefined();
   });
 
   it("nom seul (texte, écrit dans HA) : lu comme une liste ; nom vide : avancée", () => {
@@ -771,17 +602,13 @@ describe("heure ou nettoyage désactivés dans Home Assistant", () => {
   const timeOf = (config: Record<string, any>) => (config.triggers as Array<Record<string, any>>).find((t) => t.trigger === "time")!;
   const cleanOf = (config: Record<string, any>) => (config.actions as Array<Record<string, any>>).find((a) => a.alias === "dc:clean")!;
 
-  it("personnalisée (l'éditeur les montrerait actifs, l'agenda annoncerait un départ qui n'aura pas lieu)", () => {
+  it("personnalisée (l'éditeur les montrerait actifs)", () => {
     for (const disable of [timeOf, cleanOf]) {
       const config = buildConfig(rooms(3), targets, "id1", "R") as Record<string, any>;
       disable(config).enabled = false;
       expect(parseConfig(config)).toBeUndefined();
       expect(parseEditable(config)).toBeUndefined();
     }
-    // Agenda des personnalisées : heure désactivée, pas de prochain départ.
-    const config = buildConfig(rooms(3), targets, "id1", "R") as Record<string, any>;
-    timeOf(config).enabled = false;
-    expect(nextFromConfig(config, new Date("2026-12-14T08:00:00Z"), "Europe/Paris")).toBeUndefined();
   });
 });
 

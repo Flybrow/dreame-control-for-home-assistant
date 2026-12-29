@@ -1,6 +1,6 @@
 // <dreame-control-card-editor> : configuration visuelle de la carte (formulaire natif HA).
 
-import { customElement } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { SECTIONS } from "../views/sections";
 import type { CardConfig } from "./card";
 import { CardEditorBase } from "./editor-base";

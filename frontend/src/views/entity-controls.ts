@@ -23,7 +23,7 @@ const quiet = (call: Promise<unknown>): void => {
 };
 
 /** Noms de l'appareil qui peuvent préfixer ceux de ses entités. */
-export type DeviceNames = Pick<DeviceInfo, "name" | "device_name">;
+type DeviceNames = Pick<DeviceInfo, "name" | "device_name">;
 
 /**
  * Libellé d'une entité sans le nom de l'appareil en préfixe : celui de l'appareil dans HA (renommé

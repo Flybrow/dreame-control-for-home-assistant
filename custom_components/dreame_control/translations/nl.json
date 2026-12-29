@@ -17,8 +17,7 @@
       "no_devices": "Geen ondersteunde apparaten gevonden op dit account in het geselecteerde land.{devices}",
       "2fa_send_failed": "Verzenden van verificatiecode mislukt. Probeer het opnieuw.",
       "2fa_limit_reached": "De dagelijkse limiet voor het verzenden van verificatiecodes is bereikt. Probeer het morgen opnieuw.",
-      "2fa_cooldown_active": "Te veel opeenvolgende verzoeken. Wacht een paar minuten voordat u het opnieuw probeert.",
-      "invalid_key": "Ongeldige sleutel."
+      "2fa_cooldown_active": "Te veel opeenvolgende verzoeken. Wacht een paar minuten voordat u het opnieuw probeert."
     },
     "step": {
       "user": {
@@ -131,10 +130,6 @@
           "prefer_cloud": "Voorkeur voor cloudverbinding"
         }
       }
-    },
-    "error": {
-      "cloud_credentials_incomplete": "Cloudgegevens onvolledig, vul alstublieft gebruikersnaam, wachtwoord en land in",
-      "invalid_key": "Ongeldige sleutel."
     }
   },
   "selector": {
@@ -224,15 +219,7 @@
   },
   "entity": {
     "vacuum": {
-      "dreame_vacuum": {
-        "state": {
-          "cleaning": "Schoonmaken",
-          "docked": "Gedockt",
-          "error": "Fout",
-          "idle": "Inactief",
-          "paused": "Gepauzeerd",
-          "returning": "Terugkeren naar dock"
-        },
+      "dreame_control": {
         "state_attributes": {
           "fan_speed": {
             "name": "Zuigkracht",
@@ -430,18 +417,6 @@
           "8h": "Acht uur"
         }
       },
-      "edit_type": {
-        "name": "Type aanpassing",
-        "state": {
-          "door": "Deuren bewerken",
-          "split": "Kamers splitsen",
-          "merge": "Kamers samenvoegen",
-          "visibility": "Zichtbaarheid kamer",
-          "material": "Vloermateriaal",
-          "type": "Kamernaam",
-          "wall": "Muren bewerken"
-        }
-      },
       "floor_material": {
         "name": "Vloermateriaal",
         "state": {
@@ -586,13 +561,6 @@
           "ultra_clean_mode": "Ultra schoon"
         }
       },
-      "mopping_pattern": {
-        "name": "Dweilpatroon",
-        "state": {
-          "daily": "Dagelijks dweilen",
-          "deep": "Grondig dweilen"
-        }
-      },
       "mopping_type": {
         "name": "Dweiltype",
         "state": {
@@ -717,15 +685,6 @@
           "full_power": "Volle kracht"
         }
       },
-      "task_repeats": {
-        "name": "Taak herhalingen",
-        "state": {
-          "once": "Eenmalig",
-          "daily": "Dagelijks",
-          "workdays": "Werkdagen",
-          "weekends": "Weekenden"
-        }
-      },
       "task_type": {
         "name": "Taaktype",
         "state": {
@@ -814,9 +773,6 @@
       },
       "battery_level": {
         "name": "Batterijniveau"
-      },
-      "bssid": {
-        "name": "BSSID"
       },
       "charging_status": {
         "name": "Oplaadstatus",
@@ -911,9 +867,6 @@
       },
       "detergent_time_left": {
         "name": "Resterende tijd reinigingsmiddel"
-      },
-      "dirty_water_channel_left": {
-        "name": "Vuilwaterkanaal"
       },
       "dirty_water_tank_status": {
         "name": "Status vuilwatertank",
@@ -1246,9 +1199,6 @@
           "enabled": "Ingeschakeld"
         }
       },
-      "ip_address": {
-        "name": "IP-adres"
-      },
       "low_water_warning": {
         "name": "Waarschuwing laag waterniveau",
         "state": {
@@ -1260,9 +1210,6 @@
           "low_water": "Bijna geen water meer. Vul de schoonwatertank.",
           "tank_not_installed": "De schoonwatertank is niet geïnstalleerd."
         }
-      },
-      "mac_address": {
-        "name": "MAC-adres"
       },
       "main_brush_left": {
         "name": "Hoofdborstel"
@@ -1302,22 +1249,6 @@
           "matched": "Ontgrendeld",
           "unmatched": "Vergrendeld",
           "na": "Niet beschikbaar"
-        }
-      },
-      "obstacle_reason": {
-        "name": "Obstakelreden",
-        "state": {
-          "blocked_by_virtual_wall": "Geblokkeerd door virtuele muur",
-          "blocked_by_door": "Geblokkeerd door deur",
-          "blocked_by_threshold": "Geblokkeerd door drempel",
-          "blocked_by_obstacle": "Geblokkeerd door obstakel",
-          "blocked_by_carpet": "Geblokkeerd door tapijt",
-          "blocked_by_detected_carpet": "Geblokkeerd door gedetecteerd tapijt",
-          "blocked_by_hidden_obstacle": "Geblokkeerd door verborgen obstakel",
-          "blocked_by_dynamic_obstacle": "Geblokkeerd door dynamisch obstakel",
-          "passage_too_low": "Doorgang te laag",
-          "step_too_low": "Stap te laag",
-          "failed_to_cross_threshold": "Drempel oversteken mislukt"
         }
       },
       "obstacle_type": {
@@ -1381,9 +1312,6 @@
           "failed": "Mislukt",
           "success": "Succes"
         }
-      },
-      "remaining_battery": {
-        "name": "Resterende batterij"
       },
       "roller_mop_filter_dirty_left": {
         "name": "Rollerdweil filter reinigen"
@@ -1591,17 +1519,6 @@
       "tank_filter_time_left": {
         "name": "Resterende tijd tankfilter"
       },
-      "task_end_type": {
-        "name": "Voltooid door",
-        "state": {
-          "other": "Andere",
-          "manual_docking": "Handmatig docken",
-          "docking": "Docken",
-          "failed_docking": "Docken mislukt",
-          "stop": "Gestopt",
-          "unknown": "Onbekend"
-        }
-      },
       "task_interrupt_reason": {
         "name": "Reden van onderbreking",
         "state": {
@@ -1759,8 +1676,14 @@
       "wheel_dirty_time_left": {
         "name": "Resterende wieltijd"
       },
+      "dirty_water_channel_dirty_left": {
+        "name": "Vuilwaterkanaal"
+      },
       "next_cleaning": {
         "name": "Volgende reiniging"
+      },
+      "dirty_water_channel_dirty_time_left": {
+        "name": "Resterende tijd vuilwaterkanaal"
       }
     },
     "switch": {
@@ -1851,17 +1774,11 @@
       "collision_avoidance": {
         "name": "Botsvermijding"
       },
-      "customized_carpet_cleaning": {
-        "name": "Gepersonaliseerde reiniging"
-      },
       "customized_cleaning": {
         "name": "Gepersonaliseerde reiniging"
       },
       "deep_cleaning": {
         "name": "Grondige reiniging"
-      },
-      "deep_mop_washing": {
-        "name": "Grondige dweilwas"
       },
       "disable_voice_wake_up": {
         "name": "Geen activeringswoord vereist"
@@ -2222,26 +2139,6 @@
       },
       "off_peak_charging_start": {
         "name": "Starttijd (daluren)"
-      },
-      "schedule_time": {
-        "name": "Starttijd"
-      }
-    },
-    "input": {
-      "dnd_repeats": {
-        "name": "Herhalingen"
-      },
-      "map_custom_name": {
-        "name": "Kaartnaam"
-      },
-      "schedule_repeats": {
-        "name": "Herhalingen"
-      },
-      "segment_custom_name": {
-        "name": "Kamernaam"
-      },
-      "shortcut_name": {
-        "name": "Snelkoppelingsnaam"
       }
     }
   },
@@ -2258,7 +2155,6 @@
         "cleanup_completed": "Reiniging voltooid",
         "dust_collection_not_performed": "Stof verzamelen (Autom. legen) niet uitgevoerd\nDe robot voert tijdens de Niet-storen-periode geen automatische legingen uit.",
         "resume_cleaning": "Modus reiniging hervatten\nDe robot hervat onvoltooide reinigingstaken automatisch nadat de accu tot 80% is opgeladen.",
-        "resume_cleaning_not_performed": "De robot bevindt zich in de Niet storen-periode\nDe robot hervat de reiniging nadat de Niet storen-periode is afgelopen.",
         "resume_cleaning_not_performed_with_time": "De robot bevindt zich in de Niet storen-periode\nDe robot hervat de reiniging nadat de Niet storen-periode is afgelopen.\n## De reiniging start over %hour% uur en %minute% minuten",
         "replace_map": "Er is een nieuwe kaart gegenereerd\nJe moet de kaart opslaan of verwijderen voordat je deze gebruikt.",
         "replace_multi_map": "Er is een nieuwe kaart gegenereerd\nHet maximale aantal op te slaan kaarten met meerdere verdiepingen is bereikt. Je moet een kaart vervangen of verwijderen voordat je deze gebruikt.",
@@ -2424,6 +2320,10 @@
         "velocity": {
           "name": "Snelheid",
           "description": "Beweegsnelheid, van 100 (vooruit) tot -300 (achteruit)."
+        },
+        "prompt": {
+          "name": "Gesproken melding",
+          "description": "De robot meldt dat hij op afstand wordt bestuurd."
         }
       }
     },
@@ -2602,6 +2502,14 @@
         "mop_pressure": {
           "name": "Mopdruk",
           "description": "Mopdruk voor elke kamer (op ondersteunde apparaten)."
+        },
+        "custom_mopping_route": {
+          "name": "Dweilroute",
+          "description": "Dweilroute voor elke ruimte: -1 uit, 0 standaard, 1 intensief, 2 diep (op ondersteunde apparaten)."
+        },
+        "cleaning_route": {
+          "name": "Route",
+          "description": "Route voor elke ruimte: 1 standaard, 2 intensief, 3 diep, 4 snel (op ondersteunde apparaten)."
         }
       }
     },
@@ -2668,6 +2576,292 @@
         "repeats": {
           "name": "Herhalingen",
           "description": "Aantal reinigingsrondes."
+        }
+      }
+    },
+    "update": {
+      "name": "Kaart vernieuwen",
+      "description": "Vernieuwt het beeld van een kaartcamera."
+    },
+    "vacuum_call_action": {
+      "name": "Actie aanroepen",
+      "description": "Voert een actie van de robot uit op naam (geavanceerd gebruik).",
+      "fields": {
+        "key": {
+          "name": "Actie",
+          "description": "Naam van de actie, bijvoorbeeld start_auto_empty."
+        },
+        "value": {
+          "name": "Waarde",
+          "description": "Waarde voor de actie, als die er een nodig heeft."
+        }
+      }
+    },
+    "vacuum_set_property": {
+      "name": "Eigenschap instellen",
+      "description": "Wijzigt een instelling van de robot op naam (geavanceerd gebruik).",
+      "fields": {
+        "key": {
+          "name": "Eigenschap",
+          "description": "Naam van de instelling, bijvoorbeeld volume."
+        },
+        "value": {
+          "name": "Waarde",
+          "description": "Nieuwe waarde."
+        },
+        "params": {
+          "name": "Parameters",
+          "description": "Verdere waarden, voor een instelling die er meer nodig heeft."
+        }
+      }
+    },
+    "vacuum_merge_segments": {
+      "name": "Ruimtes samenvoegen",
+      "description": "Voegt twee aangrenzende ruimtes samen tot één.",
+      "fields": {
+        "map_id": {
+          "name": "Kaart-ID",
+          "description": "ID van de kaart (standaard de geselecteerde)."
+        },
+        "segments": {
+          "name": "Ruimtes",
+          "description": "ID's van de twee ruimtes."
+        }
+      }
+    },
+    "vacuum_split_segments": {
+      "name": "Ruimte splitsen",
+      "description": "Splitst een ruimte in tweeën langs een lijn.",
+      "fields": {
+        "map_id": {
+          "name": "Kaart-ID",
+          "description": "ID van de kaart (standaard de geselecteerde)."
+        },
+        "segment": {
+          "name": "Ruimte",
+          "description": "ID van de ruimte."
+        },
+        "line": {
+          "name": "Lijn",
+          "description": "Uiteinden van de lijn: x1, y1, x2, y2, in millimeters."
+        }
+      }
+    },
+    "vacuum_set_restricted_zone": {
+      "name": "Verboden zones instellen",
+      "description": "Vervangt de virtuele muren, verboden zones en niet-dweilen-zones van de kaart. Lijsten die ontbreken, worden gewist.",
+      "fields": {
+        "walls": {
+          "name": "Virtuele muren",
+          "description": "Lijst van lijnen: x1, y1, x2, y2, in millimeters."
+        },
+        "zones": {
+          "name": "Verboden zones",
+          "description": "Lijst van rechthoeken: x1, y1, x2, y2, in millimeters."
+        },
+        "no_mops": {
+          "name": "Niet-dweilen-zones",
+          "description": "Lijst van rechthoeken: x1, y1, x2, y2, in millimeters."
+        }
+      }
+    },
+    "vacuum_set_carpet_area": {
+      "name": "Tapijten instellen",
+      "description": "Vervangt de met de hand toegevoegde tapijten en de gedetecteerde die worden genegeerd. Lijsten die ontbreken, worden gewist.",
+      "fields": {
+        "carpets": {
+          "name": "Tapijten",
+          "description": "Lijst van rechthoeken: x1, y1, x2, y2, in millimeters."
+        },
+        "deleted_carpets": {
+          "name": "Genegeerde tapijten",
+          "description": "Lijst van rechthoeken: x1, y1, x2, y2, in millimeters."
+        }
+      }
+    },
+    "vacuum_set_carpet_type": {
+      "name": "Type tapijt instellen",
+      "description": "Stelt het type van een of meer tapijten in.",
+      "fields": {
+        "id": {
+          "name": "Tapijten",
+          "description": "ID van het tapijt, of een lijst met ID's."
+        },
+        "object_type": {
+          "name": "Herkomst",
+          "description": "0: door de robot gedetecteerd; 1: met de hand toegevoegd; 2: hele ruimte (de ID is dan die van de ruimte)."
+        },
+        "carpet_type": {
+          "name": "Type",
+          "description": "5: middellange pool; 6: korte pool; 7: tapijt; 8: dunne vloermat."
+        }
+      }
+    },
+    "vacuum_set_custom_carpet_cleaning": {
+      "name": "Tapijtreiniging instellen",
+      "description": "Stelt in hoe een of meer tapijten worden gereinigd.",
+      "fields": {
+        "id": {
+          "name": "Tapijten",
+          "description": "ID van het tapijt, of een lijst met ID's."
+        },
+        "object_type": {
+          "name": "Herkomst",
+          "description": "0: door de robot gedetecteerd; 1: met de hand toegevoegd; 2: hele ruimte (de ID is dan die van de ruimte)."
+        },
+        "carpet_cleaning": {
+          "name": "Reiniging",
+          "description": "0: standaard; 1: vermijden; 2: aanpassen; 3: dweil verwijderen; 4: aanpassen zonder route; 5: zuigen en dweilen; 6: negeren; 7: oversteken."
+        },
+        "carpet_preferences": {
+          "name": "Opties",
+          "description": "In te schakelen opties (op ondersteunde apparaten): clean_carpets_first, carpet_boost, intensive_carpet_cleaning, side_brush_carpet_rotate, lift_chassis_on_carpet."
+        }
+      }
+    },
+    "vacuum_set_threshold": {
+      "name": "Drempels instellen",
+      "description": "Vervangt de drempels en hellingen van de kaart. Lijsten die ontbreken, worden gewist.",
+      "fields": {
+        "passable_thresholds": {
+          "name": "Overrijdbare drempels",
+          "description": "Lijst van lijnen: x1, y1, x2, y2, in millimeters."
+        },
+        "impassable_thresholds": {
+          "name": "Niet-overrijdbare drempels",
+          "description": "Lijst van lijnen: x1, y1, x2, y2, in millimeters."
+        },
+        "ramps": {
+          "name": "Hellingen",
+          "description": "Lijst van rechthoeken met hun hoek: x1, y1, x2, y2, in millimeters, hoek in graden."
+        }
+      }
+    },
+    "vacuum_set_virtual_threshold": {
+      "name": "Virtuele drempels instellen",
+      "description": "Vervangt de virtuele drempels van de kaart.",
+      "fields": {
+        "virtual_thresholds": {
+          "name": "Drempels",
+          "description": "Lijst van lijnen: x1, y1, x2, y2, in millimeters."
+        }
+      }
+    },
+    "vacuum_set_furniture": {
+      "name": "Meubels instellen",
+      "description": "Vervangt de meubels van de kaart.",
+      "fields": {
+        "furnitures": {
+          "name": "Meubels",
+          "description": "Lijst van meubels: ID (-1 voor een nieuw), type, ruimte, breedte, hoogte, x en y van het midden, hoek, schaal, formaat gewijzigd (0 of 1), gewijzigd (0 of 1). Lengtes in millimeters, hoek in graden."
+        }
+      }
+    },
+    "vacuum_set_curtain": {
+      "name": "Gordijnen instellen",
+      "description": "Vervangt de gordijnen van de kaart.",
+      "fields": {
+        "curtains": {
+          "name": "Gordijnen",
+          "description": "Lijst van lijnen: x1, y1, x2, y2, in millimeters."
+        }
+      }
+    },
+    "vacuum_set_predefined_points": {
+      "name": "Opgeslagen punten instellen",
+      "description": "Vervangt de opgeslagen punten van de kaart, waar de robot naartoe kan worden gestuurd (robots met camera).",
+      "fields": {
+        "points": {
+          "name": "Punten",
+          "description": "Lijst van punten: x, y, in millimeters (maximaal 20)."
+        }
+      }
+    },
+    "vacuum_set_router_position": {
+      "name": "Router plaatsen",
+      "description": "Plaatst de wifi-router op de kaart.",
+      "fields": {
+        "x": {
+          "name": "X",
+          "description": "X-coördinaat, in millimeters."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Y-coördinaat, in millimeters."
+        }
+      }
+    },
+    "vacuum_set_walls": {
+      "name": "Muren en deuren instellen",
+      "description": "Verplaatst de muren en deuren van de kaart (op ondersteunde apparaten). Hun aantal verandert niet.",
+      "fields": {
+        "walls": {
+          "name": "Muren",
+          "description": "Voor elke ruimte-ID alle muren: uiteinden (x1, y1, x2, y2), oorspronkelijke uiteinden, type, x, y."
+        },
+        "doors": {
+          "name": "Deuren",
+          "description": "Alle deuren: uiteinden (x1, y1, x2, y2), oorspronkelijke uiteinden, type, ID, status."
+        },
+        "map_id": {
+          "name": "Kaart-ID",
+          "description": "ID van de kaart (standaard de geselecteerde)."
+        }
+      }
+    },
+    "vacuum_set_segment_type": {
+      "name": "Type ruimte instellen",
+      "description": "Stelt het type van de ruimtes in, dat ze ook hun naam geeft.",
+      "fields": {
+        "type": {
+          "name": "Types",
+          "description": "Voor elke ruimte-ID: type, nummer, naam. Types: 0 eigen naam, 1 woonkamer, 2 hoofdslaapkamer, 3 studeerkamer, 4 keuken, 5 eetkamer, 6 badkamer, 7 balkon, 8 gang, 9 bijkeuken, 10 kast, 11 vergaderruimte, 12 kantoor, 13 fitnessruimte, 14 recreatieruimte, 15 tweede slaapkamer."
+        },
+        "map_id": {
+          "name": "Kaart-ID",
+          "description": "ID van de kaart (standaard de geselecteerde)."
+        }
+      }
+    },
+    "vacuum_set_hidden_segments": {
+      "name": "Ruimtes verbergen",
+      "description": "Verbergt ruimtes van de kaart. Ruimtes die niet worden genoemd, worden weer getoond.",
+      "fields": {
+        "segments": {
+          "name": "Ruimtes",
+          "description": "ID's van de te verbergen ruimtes."
+        },
+        "map_id": {
+          "name": "Kaart-ID",
+          "description": "ID van de kaart (standaard de geselecteerde)."
+        }
+      }
+    },
+    "vacuum_set_floor_material": {
+      "name": "Type vloer instellen",
+      "description": "Stelt de vloer van de ruimtes in. Ruimtes die niet worden genoemd, gaan terug naar ‘Niet ingesteld’.",
+      "fields": {
+        "material": {
+          "name": "Vloeren",
+          "description": "Voor elke ruimte-ID: vloer (1 hout, 2 tegels, 5 tapijt met middellange pool, 6 tapijt met korte pool, 7 tapijt) en richting van de planken (0 of 90)."
+        },
+        "map_id": {
+          "name": "Kaart-ID",
+          "description": "ID van de kaart (standaard de geselecteerde)."
+        }
+      }
+    },
+    "vacuum_set_mop_type": {
+      "name": "Dweil per ruimte instellen",
+      "description": "Stelt de dweil voor elke ruimte in (stations die zelf van dweil wisselen).",
+      "fields": {
+        "mop_type": {
+          "name": "Dweilen",
+          "description": "Voor elke ruimte-ID: A, B of C."
+        },
+        "map_id": {
+          "name": "Kaart-ID",
+          "description": "ID van de kaart (standaard de geselecteerde)."
         }
       }
     }
@@ -2822,6 +3016,12 @@
     },
     "zone_offline": {
       "message": "De robot is niet bereikbaar: er is geen zone gestart."
+    },
+    "rooms_other_floor": {
+      "message": "De te reinigen ruimtes liggen op een andere verdieping dan die op de robot is geselecteerd."
+    },
+    "rooms_floor_unknown": {
+      "message": "De verdieping van de robot is niet bekend (kaart nog niet ontvangen, of een nieuwe kaart wacht op een beslissing): er is geen ruimte gestart."
     }
   }
 }

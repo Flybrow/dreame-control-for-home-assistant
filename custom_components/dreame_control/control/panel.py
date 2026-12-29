@@ -8,7 +8,7 @@ import re
 from aiohttp import web
 
 from homeassistant.components import frontend, panel_custom
-from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant, callback
 
@@ -24,6 +24,7 @@ from .const import (
 )
 
 DATA_MODULE_URL = f"{DOMAIN}_module_url"
+# Présent : interface chargée par les pages ; vrai : panneau latéral inscrit.
 DATA_PANEL_SHOWN = f"{DOMAIN}_panel_shown"
 
 
@@ -84,22 +85,21 @@ class ChunkView(HomeAssistantView):
 
 
 async def async_setup_panel(hass: HomeAssistant) -> None:
-    """Bundle servi et chargé sur toutes les pages (une seule fois) ; le panneau latéral
-    n'apparaît qu'avec au moins un appareil (async_show_panel)."""
+    """Fichiers de l'interface servis (une seule fois : HA ne sait pas retirer une vue). Ils ne sont
+    chargés par les pages, et le panneau n'apparaît, qu'avec un appareil (async_show_panel)."""
     version = await hass.async_add_executor_job(_bundle_hash)
     hass.http.register_view(BundleView())
     hass.http.register_view(ChunkView(hass))
-    module_url = f"{STATIC_URL}/{version}/{BUNDLE_NAME}"
-    hass.data[DATA_MODULE_URL] = module_url
-
-    # Le même bundle définit le panneau et la carte Lovelace.
-    add_extra_js_url(hass, module_url)
+    hass.data[DATA_MODULE_URL] = f"{STATIC_URL}/{version}/{BUNDLE_NAME}"
 
 
 async def async_show_panel(hass: HomeAssistant) -> None:
-    """Panneau latéral « Dreame Control » (sans effet s'il est déjà là)."""
-    if hass.data.get(DATA_PANEL_SHOWN) or DATA_MODULE_URL not in hass.data:
+    """Panneau latéral « Dreame Control » et carte Lovelace : le même bundle définit les deux, chargé
+    sur toutes les pages. Sans effet s'ils sont déjà là."""
+    if DATA_PANEL_SHOWN in hass.data or DATA_MODULE_URL not in hass.data:
         return
+    hass.data[DATA_PANEL_SHOWN] = False
+    add_extra_js_url(hass, hass.data[DATA_MODULE_URL])
     try:
         await panel_custom.async_register_panel(
             hass,
@@ -128,6 +128,10 @@ async def async_show_panel(hass: HomeAssistant) -> None:
 
 @callback
 def async_hide_panel(hass: HomeAssistant) -> None:
-    """Dernier appareil supprimé : plus d'entrée vide dans la barre latérale."""
-    if hass.data.pop(DATA_PANEL_SHOWN, False):
+    """Plus aucun appareil (supprimé ou désactivé) : plus d'entrée vide dans la barre latérale, ni de
+    script chargé sur les pages. Sans effet s'ils n'y sont pas."""
+    if DATA_PANEL_SHOWN not in hass.data:
+        return
+    remove_extra_js_url(hass, hass.data[DATA_MODULE_URL])
+    if hass.data.pop(DATA_PANEL_SHOWN):
         frontend.async_remove_panel(hass, PANEL_URL_PATH)

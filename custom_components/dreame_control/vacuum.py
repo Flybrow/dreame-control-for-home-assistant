@@ -6,15 +6,16 @@ from typing import Final
 from .coordinator import DreameVacuumDataUpdateCoordinator
 from .entity import DreameVacuumEntity
 
-from dataclasses import dataclass
-from homeassistant.helpers.importlib import async_import_module
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.entity import async_generate_entity_id
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.components.vacuum import (
+    Segment,
     StateVacuumEntity,
+    VacuumActivity,
     VacuumEntityFeature,
     ENTITY_ID_FORMAT,
 )
@@ -60,20 +61,6 @@ from .const import (
     CONSUMABLE_WATER_OUTLET_FILTER,
     CONSUMABLE_WASHBOARD_CLEANING,
 )
-
-try:
-    from homeassistant.components.vacuum import Segment
-except ImportError:
-    from dataclasses import dataclass
-
-    @dataclass
-    class Segment:
-        id: str
-        name: str
-        group: str | None = None
-
-
-CLEAN_AREA_ENTITY_FEATURE = getattr(VacuumEntityFeature, "CLEAN_AREA", 0)
 
 STATE_CODE_TO_STATE: Final = {
     DreameVacuumState.UNKNOWN: STATE_IDLE,
@@ -155,7 +142,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up a Dreame Vacuum based on a config entry."""
-    coordinator: DreameVacuumDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator: DreameVacuumDataUpdateCoordinator = entry.runtime_data
 
     platform = entity_platform.current_platform.get()
 
@@ -735,26 +722,6 @@ async def async_setup_entry(
     )
 
     platform.async_register_entity_service(
-        "vacuum_set_low_lying_area",
-        {
-            vol.Optional("area"): vol.All(
-                list,
-                [
-                    vol.ExactSequence(
-                        [
-                            vol.Coerce(int),
-                            vol.Coerce(int),
-                            vol.Coerce(int),
-                            vol.Coerce(int),
-                        ]
-                    )
-                ],
-            ),
-        },
-        guarded("vacuum_set_low_lying_area", DreameVacuum.async_set_low_lying_area.__name__),
-    )
-
-    platform.async_register_entity_service(
         "vacuum_set_furniture",
         {
             vol.Optional("furnitures"): vol.All(
@@ -918,15 +885,7 @@ async def async_setup_entry(
         guarded("vacuum_call_action", DreameVacuum.async_call_action.__name__),
     )
 
-    activity_class = None
-    ## For backwards compatibility
-    try:
-        module = await async_import_module(hass, f"homeassistant.components.vacuum")
-        activity_class = module.VacuumActivity
-    except:
-        pass
-
-    async_add_entities([DreameVacuum(coordinator, activity_class)])
+    async_add_entities([DreameVacuum(coordinator)])
 
 
 class DreameVacuum(DreameVacuumEntity, StateVacuumEntity):
@@ -934,7 +893,7 @@ class DreameVacuum(DreameVacuumEntity, StateVacuumEntity):
 
     _unrecorded_attributes = frozenset(VACUUM_UNRECORDED_ATTRIBUTES)
 
-    def __init__(self, coordinator: DreameVacuumDataUpdateCoordinator, activity_class) -> None:
+    def __init__(self, coordinator: DreameVacuumDataUpdateCoordinator) -> None:
         """Initialize the vacuum entity."""
         super().__init__(coordinator)
 
@@ -957,10 +916,7 @@ class DreameVacuum(DreameVacuumEntity, StateVacuumEntity):
             | VacuumEntityFeature.RETURN_HOME
         )
         if coordinator.device._map_manager:
-            self._attr_supported_features |= VacuumEntityFeature.MAP
-            if CLEAN_AREA_ENTITY_FEATURE:
-                self._attr_supported_features |= CLEAN_AREA_ENTITY_FEATURE
-        self._activity_class = activity_class
+            self._attr_supported_features |= VacuumEntityFeature.MAP | VacuumEntityFeature.CLEAN_AREA
 
         self._set_attrs()
 
@@ -971,21 +927,20 @@ class DreameVacuum(DreameVacuumEntity, StateVacuumEntity):
     @callback
     def _handle_coordinator_update(self) -> None:
         self._set_attrs()
-        if CLEAN_AREA_ENTITY_FEATURE:
-            self._check_segments_changed()
+        self._check_segments_changed()
         self.async_write_ha_state()
 
     @callback
     def _check_segments_changed(self) -> None:
         """Check if segments have changed and create repair issue."""
         last_seen = self.last_seen_segments
-        if last_seen is None or self.device.status.map_list is None:
+        maps = self.device._map_manager
+        if last_seen is None or maps is None or not maps.saved_maps_read:
             return
 
+        ## No room at all: map not received yet, or a new one waiting for a decision
         current_ids = {seg.id for seg in self._get_segments()}
-        last_seen_ids = {seg.id for seg in last_seen}
-
-        if current_ids != last_seen_ids:
+        if current_ids and current_ids != {seg.id for seg in last_seen}:
             self.async_create_segments_issue()
 
     def _set_attrs(self):
@@ -1044,8 +999,6 @@ class DreameVacuum(DreameVacuumEntity, StateVacuumEntity):
             if state is DreameVacuumState.WAITING_FOR_TASK and self.device.status.docked
             else STATE_CODE_TO_STATE.get(state, STATE_IDLE)
         )
-        if self._activity_class is None:
-            self._attr_state = self._vacuum_state
         attributes = self.device.status.attributes
 
         if attributes.get(ATTR_SELECTED_MAP) is not None:
@@ -1084,10 +1037,9 @@ class DreameVacuum(DreameVacuumEntity, StateVacuumEntity):
         return self._attr_extra_state_attributes
 
     @property
-    def activity(self):
-        if self._activity_class is not None:
-            return self._activity_class(self._vacuum_state)
-        return self._vacuum_state
+    def activity(self) -> VacuumActivity:
+        """Return what the robot is doing, in the words of Home Assistant."""
+        return VacuumActivity(self._vacuum_state)
 
     @property
     def available(self) -> bool:
@@ -1191,7 +1143,7 @@ class DreameVacuum(DreameVacuumEntity, StateVacuumEntity):
         """
         selected_map = self.device.status.selected_map
         if selected_map is None or selected_map.map_index is None:
-            return
+            self.coordinator.raise_error(None, ServiceValidationError, "rooms_floor_unknown")
 
         selected_map_index = selected_map.map_index
 
@@ -1203,7 +1155,7 @@ class DreameVacuum(DreameVacuumEntity, StateVacuumEntity):
                 int_segment_ids.append(int(segment_id_str))
 
         if not int_segment_ids:
-            return
+            self.coordinator.raise_error(None, ServiceValidationError, "rooms_other_floor")
 
         await self._try_command(
             "Unable to call clean_segment: %s",
@@ -1541,14 +1493,6 @@ class DreameVacuum(DreameVacuumEntity, StateVacuumEntity):
             await self._try_command(
                 "Unable to call set_floor_material: %s", self.device.set_floor_material, material, map_id
             )
-
-    async def async_set_low_lying_area(
-        self,
-        area=None,
-    ) -> None:
-        """Set low lying area"""
-        if area != "" and area is not None:
-            await self._try_command("Unable to call set_low_lying_area: %s", self.device.set_low_lying_area, area)
 
     async def async_set_furniture(
         self,

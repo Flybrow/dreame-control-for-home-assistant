@@ -3,8 +3,7 @@
 // chiffres, progression du nettoyage) et alertes d'entretien (erreur, station, consommables
 // sous le seuil réglé), chaque alerte ouvrant l'onglet qui permet d'agir.
 
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { forgetWearThreshold } from "../../src/api";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { HassEntity } from "../../src/ha-types";
 import { loadLanguage } from "../../src/i18n";
 import "../../src/views/care-card";
@@ -16,19 +15,16 @@ import { FR, entity, fakeDevice, fakeHass, fr } from "./fake-hass";
 
 type Card = HTMLElement & { updateComplete: Promise<boolean>; hass: unknown; device: unknown; progress?: CleaningProgress };
 
-let entryCount = 0;
-const mount = async (tag: string, states: HassEntity[], opts: { sensors?: Record<string, string>; switches?: Record<string, string>; admin?: boolean; threshold?: () => unknown; progress?: CleaningProgress } = {}) => {
-  // Seuil d'usure mis en cache par appareil : un appareil neuf par test.
-  const entry_id = `care-${++entryCount}`;
-  const fake = fakeHass({ states, admin: opts.admin, ws: { "dreame_control/settings/get": opts.threshold ?? (() => ({ settings: {} })) } });
+const mount = async (tag: string, states: HassEntity[], opts: { sensors?: Record<string, string>; switches?: Record<string, string>; admin?: boolean; threshold?: number; progress?: CleaningProgress } = {}) => {
+  const fake = fakeHass({ states, admin: opts.admin });
   (fake.hass as { formatEntityState?: (s: HassEntity) => string }).formatEntityState = (s) => `«${s.state}»`;
   const el = document.createElement(tag) as Card;
   el.hass = fake.hass;
-  el.device = fakeDevice({ vacuum: { vacuum: "vacuum.robot" }, sensor: opts.sensors ?? {}, switch: opts.switches ?? {} }, { entry_id, name: "Robot" });
+  el.device = fakeDevice({ vacuum: { vacuum: "vacuum.robot" }, sensor: opts.sensors ?? {}, switch: opts.switches ?? {} }, { wear_threshold: opts.threshold });
   if (opts.progress) el.progress = opts.progress;
   document.body.append(el);
   await settle(el);
-  return { el, entry_id, ...fake };
+  return { el, ...fake };
 };
 const rows = (el: Card) => [...el.shadowRoot!.querySelectorAll<HTMLButtonElement>("button.row")];
 const opened = (el: Card) => {
@@ -118,31 +114,13 @@ describe("carte Entretien", () => {
     expect(rows(el).map((r) => r.textContent!.trim())).toEqual(["Brosse principale · 8 %", "Filtre · 10 %"]);
   });
 
-  it("seuil réglé dans les notifications (30 %) : appliqué ; changé ensuite : relu sans recharger la page", async () => {
-    let threshold = 30;
+  it("seuil réglé dans les notifications (30 %) : appliqué pour tous ; changé ensuite (liste des robots relue) : suivi", async () => {
     const brush = entity("sensor.robot_main_brush_left", "25", { unit_of_measurement: "%", friendly_name: "Robot brosse" });
-    const { el, entry_id, callWS } = await mount("dc-care-card", [brush], {
-      sensors: { main_brush_left: "sensor.robot_main_brush_left" },
-      threshold: () => ({ settings: { consumable_threshold: threshold } }),
-    });
-    expect(callWS).toHaveBeenCalledWith({ type: "dreame_control/settings/get", entry_id });
+    const { el } = await mount("dc-care-card", [brush], { admin: false, sensors: { main_brush_left: "sensor.robot_main_brush_left" }, threshold: 30 });
     expect(rows(el).map((r) => r.textContent!.trim())).toEqual(["Brosse · 25 %"]);
-    threshold = 20;
-    // Changement pour un autre appareil : ignoré.
-    forgetWearThreshold("autre");
-    await settle(el);
-    expect(rows(el).map((r) => r.textContent!.trim())).toEqual(["Brosse · 25 %"]);
-    forgetWearThreshold(entry_id);
+    el.device = { ...(el.device as object), wear_threshold: 20 };
     await settle(el);
     expect(rows(el).map((r) => r.textContent!.trim())).toEqual([fr("all_good")]);
-  });
-
-  it("retirée de la page : n'écoute plus les changements de seuil", async () => {
-    const remove = vi.spyOn(window, "removeEventListener");
-    const { el } = await mount("dc-care-card", []);
-    el.remove();
-    expect(remove).toHaveBeenCalledWith("dc-wear-threshold-changed", expect.any(Function));
-    remove.mockRestore();
   });
 });
 
@@ -198,9 +176,9 @@ describe("carte État", () => {
   it("progression : pourcentage, surface restante, barre, pièces terminées / en cours / à faire", async () => {
     const progress: CleaningProgress = {
       rooms: [
-        { id: 1, name: "Salon", area: 20, state: "done" },
-        { id: 2, name: "Cuisine", area: 10, state: "current" },
-        { id: 3, name: "Chambre", area: 12, state: "todo" },
+        { id: 1, name: "Salon", state: "done" },
+        { id: 2, name: "Cuisine", state: "current" },
+        { id: 3, name: "Chambre", state: "todo" },
       ],
       total: 42,
       cleaned: 17.6,

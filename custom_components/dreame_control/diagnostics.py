@@ -13,21 +13,20 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
 from .dreame import (
     DreameVacuumAutoSwitchProperty,
     DreameVacuumProperty,
     DreameVacuumStrAIProperty,
 )
 
-try:
-    from homeassistant.helpers.device_registry import DeviceEntry
-except ImportError:
-    DeviceEntry = Any
-
 EXCLUDED_KEYS = [
+    "CURRENT_CITY",
+    "MAP_LIST",
+    "RECOVERY_MAP_LIST",
+    "SABBATH_CITY_CODE",
     "SERIAL_NUMBER",
     "WIFI_MAP",
     "MATTER_QR_CODE",
@@ -39,6 +38,7 @@ EXCLUDED_KEYS = [
     "host",
     "last_updated_time",
     "mac",
+    "obj_name",
     "object_name",
     "password",
     "token",
@@ -115,15 +115,7 @@ def _entities(hass: HomeAssistant, entry: ConfigEntry, device: Any, device_id: s
     status_type = type(status)
     component = (hass.data.get("entity_components") or {}).get(Platform.VACUUM)
     registry = er.async_get(hass)
-    entries_for_config_entry = getattr(er, "async_entries_for_config_entry", None)
-    if entries_for_config_entry is not None:
-        registry_entries = entries_for_config_entry(registry, entry.entry_id)
-    else:
-        registry_entries = [
-            registry_entry
-            for registry_entry in registry.entities.values()
-            if registry_entry.config_entry_id == entry.entry_id
-        ]
+    registry_entries = er.async_entries_for_config_entry(registry, entry.entry_id)
     vacuum: dict[str, Any] = {}
     disabled: list[str] = []
     availability: dict[str, bool] = {}
@@ -211,7 +203,7 @@ def _properties(device: Any) -> dict[str, Any] | None:
         did_value = did.value if isinstance(did, Enum) else did
         if did_value not in requested or did_value == DreameVacuumProperty.CLEANING_PROGRESS_INFO.value:
             continue
-        if isinstance(value, str) and any(key in value for key in ('"object_name"', '"mapobj"', *packed)):
+        if isinstance(value, str) and any(key in value for key in ('"object_name"', '"obj_name"', '"mapobj"', *packed)):
             continue
         if isinstance(did_value, int):
             properties[names.get(did_value, f"UNKNOWN_{did_value}")] = value
@@ -251,7 +243,7 @@ def _map_payloads(device: Any) -> dict[str, Any] | None:
                 raise ValueError("get_map_for_render returned no data")
             for attribute in EXCLUDED_MAP_KEYS:
                 setattr(render_data, attribute, None)
-            encoded = DreameVacuumMapRenderer.get_data(render_data, device.capability, 0, False)
+            encoded = DreameVacuumMapRenderer.get_data(render_data, device.capability, 0)
         except Exception as ex:
             return _failure(ex)
         encoded_by_path[path] = encoded
@@ -335,7 +327,7 @@ def _section(builder: Any, *args: Any) -> Any:
 
 
 async def _async_diagnostics(hass: HomeAssistant, entry: ConfigEntry, device_id: str | None = None) -> dict[str, Any]:
-    coordinator = (hass.data.get(DOMAIN) or {}).get(entry.entry_id)
+    coordinator = getattr(entry, "runtime_data", None)  # Absent when the robot was never reached
     device = _get(coordinator, "device")
     try:
         map_data = await hass.async_add_executor_job(_map_payloads, device)

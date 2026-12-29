@@ -200,8 +200,8 @@ def test_readme_stays_in_its_language(name, lang):
 def test_documented_actions_are_the_real_ones(name):
     registered = re.findall(r'async_register_entity_service\(\s*"(\w+)"', (PACKAGE / "vacuum.py").read_text(encoding="utf-8"))
     described = yaml.safe_load((PACKAGE / "services.yaml").read_text(encoding="utf-8"))
-    # Zones basses : action enregistrée, mais que le pilote refuse toujours.
-    actions = {*registered, *described} - {"vacuum_set_low_lying_area"}
+    # « update » : caméras de carte (camera.py), comme `homeassistant.update_entity`.
+    actions = {*registered, *described} - {"update"}
     assert set(re.findall(r"`(?:dreame_control\.)?(vacuum_\w+)`", _read(name))) == actions
 
 

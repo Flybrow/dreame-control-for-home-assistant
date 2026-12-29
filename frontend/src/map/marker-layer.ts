@@ -11,7 +11,7 @@ import type { MapModel, Obstacle, Pose } from "./model";
 export type RoomStates = ReadonlyMap<number, "done" | "current" | "todo">;
 
 /** Projection mm → px dans le composant (plan à plat). */
-export type Project = (x: number, y: number) => [number, number];
+type Project = (x: number, y: number) => [number, number];
 
 export interface LabelsCtx {
   model: MapModel;

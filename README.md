@@ -234,6 +234,6 @@ A fictional home, the one in the [live demo](https://flybrow.github.io/dreame-co
 
 <p align="center"><sub>
 Robot driver: <a href="https://github.com/Tasshack/dreame-vacuum">Tasshack/dreame-vacuum</a> (MIT licence), without the paid <i>Dreame Vacuum Card</i>. Interface: <a href="https://lit.dev">Lit</a> and <a href="https://pictogrammers.com">Material Design Icons</a>.<br>
-The driver includes fonts, icons and map images from the Dreame app, which remain the property of their authors (<a href="https://github.com/Flybrow/dreame-control-for-home-assistant/blob/main/THIRD_PARTY_NOTICES">notices</a>).<br>
+The driver includes the Roboto and Noto Sans fonts, and icons and map images from the Dreame app, which remain the property of their authors (<a href="https://github.com/Flybrow/dreame-control-for-home-assistant/blob/main/THIRD_PARTY_NOTICES">notices</a>).<br>
 Independent project, neither affiliated with Dreame Technology nor endorsed by it.
 </sub></p>

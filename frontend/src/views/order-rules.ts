@@ -1,7 +1,7 @@
 // Ordre de nettoyage des pièces : choix par touches successives, puis envoi de la liste
 // complète au robot (service vacuum_set_cleaning_sequence de l'intégration).
 
-export interface OrderedRoom {
+interface OrderedRoom {
   id: number;
   /** Rang enregistré sur le robot ; 0 = aucun. */
   order: number;

@@ -101,7 +101,7 @@ const parseWith = (config: Record<string, any>, foreign?: ForeignParts): SimpleS
       continue;
     }
     if (!isExtraTriggerId(tr.id) && (tr.trigger ?? tr.platform) === "time") {
-      // Heure désactivée dans HA : l'éditeur la montrerait active (et l'agenda annoncerait un départ).
+      // Heure désactivée dans HA : l'éditeur la montrerait active.
       if (tr.enabled === false) return undefined;
       const at: unknown[] = Array.isArray(tr.at) ? tr.at : [tr.at];
       if (timeTrigger || !at.length || !at.every((t) => typeof t === "string" && /^\d{2}:\d{2}(:\d{2})?$/.test(t))) return undefined;
@@ -270,9 +270,3 @@ const mapOfCondition = (c: Record<string, any>): number | undefined => {
   const match = MAP_TEMPLATE.exec(String(c.value_template ?? ""));
   return match ? Number(match[1]) : undefined;
 };
-
-/** Étage comparé dans le modèle de la condition de carte (`… | int(-1) == 3`), pour l'agenda. */
-export function mapOfTemplate(template: unknown): number | undefined {
-  const match = /==\s*(\d+)/.exec(String(template ?? ""));
-  return match ? Number(match[1]) : undefined;
-}

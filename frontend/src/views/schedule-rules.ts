@@ -42,23 +42,7 @@ const offOf = (raw: Record<string, any>): Disabled | undefined =>
 const ENTITY_ID = /^[a-z_]+\.[a-z0-9_]+$/;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-export const isEntityId = (v: unknown): v is string => typeof v === "string" && ENTITY_ID.test(v);
-
-export const newTrigger = (kind: ExtraTrigger["kind"]): ExtraTrigger =>
-  kind === "away" ? { kind, minutes: 10 } : { kind, entity: "", to: "", minutes: 0 };
-
-export const newCondition = (kind: ExtraCondition["kind"]): ExtraCondition => {
-  switch (kind) {
-    case "state":
-      return { kind, entity: "", state: "", not: false };
-    case "numeric":
-      return { kind, entity: "", above: null, below: null };
-    case "time":
-      return { kind, after: "08:00", before: "20:00" };
-    default:
-      return { kind, entity: "" };
-  }
-};
+const isEntityId = (v: unknown): v is string => typeof v === "string" && ENTITY_ID.test(v);
 
 /** Élément complet (enregistrable). */
 export const triggerValid = (t: ExtraTrigger): boolean =>

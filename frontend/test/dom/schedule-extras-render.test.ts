@@ -8,8 +8,9 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { HassEntity } from "../../src/ha-types";
 import { loadLanguage } from "../../src/i18n";
 import { renderCondition, renderEntityLists, renderTrigger, type ExtrasContext } from "../../src/views/schedule-extras";
-import { newCondition, newTrigger, type ExtraCondition, type ExtraTrigger } from "../../src/views/schedule-rules";
+import type { ExtraCondition, ExtraTrigger } from "../../src/views/schedule-rules";
 import { FR, entity, fakeHass, fr } from "./fake-hass";
+import { newCondition, newTrigger } from "./schedule-drafts";
 
 const STATES = [
   entity("light.salon", "off", { friendly_name: "Lampe salon" }),

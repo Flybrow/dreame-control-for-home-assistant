@@ -30,9 +30,9 @@ def test_every_action_goes_through_guarded_with_its_own_name():
 def test_admin_list_names_real_actions_and_keeps_everyday_ones_open():
     registered = set(_registrations())
     assert ADMIN_SERVICES <= registered, ADMIN_SERVICES - registered
-    for everyday in ("vacuum_clean_segment", "vacuum_clean_zone", "vacuum_clean_spot", "vacuum_goto", "vacuum_select_map", "vacuum_set_obstacle_ignore"):
+    for everyday in ("vacuum_clean_segment", "vacuum_clean_zone", "vacuum_clean_spot", "vacuum_goto", "vacuum_select_map"):
         assert everyday not in ADMIN_SERVICES
-    for destructive in ("vacuum_delete_map", "vacuum_restore_map", "vacuum_merge_segments", "vacuum_set_restricted_zone", "vacuum_set_property", "vacuum_call_action", "vacuum_rename_segment", "vacuum_set_segment_type"):
+    for destructive in ("vacuum_delete_map", "vacuum_restore_map", "vacuum_merge_segments", "vacuum_set_restricted_zone", "vacuum_set_obstacle_ignore", "vacuum_set_property", "vacuum_call_action", "vacuum_rename_segment", "vacuum_set_segment_type"):
         assert destructive in ADMIN_SERVICES
 
 
@@ -46,11 +46,10 @@ async def test_the_map_to_delete_is_never_guessed(hass):
 
     schemas = {}
     platform = SimpleNamespace(async_register_entity_service=lambda name, schema, *_, **__: schemas.update({name: schema}))
-    hass.data["dreame_control"] = {"entry": SimpleNamespace()}
     token = entity_platform.current_platform.set(platform)
     try:
         with patch.object(vacuum.DreameVacuum, "__init__", lambda *_: None):
-            await vacuum.async_setup_entry(hass, SimpleNamespace(entry_id="entry"), lambda *_: None)
+            await vacuum.async_setup_entry(hass, SimpleNamespace(runtime_data=None), lambda *_: None)
     finally:
         entity_platform.current_platform.reset(token)
     schema = vol.Schema(schemas["vacuum_delete_map"])
@@ -204,7 +203,6 @@ EVERYDAY_SERVICES = frozenset(
         "vacuum_set_custom_carpet_cleaning",
         "vacuum_set_custom_cleaning",
         "vacuum_set_mop_type",
-        "vacuum_set_obstacle_ignore",
         "vacuum_start_shortcut",
     }
 )

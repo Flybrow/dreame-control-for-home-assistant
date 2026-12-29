@@ -149,19 +149,11 @@ DREAME_STRINGS: Final = (
     'cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c',
     'mqtt',
     'app.mt.',
-    '223.6.6.6',
-    'name',
-    'ak',
-    '/resolve',
-    '161825',
-    '1618250bea6ac1a5814f3b862be45fa9131517',
-    'key',
-    '161825_28929711599350784',
-    'ts',
-    'uid',
-    'Answer',
 )
 
+# Autorité privée des serveurs MQTT de Dreame, celle que contient l'appli. Autosignée (1969-2969) :
+# malgré son nom, ce n'est pas celle de GlobalSign. Elle ne sert que pour ces serveurs, dont le
+# certificat doit en plus porter le nom (_private_ca_names_server).
 DREAME_CLIENT_ROOT_CA: Final = b"""-----BEGIN CERTIFICATE-----
 MIIDDzCCAfegAwIBAgIJAPvMK3fFXUEgMA0GCSqGSIb3DQEBCwUAMB0xGzAZBgNV
 BAMMEkdsb2JhbFNpZ24gUm9vdCBDQTAgFw02OTEyMzExNjAwMDBaGA8yOTY5MDUw
@@ -348,8 +340,8 @@ class DreameVacuumDreameHomeCloudProtocol:
                 if scheme in (0x0804, 0x0805, 0x0806):
                     h = {0x0804: hashes.SHA256, 0x0805: hashes.SHA384, 0x0806: hashes.SHA512}[scheme]()
                     key.verify(signature, data, padding.PSS(padding.MGF1(h), h.digest_size), h)
-                elif scheme in (0x0201, 0x0401, 0x0501, 0x0601):
-                    h = {2: hashes.SHA1, 4: hashes.SHA256, 5: hashes.SHA384, 6: hashes.SHA512}[scheme >> 8]()
+                elif scheme in (0x0401, 0x0501, 0x0601):
+                    h = {4: hashes.SHA256, 5: hashes.SHA384, 6: hashes.SHA512}[scheme >> 8]()
                     key.verify(signature, data, padding.PKCS1v15(), h)
                 elif scheme in (0x0403, 0x0503):
                     key.verify(signature, data, ec.ECDSA(hashes.SHA256() if scheme == 0x0403 else hashes.SHA384()))
@@ -834,24 +826,29 @@ class DreameVacuumDreameHomeCloudProtocol:
             return len(self._appbuf)
 
     class DreameClient(Client):
-        def _create_socket_connection(self):
-            def connect(address):
-                return DreameVacuumDreameHomeCloudProtocol.DreameTLSSocket(
-                    address,
-                    int(self._port),
-                    self._host,
-                    getattr(self, "_connect_timeout", 15) or 15,
-                    self._userdata._strings,
-                    private_ca=True,
-                ).connect()
+        closing = False
 
-            resolved = getattr(self, "_resolved_ip", None)
-            if resolved:
-                try:
-                    return connect(resolved)
-                except OSError as ex:
-                    _LOGGER.debug("Device client: no answer from %s (%s), using the system DNS", resolved, ex)
-            return connect(self._host)
+        def close(self):
+            """Leave the server; a connection in progress is not waited for."""
+            self.closing = True
+            self.disconnect()
+            stop = Thread(target=self.loop_stop, daemon=True)
+            stop.start()
+            stop.join(2)
+
+        def _create_socket_connection(self):
+            sock = DreameVacuumDreameHomeCloudProtocol.DreameTLSSocket(
+                self._host,
+                int(self._port),
+                self._host,
+                getattr(self, "_connect_timeout", 15) or 15,
+                self._userdata._strings,
+                private_ca=True,
+            ).connect()
+            if self.closing:
+                sock.close()
+                raise ConnectionError("disconnected meanwhile")
+            return sock
 
         def _packet_queue(self, command, packet, *args, **kwargs):
             if command == 0x10:
@@ -1219,6 +1216,12 @@ class DreameVacuumDreameHomeCloudProtocol:
             self._client_queue.task_done()
 
     @staticmethod
+    def _on_client_socket_open(client, self, sock):
+        """Appelé avant l'envoi des identifiants : uniquement à travers TLS."""
+        if not isinstance(sock, DreameVacuumDreameHomeCloudProtocol.DreameTLSSocket):
+            raise ConnectionError("Device client: refusing to send credentials without TLS")
+
+    @staticmethod
     def _on_client_connect(client, self, flags, rc):
         self._client_connecting = False
         self._reconnect_timer_cancel()
@@ -1243,7 +1246,7 @@ class DreameVacuumDreameHomeCloudProtocol:
             if self._client_connected:
                 if not self._client_connecting:
                     self._client_connecting = True
-                    _LOGGER.info("Device Client disconnected (%s) Reconnecting...", rc)
+                    _LOGGER.debug("Device Client disconnected (%s) Reconnecting...", rc)
                 self._reconnect_timer_cancel()
                 if self._reconnect_timer is None:
                     self._reconnect_timer = RestartableTimer()
@@ -1259,7 +1262,7 @@ class DreameVacuumDreameHomeCloudProtocol:
         else:
             if not self._client_connected:
                 self._client_connected = True
-                _LOGGER.info("Connected to the device client")
+                _LOGGER.debug("Connected to the device client")
             if self._connected_callback:
                 self._client_queue.put((self._connected_callback, None))
 
@@ -1299,7 +1302,7 @@ class DreameVacuumDreameHomeCloudProtocol:
                     self._message_callback = message_callback
                     self._connected_callback = connected_callback
                     if self._client is None:
-                        _LOGGER.info("Connecting to the device client")
+                        _LOGGER.debug("Connecting to the device client")
                         if self._client_thread is None:
                             self._client_thread = Thread(target=self._client_task, daemon=True)
                             self._client_thread.start()
@@ -1307,19 +1310,15 @@ class DreameVacuumDreameHomeCloudProtocol:
                         try:
                             host = self._host.split(":")
                             key = f"{self._strings[47]}{self._s(self._did, self._strings[90] + self._vs)}"
-                            if paho.mqtt.__version__[0] > "1":
-                                self._client = self.DreameClient(
-                                        paho.mqtt.client.CallbackAPIVersion.VERSION1,
-                                        key,
-                                    clean_session=True,
-                                    userdata=self,
-                                )
-                            else:
-                                self._client = self.DreameClient(
-                                    key,
-                                    clean_session=True,
-                                    userdata=self,
-                                )
+                            self._client = self.DreameClient(
+                                paho.mqtt.client.CallbackAPIVersion.VERSION1,
+                                key,
+                                clean_session=True,
+                                userdata=self,
+                            )
+                            self._client.on_socket_open = (
+                                DreameVacuumDreameHomeCloudProtocol._on_client_socket_open
+                            )
                             self._client.on_connect = DreameVacuumDreameHomeCloudProtocol._on_client_connect
                             self._client.on_disconnect = DreameVacuumDreameHomeCloudProtocol._on_client_disconnect
                             self._client.on_message = DreameVacuumDreameHomeCloudProtocol._on_client_message
@@ -1332,33 +1331,12 @@ class DreameVacuumDreameHomeCloudProtocol:
                             host_name = f"{self._strings[91]}{self._region or self._country}{self._strings[0]}"
                             if _set_by_local_dns(host[0]):
                                 host_name = host[0]
-                            resolved_ip = None
-                            s = self._strings
-                            try:
-                                response = not _set_by_local_dns(host_name) and requests.get(
-                                    f"https://{s[92]}{s[95]}",
-                                    params={
-                                        s[100]: (ts := int(time.time())),
-                                        s[93]: host_name,
-                                        "type": "1",
-                                        s[101]: s[96],
-                                        s[94]: s[99],
-                                        s[98]: hashlib.sha256(f"{s[97]}{ts}{host_name}{s[99]}".encode()).hexdigest(),
-                                    },
-                                    timeout=3,
-                                )
-                                if response and response.status_code == 200:
-                                    for answer in reversed(response.json().get(s[102], [])):
-                                        if answer.get("type") == 1:
-                                            resolved_ip = answer["data"]
-                                            break
-                            except Exception:
-                                pass
-                            self._client._resolved_ip = resolved_ip
                             self._client.connect(host_name, port=int(host[1]), keepalive=60)
                             self._client.loop_start()
                         except Exception as ex:
-                            _LOGGER.error("Connecting to the device client failed: %s", ex)
+                            ## Not an error when the robot was left meanwhile
+                            level = logging.ERROR if self._logged_in else logging.DEBUG
+                            _LOGGER.log(level, "Connecting to the device client failed: %s", ex)
                             # Retry with a new client only if MQTT connected before, never on the first connect
                             if self._client_established:
                                 self._client = None
@@ -1838,10 +1816,9 @@ class DreameVacuumDreameHomeCloudProtocol:
         self._auth_failed = False
         if self._reconnect_timer is not None:
             self._reconnect_timer.stop()
-        if self._client is not None:
-            self._client.disconnect()
-            self._client.loop_stop()
-            self._client = None
+        client, self._client = self._client, None
+        if client is not None:
+            client.close()
             self._client_connected = False
             self._client_connecting = False
         if self._thread:
@@ -1892,7 +1869,7 @@ class DreameVacuumMiHomeCloudProtocol:
                 self._pass_token = data[4]
 
         self._useragent = f"Android-7.1.1-1.0.0-ONEPLUS A3010-136-{self._client_id} APP/xiaomi.smarthome APPV/62830"
-        self._locale = locale.getdefaultlocale()[0]
+        self._locale = locale.getlocale()[0]
         self._v3 = False
         self.verification_url = None
         self.verification_dest = None
@@ -2351,7 +2328,7 @@ class DreameVacuumMiHomeCloudProtocol:
                 timeout=10,
             )
             if response is None:
-                _LOGGER.error(f"2FA failed: identity/list endpoint failed!")
+                _LOGGER.error("2FA failed: identity/list endpoint failed!")
                 return False
             elif response.status_code != 200:
                 _LOGGER.error(f"2FA failed: identity/list endpoint returned HTTP {response.status_code}!")
@@ -2500,8 +2477,8 @@ class DreameVacuumMiHomeCloudProtocol:
                 return False
 
             response = session.get(location_url, headers=headers, allow_redirects=True, timeout=10)
-            if response is None or response.status_code != 200:
-                _LOGGER.error(f"2FA failed: Final STS connection failed!")
+            if response is None:
+                _LOGGER.error("2FA failed: Final STS connection failed!")
                 return False
             elif response.status_code != 200:
                 _LOGGER.error(f"2FA failed: Final STS connection returned HTTP {response.status_code}!")
@@ -2559,7 +2536,7 @@ class DreameVacuumMiHomeCloudProtocol:
         _LOGGER.debug("Get file url result: %s = %s", object_name, api_response)
         if api_response is None or not api_response.get("result") or "url" not in api_response["result"]:
             if api_response and api_response.get("code") == -8 and self._v3:
-                _LOGGER.info("get_file_url fallback to V2")
+                _LOGGER.debug("get_file_url fallback to V2")
                 self._v3 = False
                 return self.get_file_url(object_name)
             return None
@@ -2574,7 +2551,7 @@ class DreameVacuumMiHomeCloudProtocol:
         _LOGGER.debug("Get interim file url result: %s = %s", object_name, api_response)
         if api_response is None or not api_response.get("result") or "url" not in api_response["result"]:
             if api_response and api_response.get("code") == -8 and self._v3:
-                _LOGGER.info("get_interim_file_url fallback to V2")
+                _LOGGER.debug("get_interim_file_url fallback to V2")
                 self._v3 = False
                 return self.get_interim_file_url(object_name)
             return None
@@ -2826,19 +2803,6 @@ class DreameVacuumMiHomeCloudProtocol:
         part2 = int(millis / 60000)
         b += part2.to_bytes(((part2.bit_length() + 7) // 8), "big")
         return base64.b64encode(b).decode("utf-8")
-
-    @staticmethod
-    def generate_signature(url, signed_nonce: str, nonce: str, params: Dict[str, str]) -> str:
-        signature_params = [url.split("com")[1], signed_nonce, nonce]
-        for k, v in params.items():
-            signature_params.append(f"{k}={v}")
-        signature_string = "&".join(signature_params)
-        signature = hmac.new(
-            base64.b64decode(signed_nonce),
-            msg=signature_string.encode(),
-            digestmod=hashlib.sha256,
-        )
-        return base64.b64encode(signature.digest()).decode()
 
     @staticmethod
     def generate_enc_signature(url, method: str, signed_nonce: str, params: Dict[str, str]) -> str:

@@ -16,14 +16,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN
 
 from .coordinator import DreameVacuumDataUpdateCoordinator
 from .entity import DreameVacuumEntity, DreameVacuumEntityDescription, remove_entities
 from .dreame import ATTR_TYPE, ATTR_CODE, ATTR_ITEMS, DreameVacuumProperty
-
-
-PROBLEM_DEVICE_CLASS = getattr(BinarySensorDeviceClass, "PROBLEM", None)
 
 
 @dataclass
@@ -72,7 +68,7 @@ BINARY_SENSORS: tuple[BinarySensorEntityDescription, ...] = (
     DreameVacuumBinarySensorEntityDescription(
         key="problem",
         icon_fn=lambda value, device: "mdi:alert-circle-outline" if value else "mdi:check-circle-outline",
-        device_class=PROBLEM_DEVICE_CLASS,
+        device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda value, entity: entity.device.status.problem,
         attrs_fn=lambda entity: {
@@ -83,7 +79,7 @@ BINARY_SENSORS: tuple[BinarySensorEntityDescription, ...] = (
     DreameVacuumBinarySensorEntityDescription(
         key="maintenance",
         icon_fn=lambda value, device: "mdi:wrench-clock" if value else "mdi:wrench-check",
-        device_class=PROBLEM_DEVICE_CLASS,
+        device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda value, entity: bool(entity.coordinator.maintenance_items),
         attrs_fn=lambda entity: {ATTR_ITEMS: entity.coordinator.maintenance_items},
@@ -97,7 +93,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up Dreame Vacuum Binary Sensor based on a config entry."""
-    coordinator: DreameVacuumDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator: DreameVacuumDataUpdateCoordinator = entry.runtime_data
 
     remove_entities(hass, entry, coordinator, "binary_sensor", BINARY_SENSORS)
     async_add_entities(

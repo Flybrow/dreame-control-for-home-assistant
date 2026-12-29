@@ -1,6 +1,7 @@
 // Mise en forme commune : dates dans le fuseau choisi dans le profil HA,
 // durées selon l'unité réelle du capteur, seuil d'usure des consommables.
 
+import type { DeviceInfo } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { ALL_DAYS } from "./days";
 
@@ -89,8 +90,8 @@ export const durationMinutes = (state?: HassEntity): number | undefined => {
   return value * (MINUTES[String(state.attributes.unit_of_measurement ?? "min")] ?? 1);
 };
 
-/** Seuil d'usure (%) à partir duquel un consommable est signalé (même défaut que les notifications). */
-export const WEAR_THRESHOLD = 10;
+/** Seuil d'usure (%) à partir duquel un consommable est signalé : celui des notifications (10 % par défaut). */
+export const wearThreshold = (device?: DeviceInfo): number => device?.wear_threshold ?? 10;
 
 /**
  * Fuseau de Home Assistant s'il diffère de celui du navigateur (sinon undefined) : les

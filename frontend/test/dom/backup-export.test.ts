@@ -259,7 +259,10 @@ describe("sauvegarde : import, échecs", () => {
     const restore = async (opts: Parameters<typeof mount>[0]) => {
       const { el, callApi, hass } = await mount(opts);
       callApi.mockImplementation(async (method: string, _path: string, data?: Record<string, unknown>) => {
-        if (method === "GET") return completed;
+        if (method === "GET") {
+          if (opts?.automation === false) throw { status_code: 404 };
+          return completed;
+        }
         hass.states["automation.matin"] = entity("automation.matin", "on", { id: data!.id, friendly_name: "Matin" });
         return null;
       });

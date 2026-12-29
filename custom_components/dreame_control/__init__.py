@@ -2,36 +2,19 @@
 
 from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
-import logging
-import warnings
-from importlib import import_module
 from .const import DOMAIN
 
-## Dynamically load frontend.py so that it can be easily stripped
-try:
-    frontend = import_module(f"{__package__}.frontend")
-except ModuleNotFoundError as ex:
-    if ex.name != f"{__package__}.frontend":
-        raise
-    frontend = None
-
-warnings.filterwarnings("ignore", category=Warning, module="miio")
-
-## Info logs during init are needed for debugging, suppress the HA warning instead of logging less
-logging.getLogger("homeassistant.util.logging").addFilter(
-    lambda record: not (
-        isinstance(record.args, tuple)
-        and record.args
-        and "logging too frequently" in str(record.msg)
-        and str(record.args[0]).startswith(__package__)
-    )
-)
-
 from .coordinator import DreameVacuumDataUpdateCoordinator
+from .control import (
+    async_remove_entry_control,
+    async_setup_control,
+    async_setup_entry_control,
+    async_unload_entry_control,
+)
 
 PLATFORMS = (
     Platform.VACUUM,
@@ -51,11 +34,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Set up the Dreame Vacuum integration."""
-    from .control import async_setup_control
-
     await async_setup_control(hass)
-    if frontend is not None and hass.config_entries.async_entries(DOMAIN):
-        await frontend.setup(hass)
     return True
 
 
@@ -66,14 +45,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     await coordinator.async_config_entry_first_refresh()
 
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    entry.runtime_data = coordinator
+    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, coordinator.async_stop))
 
     # Set up all platforms for this device/entry.
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     entry.async_on_unload(entry.add_update_listener(update_listener))
-
-    from .control import async_setup_entry_control
 
     await async_setup_entry_control(hass, entry)
 
@@ -83,31 +61,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload Dreame Vacuum config entry."""
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        from .control import async_unload_entry_control
-
         async_unload_entry_control(hass, entry)
-        coordinator: DreameVacuumDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
-        if coordinator._unsub_dispatcher:
-            coordinator._unsub_dispatcher()
-            coordinator._unsub_dispatcher = None
-        coordinator._device.listen(None)
-        coordinator._device.listen_error(None)
-        try:
-            await hass.async_add_executor_job(coordinator._device.disconnect)
-        finally:
-            coordinator._device = None
-            hass.data[DOMAIN].pop(entry.entry_id, None)
+        await entry.runtime_data.async_shutdown()
 
     return unload_ok
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Handle removal of a Dreame Vacuum config entry."""
-    from .control import async_remove_entry_control
-
     await async_remove_entry_control(hass, entry)
-    if frontend is not None:
-        await frontend.remove(hass, entry)
 
 
 async def update_listener(hass: HomeAssistant, config_entry: ConfigEntry) -> None:

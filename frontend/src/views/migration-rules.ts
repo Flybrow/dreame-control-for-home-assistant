@@ -2,10 +2,9 @@
 // d'entités Dreame Control (renommés par la bascule), les actions dreame_vacuum.* ou
 // l'appareil Dreame Vacuum (supprimé). Sans interface : testé à part.
 
-export interface Rename {
-  from: string;
-  to: string;
-}
+import type { Rename } from "../api";
+import { readStored, removeStored, writeStored } from "../browser-storage";
+import { isOwnId } from "./automation-model";
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -64,11 +63,6 @@ export interface MigrationContext {
   services: ReadonlySet<string>;
   source?: { deviceIds: ReadonlySet<string>; registryIds: ReadonlySet<string>; otherRobots?: boolean } | "unknown";
 }
-
-const asContext = (ctx: MigrationContext | readonly Rename[]): MigrationContext =>
-  Array.isArray(ctx)
-    ? { renames: ctx as readonly Rename[], robotEntities: new Set(), services: new Set() }
-    : (ctx as MigrationContext);
 
 const SOURCE_ACTION = /^dreame_vacuum\.([a-z0-9_]+)$/;
 /** Cibles qu'on ne sait pas rattacher au robot (pièce, étage, étiquette, appareil). */
@@ -134,12 +128,11 @@ const migrateEventType = (obj: Record<string, any>, ctx: MigrationContext): stri
 
 /**
  * Configuration après la bascule : identifiants renommés, actions `dreame_vacuum.*` du robot
- * réécrites, déclencheurs d'événements `dreame_vacuum_*` du robot réécrits. `manual` : il reste quelque chose que la bascule ne sait pas corriger (action
- * dreame_vacuum non reprise, appareil ou entité Dreame Vacuum désignés par leur identifiant
- * de registre).
+ * réécrites, déclencheurs d'événements `dreame_vacuum_*` du robot réécrits. `manual` : il reste
+ * quelque chose que la bascule ne sait pas corriger (action dreame_vacuum non reprise, appareil
+ * ou entité Dreame Vacuum désignés par leur identifiant de registre).
  */
-export const migrateConfig = <T>(original: T, context: MigrationContext | readonly Rename[]): { config: T; changed: boolean; manual: boolean } => {
-  const ctx = asContext(context);
+export const migrateConfig = <T>(original: T, ctx: MigrationContext): { config: T; changed: boolean; manual: boolean } => {
   const retargeted = retargetConfig(original, ctx.renames);
   let changed = retargeted.changed;
   let manual = false;
@@ -183,22 +176,14 @@ export interface AutomationRef {
   name: string;
   config?: Record<string, any>;
 }
+type OwnSchedule = AutomationRef & { id: string };
 
 /**
- * Programmation créée par Dreame Control (Planning) : identifiant « dreame_control_… » ou
- * repères « dc: ». Seules celles-là sont réécrites par la bascule ; les automatisations de
- * l'utilisateur ne sont jamais modifiées (il les adapte lui-même, changements listés).
+ * Programmation créée par Dreame Control (Planning), reconnue à son identifiant et à lui seul :
+ * les repères « dc: » suivent les étapes copiées dans une automatisation de l'utilisateur. Seules
+ * les nôtres sont réécrites par la bascule ; il adapte lui-même les siennes (changements listés).
  */
-export const isOwnSchedule = (automation: AutomationRef): boolean => {
-  if (typeof automation.id === "string" && automation.id.startsWith("dreame_control_")) return true;
-  const marked = (value: unknown): boolean =>
-    Array.isArray(value)
-      ? value.some(marked)
-      : !!value &&
-        typeof value === "object" &&
-        Object.entries(value).some(([k, v]) => ((k === "alias" || k === "id") && typeof v === "string" && v.startsWith("dc:")) || marked(v));
-  return marked(automation.config);
-};
+const isOwnSchedule = (automation: AutomationRef): automation is OwnSchedule => isOwnId(automation.id);
 
 /** Changements à faire à la main : chaque texte remplacé par la bascule, « ancien → nouveau ». */
 const changesOf = (before: unknown, after: unknown, out: Set<string> = new Set()): Set<string> => {
@@ -214,22 +199,21 @@ const changesOf = (before: unknown, after: unknown, out: Set<string> = new Set()
 
 /**
  * Automatisations touchées par la bascule :
- * - `editable` : programmations de Dreame Control (avec identifiant d'éditeur), réécrites ;
+ * - `editable` : programmations de Dreame Control, réécrites ;
  * - `todo` : automatisations de l'utilisateur, jamais réécrites, avec les changements à faire ;
- * - `manual` : à vérifier à la main (YAML sans identifiant, ou ce que la bascule ne sait pas
- *   corriger). Une automatisation peut être dans `manual` et dans l'une des deux autres.
+ * - `manual` : à vérifier à la main (ce que la bascule ne sait pas corriger). Une automatisation
+ *   peut être dans `manual` et dans l'une des deux autres.
  */
-export const affectedAutomations = <A extends AutomationRef>(automations: readonly A[], context: MigrationContext | readonly Rename[]) => {
-  const editable: Array<{ automation: A; config: Record<string, any> }> = [];
-  const todo: Array<{ automation: A; changes: string[] }> = [];
-  const manual: A[] = [];
+export const affectedAutomations = (automations: readonly AutomationRef[], context: MigrationContext) => {
+  const editable: OwnSchedule[] = [];
+  const todo: Array<{ automation: AutomationRef; changes: string[] }> = [];
+  const manual: AutomationRef[] = [];
   for (const automation of automations) {
     if (!automation.config) continue;
     const { config, changed, manual: rest } = migrateConfig(automation.config, context);
-    const own = isOwnSchedule(automation);
-    if (changed && own && automation.id) editable.push({ automation, config });
-    if (changed && !own) todo.push({ automation, changes: [...changesOf(automation.config, config)] });
-    if (rest || (changed && own && !automation.id)) manual.push(automation);
+    if (changed && isOwnSchedule(automation)) editable.push(automation);
+    else if (changed) todo.push({ automation, changes: [...changesOf(automation.config, config)] });
+    if (rest) manual.push(automation);
   }
   return { editable, todo, manual };
 };
@@ -257,14 +241,14 @@ export const migrationState = (opts: {
  * - « unchanged » : relue, plus rien à réécrire (déjà corrigée) — pas comptée ;
  * - « updated » : réécrite ; « failed » : autre erreur.
  */
-export type RetargetOutcome = "updated" | "unchanged" | "manual" | "failed";
+type RetargetOutcome = "updated" | "unchanged" | "manual" | "failed";
 
 const isNotFound = (err: unknown): boolean => (err as { status_code?: number } | null)?.status_code === 404;
 
 /** Relit l'automatisation, la réécrit si besoin, et dit ce qui s'est passé (sans lever). */
 export const retargetAutomation = async (
   id: string,
-  context: MigrationContext | readonly Rename[],
+  context: MigrationContext,
   api: { get: (id: string) => Promise<Record<string, any>>; save: (id: string, config: Record<string, any>) => Promise<unknown> },
 ): Promise<RetargetOutcome> => {
   let fresh: Record<string, any>;
@@ -297,13 +281,18 @@ export interface RegistryEntity {
   device_id?: string | null;
 }
 
-/** Appareil(s) et identifiants de registre des entités Dreame Vacuum de ce robot. */
+/**
+ * Appareil(s) et identifiants de registre des entités Dreame Vacuum de ce robot. Avec l'appareil,
+ * son ancien identifiant (d'avant Home Assistant 2026.8, partagé avec d'autres intégrations) : plus
+ * aucune entité ne le porte, mais des automatisations peuvent encore le citer.
+ */
 export const sourceRefsOf = (entries: readonly RegistryEntity[], robotDeviceIds: readonly string[]) => {
   const robot = new Set(robotDeviceIds);
-  const own = entries.filter((e) => e.platform === "dreame_vacuum" && !!e.device_id && robot.has(e.device_id));
+  const source = entries.filter((e) => e.platform === "dreame_vacuum" && !!e.device_id);
+  const own = source.filter((e) => robot.has(e.device_id!));
+  const isSource = (id: string) => own.some((e) => e.device_id === id) || !entries.some((e) => e.device_id === id);
   // Un autre robot reste sous Dreame Vacuum : ses événements continueront d'arriver.
-  const otherRobots = entries.some((e) => e.platform === "dreame_vacuum" && !!e.device_id && !robot.has(e.device_id));
-  return { deviceIds: [...new Set(own.map((e) => e.device_id!))], registryIds: own.map((e) => e.id), otherRobots };
+  return { deviceIds: [...robot].filter(isSource), registryIds: own.map((e) => e.id), otherRobots: own.length < source.length };
 };
 
 /**
@@ -311,7 +300,7 @@ export const sourceRefsOf = (entries: readonly RegistryEntity[], robotDeviceIds:
  * bascule, effacée quand tout est corrigé. Si l'onglet se ferme ou la connexion tombe pendant
  * la bascule, la carte la retrouve et propose de terminer la correction.
  */
-export interface PendingFix {
+interface PendingFix {
   renames: Rename[];
   deviceIds: string[];
   registryIds: string[];
@@ -319,21 +308,14 @@ export interface PendingFix {
   otherRobots?: boolean;
 }
 
-type KeyValueStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const fixKey = (entryId: string) => `dreame_control.migration_fix.${entryId}`;
 const isStringList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 
-export const savePendingFix = (store: KeyValueStore | undefined, entryId: string, fix: PendingFix): void => {
-  try {
-    store?.setItem(fixKey(entryId), JSON.stringify(fix));
-  } catch {
-    // Stockage indisponible (navigation privée…) : correction rejouable seulement dans la session.
-  }
-};
+export const savePendingFix = (entryId: string, fix: PendingFix): void => writeStored(fixKey(entryId), JSON.stringify(fix));
 
-export const loadPendingFix = (store: KeyValueStore | undefined, entryId: string): PendingFix | undefined => {
+export const loadPendingFix = (entryId: string): PendingFix | undefined => {
   try {
-    const raw = JSON.parse(store?.getItem(fixKey(entryId)) ?? "null");
+    const raw = JSON.parse(readStored(fixKey(entryId)) ?? "null");
     const renames = raw?.renames;
     if (
       !Array.isArray(renames) ||
@@ -353,13 +335,7 @@ export const loadPendingFix = (store: KeyValueStore | undefined, entryId: string
   }
 };
 
-export const clearPendingFix = (store: KeyValueStore | undefined, entryId: string): void => {
-  try {
-    store?.removeItem(fixKey(entryId));
-  } catch {
-    // Rien à faire.
-  }
-};
+export const clearPendingFix = (entryId: string): void => removeStored(fixKey(entryId));
 
 /**
  * Renommages faits : l'ancien identifiant n'existe plus dans Home Assistant. `existing` :
@@ -376,24 +352,19 @@ export const renamesDone = (renames: readonly Rename[], existing: ReadonlySet<st
  */
 const dismissKey = (entryId: string) => `dreame_control.migration_fix_dismissed.${entryId}`;
 export const repairKeys = (automations: readonly AutomationRef[]): string[] => automations.map((a) => a.id ?? a.name);
-const dismissedKeys = (store: KeyValueStore | undefined, entryId: string): Set<string> => {
+const dismissedKeys = (entryId: string): Set<string> => {
   try {
-    const raw = JSON.parse(store?.getItem(dismissKey(entryId)) ?? "[]");
+    const raw = JSON.parse(readStored(dismissKey(entryId)) ?? "[]");
     return new Set(isStringList(raw) ? raw : []);
   } catch {
     return new Set();
   }
 };
-export const saveDismissedRepair = (store: KeyValueStore | undefined, entryId: string, keys: readonly string[]): void => {
-  try {
-    store?.setItem(dismissKey(entryId), JSON.stringify([...new Set([...dismissedKeys(store, entryId), ...keys])]));
-  } catch {
-    // Stockage indisponible : ignorée pour la session seulement.
-  }
-};
+export const saveDismissedRepair = (entryId: string, keys: readonly string[]): void =>
+  writeStored(dismissKey(entryId), JSON.stringify([...new Set([...dismissedKeys(entryId), ...keys])]));
 /** Toutes ces automatisations ont déjà été ignorées (liste vide : rien à montrer). */
-export const isDismissedRepair = (store: KeyValueStore | undefined, entryId: string, keys: readonly string[]): boolean => {
-  const dismissed = dismissedKeys(store, entryId);
+export const isDismissedRepair = (entryId: string, keys: readonly string[]): boolean => {
+  const dismissed = dismissedKeys(entryId);
   return keys.every((k) => dismissed.has(k));
 };
 

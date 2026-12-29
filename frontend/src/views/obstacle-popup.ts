@@ -1,8 +1,8 @@
 // Fenêtre d'un obstacle touché sur la carte : photo (caméra de carte de l'intégration) et
-// « Ignorer » (fausse détection). Contrôleur de la vue : l'obstacle ouvert reste à la vue
+// « Ignorer » (fausse détection). L'obstacle ouvert reste à la vue
 // (focus, fermeture au changement d'étage ou de robot) ; la fenêtre garde son propre état.
 
-import { html, nothing, type ReactiveController, type ReactiveControllerHost } from "lit";
+import { html, nothing, type ReactiveControllerHost } from "lit";
 import { callDreame, errorText, isAdmin, type DeviceInfo } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import type { StringKey } from "../i18n";
@@ -13,12 +13,12 @@ import { obstacleName } from "./obstacles";
 import { isAvailable } from "./vacuum-actions";
 
 /** Ce que la vue prête à la fenêtre. */
-export interface ObstacleHost extends ReactiveControllerHost {
+interface ObstacleHost extends ReactiveControllerHost {
   readonly hass?: HomeAssistant;
   readonly device?: DeviceInfo;
 }
 
-export interface ObstacleDeps {
+interface ObstacleDeps {
   t(key: StringKey, vars?: Record<string, string | number>): string;
   vacuum(): HassEntity | undefined;
   /** Obstacle ouvert (état de la vue). */
@@ -26,7 +26,7 @@ export interface ObstacleDeps {
   close(): void;
 }
 
-export class ObstaclePopup implements ReactiveController {
+export class ObstaclePopup {
   /** Envoi de « Ignorer » en cours. */
   private _busy = false;
   /** La photo de l'obstacle ouvert n'a pas pu être chargée : message « pas de photo ». */
@@ -38,11 +38,7 @@ export class ObstaclePopup implements ReactiveController {
   constructor(
     private readonly _host: ObstacleHost,
     private readonly _deps: ObstacleDeps,
-  ) {
-    _host.addController(this);
-  }
-
-  hostConnected(): void {}
+  ) {}
 
   /** Obstacle touché : sa fenêtre repart de zéro (photo, erreur). */
   opened(fromPreview: boolean): void {

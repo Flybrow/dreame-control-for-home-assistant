@@ -1,14 +1,14 @@
 """Commandes vocales Assist : « Nettoie la cuisine », « Aspire le salon deux fois »…
-(Zones de nettoyage nommées : assist_zones.py.)
+(Zones de nettoyage nommées : assist_zones.py ; inscription des phrases : assist_setup.py.)
 
 Les phrases sont enregistrées comme déclencheurs du gestionnaire de conversation
-(même mécanisme que le déclencheur « phrase » des automatisations). Les phrases de
-pièces ne reconnaissent que les pièces connues (réenregistrées quand elles changent) :
-les autres phrases restent aux intentions de HA. Les noms de pièces sont comparés
-sans accents ni majuscules ; jusqu'à trois pièces par phrase.
-Seules les pièces de la carte sélectionnée comptent (un autre étage n'est pas
-nettoyable). Démarrer, arrêter et renvoyer à la base ne visent un robot que
-s'il n'y en a qu'un seul.
+(même mécanisme que le déclencheur « phrase » des automatisations) : HA les traite avant
+ses propres intentions et avant l'agent de conversation. Elles ne sont donc inscrites que
+si elles peuvent servir : robot chargé et exposé à Assist (Paramètres → Assistants vocaux) ;
+pièces connues de sa carte sélectionnée (un autre étage n'est pas nettoyable) ; « lance
+l'aspirateur », « arrête », « à la base » seulement s'il est le seul aspirateur exposé. Toute
+autre phrase reste à HA. Les noms de pièces sont comparés sans accents ni majuscules ;
+jusqu'à trois pièces par phrase.
 """
 
 from __future__ import annotations
@@ -16,17 +16,18 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED
-from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE
-from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.components.homeassistant.exposed_entities import async_should_expose
+from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.core import Context, HomeAssistant
 
 from ..const import DOMAIN, LOGGER
-from .devices import loaded_coordinators
+from .devices import loaded_coordinators, vacuum_entity_id
 from .names import norm as _norm
 from .room_names import room_name
 from .ws_util import error_text
+
+# Assistant de HA (réglages « exposé à Assist » des entités).
+ASSISTANT = "conversation"
 
 # Phrases de pièces : générées avec les noms des pièces connues (voir room_sentences). Un
 # emplacement libre ({rooms}) interceptait toute phrase du même début (« nettoie la
@@ -121,25 +122,6 @@ def room_sentences(names: set[str]) -> list[str]:
     return sentences
 
 
-def sentences_compile(sentences: list[str]) -> bool:
-    """Vérifie que hassil compile les phrases (HA ne les compile qu'à la première phrase
-    reçue : une erreur ferait alors échouer toutes les commandes vocales)."""
-    try:
-        from hassil import Intents
-    except ImportError:  # hassil absent : le gestionnaire de conversation non plus
-        return True
-    try:
-        intents = Intents.from_dict({"language": "fr", "intents": {"dc": {"data": [{"sentences": sentences}]}}})
-        # Analyse paresseuse dans hassil : la lire pour la forcer.
-        for intent in intents.intents.values():
-            for data in intent.data:
-                _ = data.sentences
-    except Exception as err:  # noqa: BLE001 - toute erreur de hassil
-        LOGGER.warning("Assist : phrases de pièces ignorées (noms de pièces illisibles) : %s", err)
-        return False
-    return True
-
-
 # Verbes des phrases (toutes langues), retirés pour ne garder que les pièces.
 VERB_PREFIX = re.compile(r"^(?:" + "|".join(verbs.strip("()") for verbs in ROOM_VERBS.values()) + r")\s+")
 
@@ -158,24 +140,27 @@ def known_room_names(hass: HomeAssistant) -> set[str]:
     return names
 
 
-def _lang(user_input) -> str:
-    return "fr" if str(getattr(user_input, "language", "") or "").startswith("fr") else "en"
+def exposed_vacuum(hass: HomeAssistant, entry_id: str) -> str | None:
+    """Aspirateur du robot (entity_id), si l'utilisateur l'expose à Assist ; sinon None."""
+    vacuum = vacuum_entity_id(hass, entry_id)
+    return vacuum if vacuum and async_should_expose(hass, ASSISTANT, vacuum) else None
 
 
 def _vacuum_coordinators(hass: HomeAssistant) -> list[tuple[str, object]]:
-    """(entity_id de l'aspirateur, coordinateur) de chaque appareil chargé."""
-    registry = er.async_get(hass)
+    """(entity_id de l'aspirateur, coordinateur) de chaque robot chargé et exposé à Assist."""
     return [
-        (item.entity_id, coordinator)
+        (vacuum, coordinator)
         for entry_id, coordinator in loaded_coordinators(hass).items()
-        for item in er.async_entries_for_config_entry(registry, entry_id)
-        if item.domain == "vacuum"
+        if (vacuum := exposed_vacuum(hass, entry_id))
     ]
 
 
-def _vacuums(hass: HomeAssistant) -> list[str]:
-    """Aspirateur (entity_id) de chaque appareil chargé."""
-    return [vacuum for vacuum, _coordinator in _vacuum_coordinators(hass)]
+def only_vacuum(hass: HomeAssistant) -> str | None:
+    """Aspirateur que désigne « l'aspirateur » : le nôtre, s'il est le seul exposé à Assist. Avec un
+    autre, même d'une autre marque : None, Home Assistant ou son agent choisira."""
+    vacuums = [v for v in hass.states.async_entity_ids("vacuum") if async_should_expose(hass, ASSISTANT, v)]
+    ours = [vacuum for vacuum, _coordinator in _vacuum_coordinators(hass)]
+    return ours[0] if len(ours) == 1 and set(vacuums) <= set(ours) else None
 
 
 def _device_rooms(coordinator) -> list[dict]:
@@ -329,76 +314,9 @@ async def rooms_reply(hass: HomeAssistant, text: str, answers: dict[str, str], c
     return await _call(hass, answers, DOMAIN, "vacuum_clean_segment", data, reply, context)
 
 
-def async_setup_assist(hass: HomeAssistant) -> CALLBACK_TYPE | None:
-    try:
-        from homeassistant.components.conversation.agent_manager import get_agent_manager
-    except ImportError:  # API interne : absente sur cette version de HA
-        LOGGER.info("Dreame Control : commandes vocales indisponibles sur cette version de Home Assistant")
-        return None
-
-    async def on_rooms(user_input, result) -> str | None:
-        return await rooms_reply(hass, rooms_text(str(user_input.text)), ANSWERS[_lang(user_input)], getattr(user_input, "context", None))
-
-    def simple(service: str, key: str):
-        async def handler(user_input, result) -> str | None:
-            answers = ANSWERS[_lang(user_input)]
-            vacuums = _vacuums(hass)
-            if not vacuums:
-                return answers["none"]
-            # Phrase générique (« l'aspirateur ») : ambiguë dès qu'il y a un autre
-            # aspirateur dans HA, même d'une autre marque.
-            if len(vacuums) > 1 or len(hass.states.async_entity_ids("vacuum")) > 1:
-                return answers["several"]
-            return await _call(hass, answers, "vacuum", service, {"entity_id": vacuums[0]}, answers[key], getattr(user_input, "context", None))
-
-        return handler
-
-    manager = get_agent_manager(hass)
-    unsubs = [
-        manager.register_trigger(START, simple("start", "start")),
-        manager.register_trigger(STOP, simple("stop", "stop")),
-        manager.register_trigger(DOCK, simple("return_to_base", "dock")),
-    ]
-    rooms = {"names": frozenset(), "unsub": None}
-
-    @callback
-    def refresh_rooms(_event=None) -> None:
-        """Phrases de pièces réenregistrées quand la liste des pièces connues change."""
-        names = frozenset(known_room_names(hass))
-        if names == rooms["names"]:
-            return
-        if rooms["unsub"]:
-            rooms["unsub"]()
-            rooms["unsub"] = None
-        rooms["names"] = names
-        if (sentences := room_sentences(set(names))) and sentences_compile(sentences):
-            rooms["unsub"] = manager.register_trigger(sentences, on_rooms)
-
-    @callback
-    def vacuum_changed(event_data) -> bool:
-        return str(event_data.get("entity_id", "")).startswith("vacuum.")
-
-    @callback
-    def entry_changed(_change, entry) -> None:
-        # Appareil chargé ou déchargé : ses pièces ne sont lisibles qu'une fois l'entrée
-        # « chargée », après le dernier état de son aspirateur (robot à sa base : le suivant
-        # peut tarder des heures).
-        if getattr(entry, "domain", None) == DOMAIN:
-            refresh_rooms()
-
-    refresh_rooms()
-    unsubs.append(hass.bus.async_listen(EVENT_STATE_CHANGED, refresh_rooms, event_filter=vacuum_changed))
-    unsubs.append(async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, entry_changed))
-    # Zones de nettoyage nommées (« nettoie la zone canapé ») : module à part.
-    from .assist_zones import async_setup_zone_sentences
-
-    unsubs.append(async_setup_zone_sentences(hass, manager, _lang))
-
-    def unregister() -> None:
-        for unsub in unsubs:
-            unsub()
-        if rooms["unsub"]:
-            rooms["unsub"]()
-            rooms["unsub"] = None
-
-    return unregister
+async def order_reply(hass: HomeAssistant, service: str, reply: str, answers: dict[str, str], context: Context | None = None) -> str:
+    """Lancer, arrêter ou renvoyer « l'aspirateur » ; réponse vocale (`reply` : clé de `answers`)."""
+    vacuum = only_vacuum(hass)
+    if vacuum is None:
+        return answers["none"]
+    return await _call(hass, answers, "vacuum", service, {"entity_id": vacuum}, answers[reply], context)

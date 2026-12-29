@@ -1,13 +1,13 @@
 // Calculs des gestes de la carte (fonctions pures) : milieu et écart de deux doigts, zoom
 // autour d'un point avec bornes.
 
-export interface Point {
+interface Point {
   x: number;
   y: number;
 }
 
 /** Vue de la carte : échelle et décalage (px). */
-export interface View {
+interface View {
   scale: number;
   tx: number;
   ty: number;

@@ -4,7 +4,8 @@
 // L'éditeur de carte transmet le cadre et ses déplacements (voir mapPart / onFrameChange).
 
 import { css, html } from "lit";
-import { customElement, property, query, state } from "lit/decorators.js";
+import { property, query, state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { deleteImage, type DeviceInfo, errorCode, errorText, setBackground, uploadImage } from "../api";
 import { type StringKey } from "../i18n";
 import { icon, mdiContentSave, mdiDelete, mdiFitToPageOutline, mdiImagePlus, mdiMinus, mdiPencil, mdiPlus, mdiRotateLeft, mdiRotateRight, mdiUndo } from "../icons";

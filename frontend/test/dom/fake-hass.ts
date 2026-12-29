@@ -13,11 +13,11 @@ export const FR = { language: "fr", locale: { language: "fr" } } as unknown as H
 export const fr = (key: StringKey, vars?: Record<string, string | number>) => localize(FR, key, vars);
 
 export const entity = (entity_id: string, state: string, attributes: Record<string, unknown> = {}): HassEntity =>
-  ({ entity_id, state, attributes, last_changed: "", last_updated: "" }) as HassEntity;
+  ({ entity_id, state, attributes });
 
 type WsHandler = (msg: Record<string, unknown>) => unknown;
 
-export interface FakeHassOptions {
+interface FakeHassOptions {
   states?: HassEntity[];
   admin?: boolean;
   /** Réponses aux commandes WebSocket, par type (fonction ou valeur) ; absentes : null. */
@@ -57,7 +57,7 @@ export const fakeDevice = (entities: Record<string, Record<string, string>>, ext
   ({ entry_id: "e1", name: "Robot", model: null, firmware: null, entities, ...extra }) as DeviceInfo;
 
 /** Boutons de l'ombre d'un élément. */
-export const buttonsOf = (root: ParentNode) => [...root.querySelectorAll<HTMLButtonElement>("button")];
+const buttonsOf = (root: ParentNode) => [...root.querySelectorAll<HTMLButtonElement>("button")];
 
 /** Bouton par son texte (espaces ignorés en bordure). */
 export const buttonText = (root: ParentNode, text: string) => buttonsOf(root).find((b) => b.textContent!.trim() === text);

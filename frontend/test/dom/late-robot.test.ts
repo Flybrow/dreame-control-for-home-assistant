@@ -23,7 +23,7 @@ const stub = vi.hoisted(() => {
     },
   };
 });
-vi.mock("../../src/update-check", () => ({ watchUpdates: () => undefined }));
+vi.mock("../../src/update-check", () => ({ watchUpdates: () => undefined, unwatchUpdates: () => undefined }));
 vi.mock("../../src/views/console-view", () => stub.define("dc-console-view"));
 vi.mock("../../src/views/vacuum-view", () => stub.define("dc-vacuum-view"));
 

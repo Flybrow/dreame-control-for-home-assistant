@@ -9,7 +9,7 @@ from homeassistant.core import callback
 from homeassistant.const import EVENT_CORE_CONFIG_UPDATE
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC
 from homeassistant.helpers import entity_registry
-from homeassistant.helpers.entity import DeviceInfo, Entity
+from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers.entity import async_generate_entity_id
 
@@ -26,7 +26,6 @@ from .dreame import (
     DreameVacuumAIProperty,
     DreameVacuumAction,
     DeviceException,
-    InvalidActionException,
     PROPERTY_AVAILABILITY,
     ACTION_AVAILABILITY,
 )
@@ -104,7 +103,6 @@ class DreameVacuumEntity(CoordinatorEntity[DreameVacuumDataUpdateCoordinator]):
     """Defines a base Dreame Vacuum entity."""
 
     _attr_has_entity_name = True
-    _name_placeholder = hasattr(Entity, "_attr_translation_placeholders")
 
     def __init__(
         self,
@@ -169,12 +167,6 @@ class DreameVacuumEntity(CoordinatorEntity[DreameVacuumDataUpdateCoordinator]):
     def _localize_entity(self, domain: str, name: str, default: str = None) -> str:
         return self._localize(f"entity.{domain}.{name}.name", default)
 
-    def _localized_name(self, domain: str, key: str, default: str, **placeholders) -> str:
-        name = self._localize_entity(domain, key, default)
-        for item, value in placeholders.items():
-            name = name.replace("{" + item + "}", str(value))
-        return name
-
     def _capitalize(self, value: str | None) -> str | None:
         if not value:
             return value
@@ -219,21 +211,16 @@ class DreameVacuumEntity(CoordinatorEntity[DreameVacuumDataUpdateCoordinator]):
     def _raise_error(self, exc: Exception) -> None:
         self.coordinator.raise_error(exc)
 
-    async def _try_command(self, mask_error, func, *args, **kwargs) -> bool:
+    async def _try_command(self, mask_error, func, *args, **kwargs) -> None:
         """Call a vacuum command handling error messages."""
         if not self.device.device_connected:
             self._raise_error(DeviceUnavailableException())
 
         try:
             await self.hass.async_add_executor_job(partial(func, *args, **kwargs))
-            return True
-        except InvalidActionException as exc:
-            LOGGER.error(mask_error, exc)
-            self._raise_error(exc)
         except DeviceException as exc:
-            if self.device.available:
-                self._raise_error(exc)
-            return False
+            LOGGER.debug(mask_error, exc)
+            self._raise_error(exc)
 
     def _on_locale_changed(self):
         self._set_id()

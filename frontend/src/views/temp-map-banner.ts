@@ -2,7 +2,8 @@
 // sur la nouvelle carte (temporaire) : la garder ou revenir à l'ancienne.
 
 import { css, html, nothing } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
+import { property, state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { decideTemporaryMap, type DeviceInfo, errorText, isAdmin, vacuumOf } from "../api";
 import { type StringKey } from "../i18n";
 import { icon, mdiMapMarkerPath } from "../icons";

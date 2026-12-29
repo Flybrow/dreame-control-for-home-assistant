@@ -11,7 +11,7 @@ export interface ButtonState {
   enabled: boolean;
 }
 
-export interface VacuumActions {
+interface VacuumActions {
   /** Bouton principal : pause pendant un nettoyage ou un retour, sinon démarrer / reprendre. */
   main: { service: "start" | "pause"; label: StringKey; icon: string; enabled: boolean };
   stop: ButtonState;

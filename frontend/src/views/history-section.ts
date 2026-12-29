@@ -3,7 +3,8 @@
 // sur la carte principale (avec son trajet) jusqu'au retour au direct.
 
 import { css, html, nothing } from "lit";
-import { customElement, state } from "lit/decorators.js";
+import { state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { errorText, fetchHistoryMap, roomNamesFor } from "../api";
 import type { StringKey } from "../i18n";
 import { MapModel } from "../map/model";

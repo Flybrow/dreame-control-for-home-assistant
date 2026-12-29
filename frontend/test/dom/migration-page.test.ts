@@ -10,7 +10,7 @@ import { sourceRefsOf } from "../../src/views/migration-rules";
 import { settle } from "./helpers";
 import { FR, buttonText, entity, fakeDevice, fakeHass, fr } from "./fake-hass";
 
-const PLAN = { available: true, source_title: "Dreame Vacuum", renames: [{ key: "vacuum", from: "vacuum.robot_2", to: "vacuum.robot" }], unmatched: [] };
+const PLAN = { available: true, source_title: "Dreame Vacuum", renames: [{ from: "vacuum.robot_2", to: "vacuum.robot" }], unmatched: [] };
 
 const mount = async (registry: () => Promise<unknown>) => {
   const { hass } = fakeHass({

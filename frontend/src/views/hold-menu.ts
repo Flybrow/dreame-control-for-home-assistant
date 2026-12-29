@@ -1,8 +1,8 @@
 // Menu de l'appui long sur la carte : actions sur la pièce touchée (nettoyer, ajouter à la
 // sélection, réglages) et sur le point (aller ici, nettoyer autour, placer le routeur).
-// Contrôleur de la vue : l'appui en cours reste à la vue (focus, fermeture au changement d'étage).
+// L'appui en cours reste à la vue (focus, fermeture au changement d'étage).
 
-import { html, nothing, type ReactiveController, type ReactiveControllerHost } from "lit";
+import { html, nothing } from "lit";
 import { callDreame, isAdmin, type DeviceInfo } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import type { StringKey } from "../i18n";
@@ -13,15 +13,15 @@ import type { SectionBase } from "./section";
 import type { Section } from "./sections";
 import { isAvailable, replacesTask } from "./vacuum-actions";
 
-export type HoldAction = "clean" | "select" | "settings" | "goto" | "spot" | "router";
+type HoldAction = "clean" | "select" | "settings" | "goto" | "spot" | "router";
 
-export interface HoldHost extends ReactiveControllerHost {
+interface HoldHost {
   readonly hass?: HomeAssistant;
   readonly device?: DeviceInfo;
   readonly renderRoot: HTMLElement | DocumentFragment;
 }
 
-export interface HoldDeps {
+interface HoldDeps {
   t(key: StringKey, vars?: Record<string, string | number>): string;
   vacuum(): HassEntity | undefined;
   /** Appui en cours (état de la vue). */
@@ -38,15 +38,11 @@ export interface HoldDeps {
   mapSize(): { width: number; height: number } | undefined;
 }
 
-export class HoldMenu implements ReactiveController {
+export class HoldMenu {
   constructor(
     private readonly _host: HoldHost,
     private readonly _deps: HoldDeps,
-  ) {
-    _host.addController(this);
-  }
-
-  hostConnected(): void {}
+  ) {}
 
   run(kind: HoldAction): void {
     const t = this._deps.t;

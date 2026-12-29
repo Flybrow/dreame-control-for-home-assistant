@@ -3,10 +3,9 @@
 // (+ « <x>_time_left », bouton « reset_<x> » s'ils existent).
 
 import { html, nothing } from "lit";
-import { customElement, state } from "lit/decorators.js";
-import { wearThreshold, WEAR_THRESHOLD_CHANGED } from "../api";
+import { customElement } from "../custom-element";
 import { entityLabel, isUsable } from "./entity-controls";
-import { durationMinutes, formatDateTime, langOf, WEAR_THRESHOLD } from "./format";
+import { durationMinutes, formatDateTime, langOf, wearThreshold } from "./format";
 import { SectionBase } from "./section";
 import { sectionStyles } from "./styles";
 import "./stats-chart";
@@ -17,37 +16,6 @@ const levelColor = (pct: number, threshold: number) =>
 
 @customElement("dc-maintenance-section")
 export class DcMaintenanceSection extends SectionBase {
-  /** Seuil réglé dans les notifications (sinon celui par défaut). */
-  @state() private _threshold = WEAR_THRESHOLD;
-  private _thresholdFor?: string;
-
-  /** Seuil modifié dans les notifications : relu sans attendre un nouvel affichage. */
-  private _onThreshold = (ev: Event) => {
-    if ((ev as CustomEvent<string>).detail !== this.device?.entry_id) return;
-    this._thresholdFor = undefined;
-    this.requestUpdate();
-  };
-
-  connectedCallback(): void {
-    super.connectedCallback();
-    window.addEventListener(WEAR_THRESHOLD_CHANGED, this._onThreshold);
-  }
-
-  disconnectedCallback(): void {
-    super.disconnectedCallback();
-    window.removeEventListener(WEAR_THRESHOLD_CHANGED, this._onThreshold);
-  }
-
-  protected willUpdate(changed: Map<string, unknown>): void {
-    super.willUpdate?.(changed);
-    const entry = this.device?.entry_id;
-    if (this.hass && entry && entry !== this._thresholdFor) {
-      this._thresholdFor = entry;
-      wearThreshold(this.hass, entry).then((v) => {
-        if (this._thresholdFor === entry) this._threshold = v ?? WEAR_THRESHOLD;
-      });
-    }
-  }
   private _sensor(key: string) {
     const id = this.device?.entities.sensor?.[key];
     const obj = id ? this.hass?.states[id] : undefined;
@@ -76,6 +44,7 @@ export class DcMaintenanceSection extends SectionBase {
       // Seulement l'usure en % (pas les minutes de séchage « drying_left »).
       .filter((c) => c.pct?.attributes.unit_of_measurement === "%" && Number.isFinite(Number(c.pct.state)));
     if (!items.length) return nothing;
+    const threshold = wearThreshold(this.device);
     return html`
       <div class="block">
       <h3 class="block-title">${this.t("consumables")}</h3>
@@ -88,7 +57,7 @@ export class DcMaintenanceSection extends SectionBase {
             <div class="grow">
               <div class="title">${label}</div>
               <div class="sub">${value} %${time && durationMinutes(time) !== undefined ? ` · ${this.t("hours_left", { hours: Math.round(durationMinutes(time)! / 60) })}` : ""}</div>
-              <div class="bar"><div style="width:${Math.max(0, Math.min(100, value))}%;background:${levelColor(value, this._threshold)}"></div></div>
+              <div class="bar"><div style="width:${Math.max(0, Math.min(100, value))}%;background:${levelColor(value, threshold)}"></div></div>
             </div>
             ${canReset ? html`<button class="btn" @click=${() => this._reset(prefix, label)}>${this.t("reset")}</button>` : nothing}
           </div>`;

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Import d'une sauvegarde (fichier JSON « dreame-control-backup ») : rien n'est écrit tant que
-// l'utilisateur n'a pas confirmé ; confirmé, un seul envoi vers le bon robot.
+// l'utilisateur n'a pas confirmé ; confirmé, un seul envoi vers le bon robot. Une automatisation
+// changée dans Home Assistant pendant l'import garde ses ajouts.
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadLanguage } from "../../src/i18n";
@@ -27,19 +28,36 @@ const BACKUP = {
   automations: [AUTOMATION],
 };
 
-const mount = async () => {
+type Config = Record<string, any>;
+interface Options {
+  /** Automatisations du fichier de l'éditeur de HA, par identifiant. */
+  files?: Record<string, Config>;
+  /** Celles liées au robot (dans sa liste) ; par défaut, toutes. */
+  listed?: string[];
+  /** Après chaque écriture : ce que l'utilisateur change au même moment dans HA. */
+  onWrite?: (files: Record<string, Config>) => void;
+  /** Lecture du fichier refusée par HA (occupé). */
+  busy?: boolean;
+}
+
+const mount = async ({ files = {}, listed = Object.keys(files), onWrite, busy }: Options = {}) => {
   const ws: Array<Record<string, unknown>> = [];
   const api: Array<[string, string, unknown]> = [];
   const hass = {
     user: { is_admin: true },
     language: "fr",
     locale: { language: "fr" },
-    states: { "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes: {} } } as Record<string, unknown>,
+    states: {
+      "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes: {} },
+      ...Object.fromEntries(listed.map((id) => [`automation.${id}`, { entity_id: `automation.${id}`, state: "on", attributes: { id } }])),
+    } as Record<string, unknown>,
     callWS: async (msg: Record<string, unknown>) => {
       ws.push(msg);
       switch (msg.type) {
         case "search/related":
-          return {};
+          return { automation: listed.map((id) => `automation.${id}`) };
+        case "automation/config":
+          return { config: structuredClone(files[String(msg.entity_id).slice("automation.".length)]) };
         case "dreame_control/restrictions/save":
           return { confirmed: true };
         case "dreame_control/history/import":
@@ -56,8 +74,16 @@ const mount = async () => {
     },
     callApi: async (method: string, path: string, body?: Record<string, unknown>) => {
       api.push([method, path, body]);
+      if (method === "GET") {
+        if (busy) throw { status_code: 500, body: { message: "occupé" } };
+        const file = files[path.split("/").pop()!];
+        if (!file) throw { status_code: 404 };
+        return structuredClone(file);
+      }
       // Automatisation enregistrée : HA crée son entité.
-      if (method === "POST") hass.states[`automation.${String(body!.id)}`] = { entity_id: `automation.${String(body!.id)}`, state: "on", attributes: { id: body!.id } };
+      hass.states[`automation.${String(body!.id)}`] = { entity_id: `automation.${String(body!.id)}`, state: "on", attributes: { id: body!.id } };
+      files[String(body!.id)] = body!;
+      onWrite?.(files);
       return null;
     },
   };
@@ -111,10 +137,13 @@ describe("import d'une sauvegarde : zones, murs et versions", () => {
     expect(el.shadowRoot!.textContent).toContain("Importé, avec 1 version(s) sauvegardée(s)");
   });
 
-  it("fichier qui n'est pas une sauvegarde : erreur, aucun bouton de restauration", async () => {
+  it.each([
+    ["fichier qui n'est pas une sauvegarde", { format: "autre", version: 1, automations: [] }],
+    ["sauvegarde d'une version inconnue (interface plus récente)", { ...BACKUP, version: 2 }],
+  ])("%s : erreur, aucun bouton de restauration", async (_what, content) => {
     const { el, ws } = await mount();
-    await pick(el, { format: "autre", automations: [] });
-    expect(el.shadowRoot!.querySelector(".error, .message.error")).not.toBeNull();
+    await pick(el, content);
+    expect(el.shadowRoot!.querySelector(".message.error")!.textContent).toContain("Ce fichier n'est pas une sauvegarde Dreame Control");
     expect(button(el, "Restaurer les zones")).toBeUndefined();
     expect(writes(ws)).toEqual([]);
   });
@@ -143,5 +172,54 @@ describe("import d'une sauvegarde : programmations", () => {
     expect(posts[0][1]).toBe("config/automation/config/dreame_control_matin");
     expect((posts[0][2] as Record<string, unknown>).id).toBe("dreame_control_matin");
     expect(el.shadowRoot!.textContent).toContain("Restauré.");
+  });
+
+  describe("automatisations changées dans Home Assistant pendant l'import", () => {
+    const schedule = (time: string, id: string) => buildConfig({ ...newSchedule(), time, name: id }, { vacuum: "vacuum.robot" }, id, "Robot");
+    const MORNING = schedule("08:00", "dreame_control_matin");
+    const EVENING = schedule("18:00", "dreame_control_soir");
+    const HOLIDAYS = { condition: "state", entity_id: "input_boolean.vacances", state: "off" };
+    /** Même programmation, complétée dans l'éditeur de HA. */
+    const completed = (config: Config) => ({ ...config, conditions: [...config.conditions, HOLIDAYS] });
+    const restore = async (opts: Options) => {
+      vi.stubGlobal("confirm", () => true);
+      const mounted = await mount(opts);
+      await pick(mounted.el, { ...BACKUP, automations: [MORNING, EVENING] });
+      button(mounted.el, "Restaurer les programmations (2)")!.click();
+      await settle(mounted.el, 20);
+      const written = Object.fromEntries(mounted.api.filter(([method]) => method === "POST").map(([, , body]) => [(body as Config).id, body as Config]));
+      return { written, text: mounted.el.shadowRoot!.textContent! };
+    };
+
+    it("complétée après la lecture de la liste : l'ajout est gardé", async () => {
+      const { written } = await restore({
+        files: { dreame_control_matin: MORNING, dreame_control_soir: EVENING },
+        onWrite: (files) => (files.dreame_control_soir = completed(EVENING)),
+      });
+      expect(Object.keys(written)).toEqual(["dreame_control_matin", "dreame_control_soir"]);
+      expect(written.dreame_control_soir.conditions).toContainEqual(HOLIDAYS);
+    });
+
+    it("devenue une autre automatisation (« avancée ») après la lecture de la liste : pas touchée, et comptée", async () => {
+      const { written, text } = await restore({
+        files: { dreame_control_matin: MORNING, dreame_control_soir: EVENING },
+        onWrite: (files) => (files.dreame_control_soir = { id: "dreame_control_soir", alias: "Lumières", triggers: [], actions: [{ action: "light.turn_on" }] }),
+      });
+      expect(Object.keys(written)).toEqual(["dreame_control_matin"]);
+      expect(text).toContain("Importé. 1 programmation(s) ignorée(s)");
+    });
+
+    it("absente de la liste du robot (entité désactivée) mais encore dans le fichier de HA : complétée, elle garde ses ajouts", async () => {
+      const { written } = await restore({ files: { dreame_control_matin: completed(MORNING) }, listed: [] });
+      expect(Object.keys(written)).toEqual(["dreame_control_matin", "dreame_control_soir"]);
+      expect(written.dreame_control_matin.conditions).toContainEqual(HOLIDAYS);
+      expect(written.dreame_control_soir).toEqual(EVENING);
+    });
+
+    it("fichier de HA illisible sur le moment : import arrêté, rien n'est écrasé", async () => {
+      const { written, text } = await restore({ files: { dreame_control_matin: MORNING, dreame_control_soir: EVENING }, busy: true });
+      expect(written).toEqual({});
+      expect(text).toContain("Import arrêté après 0 programmation(s) sur 2");
+    });
   });
 });

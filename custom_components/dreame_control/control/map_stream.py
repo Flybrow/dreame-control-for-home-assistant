@@ -1,9 +1,9 @@
 """Diffusion de la carte en temps réel vers les clients WebSocket.
 
-Un flux par (appareil, carte, jeu d'icônes), partagé par tous les clients qui
-regardent la même carte : elle n'est calculée qu'une fois par changement, puis
-envoyée à chacun. Tant qu'un client regarde la carte en direct, elle est
-redemandée régulièrement au robot pour rester « live ».
+Un flux par (appareil, jeu d'icônes), partagé par tous les clients qui regardent la
+carte en direct : elle n'est calculée qu'une fois par changement, puis envoyée à
+chacun. Tant qu'un client la regarde, elle est redemandée régulièrement au robot
+pour rester « live ».
 """
 
 from __future__ import annotations
@@ -37,15 +37,13 @@ class _Client:
 
 
 @callback
-def async_subscribe(
-    hass: HomeAssistant, entry_id: str, coordinator, map_index: int, icon_set: int, send: Send
-) -> CALLBACK_TYPE:
+def async_subscribe(hass: HomeAssistant, entry_id: str, coordinator, icon_set: int, send: Send) -> CALLBACK_TYPE:
     """Abonne un client à la carte ; renvoie la fonction de désabonnement."""
     return async_join_stream(
         hass,
-        (entry_id, map_index, icon_set),
+        (entry_id, icon_set),
         coordinator,
-        lambda on_empty: MapStream(hass, coordinator, map_index, icon_set, on_empty, entry_id),
+        lambda on_empty: MapStream(hass, coordinator, icon_set, on_empty, entry_id),
         send,
     )
 
@@ -74,7 +72,6 @@ class MapStream:
         self,
         hass: HomeAssistant,
         coordinator,
-        map_index: int,
         icon_set: int,
         on_empty: Callable[[MapStream], Any],
         entry_id: str | None = None,
@@ -83,7 +80,6 @@ class MapStream:
         # Appareil du nettoyage en cours suivi (passages) : envoyé avec la carte.
         self._entry_id = entry_id
         self.coordinator = coordinator
-        self._map_index = map_index
         self._icon_set = icon_set
         self._on_empty = on_empty
         self._clients: list[_Client] = []
@@ -132,7 +128,7 @@ class MapStream:
     @callback
     def _start(self) -> None:
         self._unsubs.append(self.coordinator.async_add_listener(self._on_update))
-        if self._map_index == 0 and self.keepalive:
+        if self.keepalive:
             self._unsubs.append(
                 async_track_time_interval(self._hass, self._keepalive, timedelta(seconds=MAP_KEEPALIVE))
             )
@@ -163,7 +159,7 @@ class MapStream:
 
     def _map_data(self):
         device = self._device
-        return device.get_map(self._map_index) if device else None
+        return device.get_map(0) if device else None  # 0 : la carte en direct
 
     @callback
     def _on_update(self) -> None:
@@ -239,21 +235,18 @@ class MapStream:
         return payload[:-1] + ',"task":' + json.dumps(info) + "}"
 
     def _build(self, device, map_data) -> str:
-        # Sans les icônes de la carte (resources) : l'interface ne s'en sert pas, et elles
-        # pèsent lourd à chaque nouvel abonné.
         return build_payload(
             self.coordinator,
             device.get_map_for_render(map_data),
             self._icon_set,
-            False,
             device.status.robot_status,
             device.status.station_status,
         )
 
 
-def build_payload(coordinator, map_data, icon_set: int, include_resources=False, robot_status=0, station_status=0) -> str:
+def build_payload(coordinator, map_data, icon_set: int, robot_status=0, station_status=0) -> str:
     """Carte au format compact + noms des pièces, déjà sérialisés (exécuteur)."""
     data = DreameVacuumMapRenderer.get_data(
-        map_data, coordinator.device.capability, icon_set, include_resources, robot_status, station_status
+        map_data, coordinator.device.capability, icon_set, robot_status, station_status
     )
     return '{"map":%s,"names":%s}' % (data, json.dumps(room_names(coordinator, map_data), ensure_ascii=False))

@@ -5,7 +5,8 @@
 // Téléphone : une colonne, la carte d'abord. Réglages et Entretien : une colonne centrée.
 
 import { css, html, nothing } from "lit";
-import { customElement, state } from "lit/decorators.js";
+import { state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { icon } from "../icons";
 import "./status-card";
 import "./agenda-card";
@@ -23,6 +24,7 @@ const NARROW = 900;
 
 @customElement("dc-console-view")
 export class DcConsoleView extends ViewBase {
+  protected readonly _console = true;
   @state() private _narrow = false;
   private _resize = new ResizeObserver(() => {
     // La largeur de la vue elle-même, pas celle de la fenêtre (barre latérale de HA, fenêtre
@@ -47,10 +49,6 @@ export class DcConsoleView extends ViewBase {
     super.willUpdate(changed);
     // Sur téléphone, la page défile : un doigt fait défiler, deux doigts déplacent la carte.
     this.cooperative = this._narrow;
-  }
-
-  protected _sectionLook() {
-    return { console: true, wide: false };
   }
 
   private _open(section: Section): void {

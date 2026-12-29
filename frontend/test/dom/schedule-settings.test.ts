@@ -13,7 +13,7 @@ interface Internals {
   _editorCtx(): ScheduleEditorCtx;
 }
 
-const state = (entity_id: string, s: string, attributes: Record<string, unknown> = {}) => ({ entity_id, state: s, attributes, last_changed: "", last_updated: "" });
+const state = (entity_id: string, s: string, attributes: Record<string, unknown> = {}) => ({ entity_id, state: s, attributes });
 
 const section = (states: Record<string, ReturnType<typeof state>>) => {
   const el = document.createElement("dc-schedules-section") as unknown as Internals;

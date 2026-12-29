@@ -64,7 +64,7 @@ describe("liste des automatisations du robot", () => {
     const states = Object.fromEntries(Object.keys(configs).map((k) => [`automation.${k}`, autoState(`automation.${k}`, k)]));
     const { hass } = makeHass({
       states,
-      ws: (msg) => (msg.type === "search/related" ? { automation: Object.keys(states) } : null),
+      ws: (msg) => (msg.type === "search/related" ? { automation: Object.keys(states) } : { config: configs[msg.entity_id.split(".")[1]] }),
       api: (_m, path) => configs[path.split("/").pop()!],
     });
     const items = await listRobotAutomations(hass, { entry_id: "e", device_ids: ["d1"], entities: {} } as unknown as DeviceInfo);
@@ -86,7 +86,7 @@ describe("liste des automatisations du robot", () => {
     });
     const items = await listRobotAutomations(hass, { entry_id: "e", device_ids: ["d1", "d2"], entities: {} } as unknown as DeviceInfo);
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ entityId: "automation.x", name: "automation.x", enabled: false, config: undefined, simple: undefined });
+    expect(items).toEqual([{ entityId: "automation.x", id: undefined, name: "automation.x", enabled: false, config: undefined }]);
   });
 
   it("non-administrateur : liste vide, sans aucune commande (configuration réservée aux administrateurs)", async () => {
@@ -98,23 +98,24 @@ describe("liste des automatisations du robot", () => {
 });
 
 describe("toutes les automatisations de HA", () => {
-  it("seulement les entités automation., config du fichier ou de l'entité", async () => {
-    const { hass, api } = makeHass({
+  it("seulement les entités automation. ; nom de l'entité, sinon alias ; configuration illisible : sans configuration", async () => {
+    const { hass } = makeHass({
       states: {
-        "automation.fichier": autoState("automation.fichier", "f1", { friendly_name: "Fichier" }),
+        "automation.nommee": autoState("automation.nommee", "f1", { friendly_name: "Nommée" }),
         "automation.yaml": autoState("automation.yaml", undefined),
+        "automation.orpheline": autoState("automation.orpheline", undefined),
         "light.salon": { entity_id: "light.salon", state: "on", attributes: {} },
       },
-      ws: (msg) => (msg.type === "automation/config" ? { config: { alias: "Depuis YAML", id: "y1" } } : null),
-      api: () => ({ alias: "Depuis fichier" }),
+      ws: (msg) => {
+        if (msg.entity_id === "automation.orpheline") throw { code: "not_found" };
+        return { config: { alias: "Alias", ...(msg.entity_id === "automation.yaml" ? {} : { id: "f1" }) } };
+      },
     });
-    const all = await listAllAutomations(hass);
-    expect(all).toEqual([
-      { entityId: "automation.fichier", id: "f1", name: "Fichier", config: { alias: "Depuis fichier", id: "f1" } },
-      { entityId: "automation.yaml", id: "y1", name: "Depuis YAML", config: { alias: "Depuis YAML", id: "y1" } },
+    expect(await listAllAutomations(hass)).toEqual([
+      { id: "f1", name: "Nommée", config: { alias: "Alias", id: "f1" } },
+      { id: undefined, name: "Alias", config: { alias: "Alias" } },
+      { id: undefined, name: "automation.orpheline", config: undefined },
     ]);
-    // Fichier lu seulement pour celle qui a un identifiant sûr.
-    expect(api).toEqual(["GET config/automation/config/f1"]);
   });
 });
 

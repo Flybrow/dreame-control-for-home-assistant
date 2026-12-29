@@ -18,7 +18,7 @@ import { renderMap, renderSelection } from "./renderer";
 /** Délai avant de retenter un rendu refusé (canvas refusé par le navigateur). */
 const RENDER_RETRY_MS = 1000;
 
-export interface CanvasLayersHost {
+interface CanvasLayersHost {
   requestUpdate(): void;
   /** Canvas des cases (relu à chaque usage : le rendu peut le remplacer). */
   canvas(): HTMLCanvasElement | undefined;

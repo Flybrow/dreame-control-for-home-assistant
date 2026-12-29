@@ -35,9 +35,9 @@ async def test_one_render_for_all_clients(hass):
 
     a, b = [], []
     with patch.object(MapStream, "_build", build):
-        stop_a = async_subscribe(hass, "e", coordinator, 1, 0, a.append)
+        stop_a = async_subscribe(hass, "e", coordinator, 0, a.append)
         await hass.async_block_till_done()
-        stop_b = async_subscribe(hass, "e", coordinator, 1, 0, b.append)
+        stop_b = async_subscribe(hass, "e", coordinator, 0, b.append)
         await hass.async_block_till_done()
         assert len(hass.data[DATA_MAP_STREAMS]) == 1
         # Nouvelle image : un seul calcul, envoyé aux deux clients.
@@ -71,8 +71,8 @@ async def test_two_subscribers_same_tick_single_render(hass):
         return "frame"
 
     with patch.object(MapStream, "_build", build):
-        stop_a = async_subscribe(hass, "e", coordinator, 1, 0, lambda _p: None)
-        stop_b = async_subscribe(hass, "e", coordinator, 1, 0, lambda _p: None)
+        stop_a = async_subscribe(hass, "e", coordinator, 0, lambda _p: None)
+        stop_b = async_subscribe(hass, "e", coordinator, 0, lambda _p: None)
         await hass.async_block_till_done()
         stop_a()
         stop_b()
@@ -104,25 +104,28 @@ async def test_failed_subscription_leaves_nothing_behind(hass):
     import pytest
 
     with pytest.raises(RuntimeError):
-        async_subscribe(hass, "e", coordinator, 1, 0, lambda _p: None)
+        async_subscribe(hass, "e", coordinator, 0, lambda _p: None)
     assert not listeners
     assert not hass.data.get(DATA_MAP_STREAMS)
 
 
-async def test_subscribe_unknown_map_index_refused(hass, hass_ws_client):
-    from unittest.mock import patch
-
+async def test_page_opened_before_the_update_still_gets_its_map(hass, hass_ws_client):
+    """Une page ouverte avant la 1.7.3 envoie encore un numéro de carte (toujours 0) : sa carte
+    revient à la reconnexion, sans recharger la page."""
     from custom_components.dreame_control.control import websocket_api as ws
 
-    coordinator, _map_data, listeners = _coordinator()
-    coordinator.device.get_map = lambda index: None if index == 9 else _map_data
+    coordinator, _map_data, _listeners = _coordinator()
     ws.async_setup_websocket(hass)
     client = await hass_ws_client(hass)
-    with patch.object(ws, "get_coordinator", return_value=coordinator):
-        await client.send_json({"id": 1, "type": "dreame_control/map/subscribe", "entry_id": "e", "map_index": 9})
-        msg = await client.receive_json()
-    assert msg["error"]["code"] == "not_found"
-    assert not listeners
+    with patch.object(ws, "readable_coordinator", return_value=coordinator), patch.object(
+        MapStream, "_build", lambda *_args: '{"map":{},"names":{}}'
+    ):
+        await client.send_json({"id": 1, "type": "dreame_control/map/subscribe", "entry_id": "e", "map_index": 0})
+        answers = {(msg := await client.receive_json())["type"]: msg for _ in range(2)}
+        assert answers["result"]["success"]
+        assert answers["event"]["event"] == {"map": {}, "names": {}}
+        await client.close()
+        await hass.async_block_till_done()
 
 
 async def test_history_map_rechecks_date_of_map_read(hass, hass_ws_client):
@@ -186,7 +189,7 @@ async def test_render_failure_is_retried_on_next_identical_update(hass):
 
     got = []
     with patch.object(MapStream, "_build", build):
-        stop = async_subscribe(hass, "e", coordinator, 1, 0, got.append)
+        stop = async_subscribe(hass, "e", coordinator, 0, got.append)
         await hass.async_block_till_done()
         listeners[0]()
         await hass.async_block_till_done()
@@ -219,7 +222,7 @@ async def test_repeated_render_failure_logs_one_traceback(hass, caplog):
 
     caplog.set_level(logging.DEBUG)
     with patch.object(MapStream, "_build", build):
-        stop = async_subscribe(hass, "e", coordinator, 1, 0, lambda _p: None)
+        stop = async_subscribe(hass, "e", coordinator, 0, lambda _p: None)
         await hass.async_block_till_done()
         for _ in range(3):
             listeners[0]()
@@ -264,7 +267,7 @@ async def test_ws_subscription_failure_returns_failed(hass, hass_ws_client):
         raise RuntimeError("carte illisible")
 
     coordinator.device.get_map = broken
-    with patch.object(ws, "get_coordinator", return_value=coordinator), patch.object(MapStream, "keepalive", False):
+    with patch.object(ws, "readable_coordinator", return_value=coordinator), patch.object(MapStream, "keepalive", False):
         client = await _subscribed_client(hass, hass_ws_client, coordinator)
         msg = await client.receive_json()
     assert msg["error"] == {"code": "failed", "message": "carte illisible"}
@@ -279,7 +282,7 @@ async def test_ws_unsubscribe_forgets_stream(hass, hass_ws_client):
     from custom_components.dreame_control.control.const import DATA_STREAMS
 
     coordinator, _map_data, listeners = _coordinator()
-    with patch.object(ws, "get_coordinator", return_value=coordinator), patch.object(
+    with patch.object(ws, "readable_coordinator", return_value=coordinator), patch.object(
         MapStream, "_build", lambda self, d, m: '{"map":{"frame":1},"names":{}}'
     ):
         client = await _subscribed_client(hass, hass_ws_client, coordinator)
@@ -305,7 +308,7 @@ async def test_ws_reload_asks_client_to_resubscribe(hass, hass_ws_client):
     entry = MockConfigEntry(domain=DOMAIN, entry_id="e")
     entry.add_to_hass(hass)
     coordinator, _map_data, listeners = _coordinator()
-    with patch.object(ws, "get_coordinator", return_value=coordinator), patch.object(
+    with patch.object(ws, "readable_coordinator", return_value=coordinator), patch.object(
         MapStream, "_build", lambda self, d, m: '{"map":{},"names":{}}'
     ):
         client = await _subscribed_client(hass, hass_ws_client, coordinator)
@@ -327,9 +330,9 @@ async def test_stream_of_old_coordinator_sends_reload(hass):
     new, _m2, new_listeners = _coordinator()
     got = []
     with patch.object(MapStream, "_build", lambda self, d, m: "frame"):
-        async_subscribe(hass, "e", old, 1, 0, got.append)
+        async_subscribe(hass, "e", old, 0, got.append)
         await hass.async_block_till_done()
-        stop = async_subscribe(hass, "e", new, 1, 0, lambda _p: None)
+        stop = async_subscribe(hass, "e", new, 0, lambda _p: None)
         await hass.async_block_till_done()
         assert got == ["frame", RELOAD]
         assert not old_listeners and len(new_listeners) == 1
@@ -353,7 +356,7 @@ async def test_keepalive_timer_cancelled_on_stop(hass):
     # Demande faite en tâche de fond : sans wait_background_tasks, une machine chargée échouait au hasard.
     coordinator.device.update_map = lambda: asked.append(1)
     with patch.object(MapStream, "_build", lambda self, d, m: "frame"):
-        stop = async_subscribe(hass, "e", coordinator, 0, 0, lambda _p: None)
+        stop = async_subscribe(hass, "e", coordinator, 0, lambda _p: None)
         await hass.async_block_till_done(wait_background_tasks=True)
         assert len(asked) == 1  # demande immédiate à l'ouverture
         async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=MAP_KEEPALIVE + 1))
@@ -384,7 +387,7 @@ async def test_room_names_with_accents_serialized(hass, hass_ws_client):
         live.segments = map_data.segments
         coordinator.device.capability = None
         coordinator.device.get_map_for_render = lambda m: m
-        with patch.object(ws, "get_coordinator", return_value=coordinator), patch.object(MapStream, "keepalive", False):
+        with patch.object(ws, "readable_coordinator", return_value=coordinator), patch.object(MapStream, "keepalive", False):
             client = await _subscribed_client(hass, hass_ws_client, coordinator)
             event = await _result_and_first_map(client)
     assert event["event"]["names"] == {"1": "Séjour", "2": 'Chambre « Léo » "bis"', "3": "浴室"}
@@ -538,7 +541,7 @@ def test_go_to_destination_has_its_own_field(monkeypatch, cruising):
     device.go_to(1500, 1000)
     if not cruising:
         live.active_areas = areas([(1450, 950, 1550, 1050)])
-    stream = MapStream(None, translated(SimpleNamespace(device=device)), 0, 0, lambda _s: None)
+    stream = MapStream(None, translated(SimpleNamespace(device=device)), 0, lambda _s: None)
     sent = json.loads(stream._build(device, device.get_map(0)))["map"]
     assert device.status.started
     assert [point[:2] for point in sent["active_cruise_points"]] == [[1500, 1000]]
@@ -557,7 +560,7 @@ async def test_failed_map_refresh_is_quiet(hass, caplog):
     def update_map():
         raise TimeoutError("robot injoignable")
 
-    stream = MapStream(hass, coordinator, 0, 0, lambda _s: None)
+    stream = MapStream(hass, coordinator, 0, lambda _s: None)
     with caplog.at_level(logging.DEBUG, logger="custom_components.dreame_control"):
         await stream._update_map(SimpleNamespace(update_map=update_map))
     assert "carte non rafraîchie : robot injoignable" in caplog.text
@@ -575,7 +578,7 @@ async def test_no_render_without_clients_or_map_or_change(hass):
         return answers.pop(0) if answers else map_data
 
     coordinator.device.get_map = get_map
-    MapStream(hass, coordinator, 1, 0, lambda _s: None)._on_update()
+    MapStream(hass, coordinator, 0, lambda _s: None)._on_update()
     assert reads == []
 
     calls = []
@@ -587,7 +590,7 @@ async def test_no_render_without_clients_or_map_or_change(hass):
     got = []
     with patch.object(MapStream, "_build", build), patch.object(MapStream, "keepalive", False):
         answers.append(None)
-        stop = async_subscribe(hass, "e", coordinator, 1, 0, got.append)
+        stop = async_subscribe(hass, "e", coordinator, 0, got.append)
         await hass.async_block_till_done()
         assert calls == []
         listeners[0]()

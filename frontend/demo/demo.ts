@@ -3,7 +3,7 @@
 
 import "../src/index";
 import type { HassEntity, HomeAssistant } from "../src/ha-types";
-import { buildConfig, newSchedule } from "../src/views/automations";
+import { buildConfig, newSchedule, type SimpleSchedule } from "../src/views/automations";
 import { fakeMap, localZones, PLAN_SIZE, ROOMS, roomName, roomNamesIn } from "./fake-map";
 import { fakeStatistics } from "./fake-stats";
 
@@ -20,8 +20,6 @@ const ent = (entity_id: string, state: string, attributes: Record<string, unknow
   entity_id,
   state,
   attributes: { friendly_name: `Robot ${attributes.name ?? entity_id.split(".")[1].replace("robot_", "").replace(/_/g, " ")}`, ...attributes },
-  last_changed: "",
-  last_updated: "",
 });
 
 const LABELS: Record<string, string> = {
@@ -81,6 +79,32 @@ const logbook = [
   { when: at(2, 1500), state: "returning", entity_id: "vacuum.robot" },
 ];
 
+// Programmations de Home Assistant actives (onglet Planning).
+const weekdays: SimpleSchedule = { ...newSchedule(), name: tr("Semaine", "Weekdays"), presence: "wait" };
+const kitchen: SimpleSchedule = {
+  ...newSchedule(),
+  name: tr("Cuisine après le dîner", "Kitchen after dinner"),
+  time: "21:30",
+  days: [0, 1, 2, 3, 4, 5, 6],
+  mode: "rooms",
+  rooms: [2],
+  repeats: 2,
+  suction: "strong",
+};
+/** Programmation active du robot : du lundi au vendredi, comme « Semaine ». */
+const ROBOT_TIME = "09:30";
+
+/** Premier départ de ces trois programmations (capteur « Prochain nettoyage », calculé par l'intégration). */
+const next = [weekdays, kitchen, { name: undefined, time: ROBOT_TIME, days: weekdays.days }]
+  .map(({ name, time, days }) => {
+    const [hours, minutes] = time.split(":").map(Number);
+    const start = new Date();
+    start.setHours(hours, minutes, 0, 0);
+    while (start.getTime() <= Date.now() || !days.includes((start.getDay() + 6) % 7)) start.setDate(start.getDate() + 1);
+    return { name, start };
+  })
+  .sort((a, b) => a.start.getTime() - b.start.getTime())[0];
+
 const states: Record<string, HassEntity> = Object.fromEntries(
   [
     ent("vacuum.robot", "cleaning", {
@@ -90,13 +114,12 @@ const states: Record<string, HassEntity> = Object.fromEntries(
       cleaning_time: 14,
       rooms: { [tr("Carte 1", "Map 1")]: ROOMS.map((r) => ({ id: r.id, name: roomName(r, lang) })) },
       water_volume: "medium",
-      firmware_version: "4.3.9_1453",
       ap: { ssid: tr("Maison", "Home"), ip: "192.168.1.42", rssi: -54 },
       timezone: "Europe/Paris",
       voice_packet_id: tr("FR", "EN"),
       // Programmations enregistrées dans le robot (format de l'attribut amont).
       schedule: [
-        { id: 1, enabled: true, invalid: false, time: "09:30", repeats: "0111110", once: false, map_id: "0", suction_level: 1, water_volume: 2, options: null },
+        { id: 1, enabled: true, invalid: false, time: ROBOT_TIME, repeats: "0111110", once: false, map_id: "0", suction_level: 1, water_volume: 2, options: null },
         { id: 2, enabled: false, invalid: false, time: "11:00", repeats: "0000001", once: false, map_id: "1", suction_level: 2, water_volume: 2, options: ["2", "4"] },
       ],
     }),
@@ -122,6 +145,7 @@ const states: Record<string, HassEntity> = Object.fromEntries(
     ent("sensor.robot_cleaning_count", "271", { name: tr("Nettoyages", "Cleanings") }),
     ent("sensor.robot_first_cleaning_date", "2025-10-18T08:00:00+00:00", { name: tr("Premier nettoyage", "First cleaning") }),
     ent("sensor.robot_cleaning_history", "", { ...history, name: tr("Historique", "History") }),
+    ent("sensor.robot_next_cleaning", next.start.toISOString(), { name: tr("Prochain nettoyage", "Next cleaning"), schedule: next.name }),
     ent("sensor.robot_error", "no_error", { name: tr("Erreur", "Error") }),
     ent("person.alex", "home", { friendly_name: "Alex", user_id: "demo-alex" }),
     ent("script.robot_kitchen", "off", { friendly_name: tr("Aspirer la cuisine", "Vacuum the kitchen") }),
@@ -151,11 +175,8 @@ const device = { entry_id: "demo", name: "Robot", model: "dreame.vacuum.demo", f
 // Automatisations d'exemple : trois générées par le Planning, une personnalisée.
 const targets = { vacuum: "vacuum.robot", suction: "select.robot_suction_level", history: "sensor.robot_cleaning_history" };
 const automations: Record<string, Record<string, unknown>> = {
-  "automation.robot_semaine": buildConfig({ ...newSchedule(), name: tr("Semaine", "Weekdays"), presence: "wait" }, targets, "a", ""),
-  "automation.robot_cuisine": buildConfig(
-    { ...newSchedule(), name: tr("Cuisine après le dîner", "Kitchen after dinner"), time: "21:30", days: [0, 1, 2, 3, 4, 5, 6], mode: "rooms", rooms: [2], repeats: 2, suction: "strong" },
-    targets, "b", "",
-  ),
+  "automation.robot_semaine": buildConfig(weekdays, targets, "a", ""),
+  "automation.robot_cuisine": buildConfig(kitchen, targets, "b", ""),
   // Avec « Plus de déclencheurs » et « Plus de conditions ».
   "automation.robot_week_end": buildConfig(
     {
@@ -247,9 +268,11 @@ const hass: HomeAssistant = {
   },
   callWS: async <T,>(msg: Record<string, unknown>): Promise<T> => {
     switch (msg.type) {
-      case "dreame_control/devices":
+      case "dreame_control/devices": {
+        const robot = { ...device, wear_threshold: settings.consumable_threshold };
         // ?robots=2 : deux robots (sélecteurs).
-        return (params.get("robots") === "2" ? [device, { ...device, entry_id: "demo2", name: tr("Robot étage", "Upstairs robot") }] : [device]) as T;
+        return (params.get("robots") === "2" ? [robot, { ...robot, entry_id: "demo2", name: tr("Robot étage", "Upstairs robot") }] : [robot]) as T;
+      }
       case "search/related":
         return { automation: Object.keys(automations) } as T;
       case "automation/config":
@@ -270,7 +293,7 @@ const hass: HomeAssistant = {
         settings = { ...settings, ...(msg.settings as Record<string, unknown>) };
         return settings as T;
       case "dreame_control/migration/plan":
-        return { available: false, renames: [] } as T;
+        return { available: false } as T;
       case "recorder/statistics_during_period":
         return fakeStatistics(msg.statistic_ids as string[], msg.period) as T;
       case "dreame_control/local_map/background":

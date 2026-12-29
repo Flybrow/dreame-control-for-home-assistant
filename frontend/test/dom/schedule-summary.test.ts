@@ -7,7 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { HomeAssistant } from "../../src/ha-types";
 import { loadLanguage } from "../../src/i18n";
 import { newSchedule, type RobotAutomation, type SimpleSchedule } from "../../src/views/automations";
-import { newCondition } from "../../src/views/schedule-rules";
+import { newCondition } from "./schedule-drafts";
 
 interface Section extends HTMLElement {
   hass: unknown;
@@ -19,7 +19,7 @@ interface Section extends HTMLElement {
   _listOpen: boolean;
 }
 
-const ent = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) => ({ entity_id, state, attributes, last_changed: "", last_updated: "" });
+const ent = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) => ({ entity_id, state, attributes });
 const room = (id: number, name: string, order: number, hidden = false) => ({ id, name, order, hidden });
 
 const simple = (patch: Partial<SimpleSchedule>): SimpleSchedule => ({ ...newSchedule(), ...patch });

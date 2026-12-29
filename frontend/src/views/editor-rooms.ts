@@ -1,8 +1,8 @@
 // Outil « Pièces » de l'éditeur de carte : renommer, diviser, fusionner, masquer, type de sol,
-// réglages par pièce, ordre de nettoyage. Contrôleur de <dc-editor-section> (rendu dans son
-// arbre : même DOM, mêmes styles) ; la section lui délègue la carte quand l'outil est ouvert.
+// réglages par pièce, ordre de nettoyage. Rendu dans l'arbre de <dc-editor-section> (même DOM,
+// mêmes styles) ; la section lui délègue la carte quand l'outil est ouvert.
 
-import { html, nothing, type ReactiveController, type ReactiveControllerHost, type TemplateResult } from "lit";
+import { html, nothing, type ReactiveControllerHost, type TemplateResult } from "lit";
 import { type DeviceInfo, editRooms, errorCode, errorText, type RoomEdit, type RoomSetting } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import type { StringKey } from "../i18n";
@@ -20,7 +20,7 @@ type RoomAction = "rename" | "split" | "merge" | undefined;
  * Réglages par pièce : listes de choix room_N_<clé> de l'intégration, affichées si le
  * modèle les a. Clés vérifiées par tests/test_contract.py.
  */
-export const ROOM_SELECTS = [
+const ROOM_SELECTS = [
   "suction_level",
   "water_volume",
   "mop_pad_humidity",
@@ -42,7 +42,7 @@ const NO_SHAPES: Shape[] = [];
 type RoomPending = { hidden: Set<number>; floors: Map<number, [number, number | null]>; until: number };
 
 /** Ce que la section prête à l'outil (ses membres protégés, partagés avec les tapis). */
-export interface RoomsDeps {
+interface RoomsDeps {
   t(key: StringKey, vars?: Record<string, string | number>): string;
   act(action: () => Promise<unknown>, success?: string): Promise<boolean>;
   busy(): boolean;
@@ -57,7 +57,7 @@ export interface RoomsDeps {
   control(platform: string, key: string, label?: string): TemplateResult | typeof nothing;
 }
 
-export interface RoomsHost extends ReactiveControllerHost {
+interface RoomsHost extends ReactiveControllerHost {
   readonly hass?: HomeAssistant;
   readonly device?: DeviceInfo;
   readonly model?: MapModel;
@@ -82,7 +82,7 @@ interface RoomsState {
 
 const initial = (): RoomsState => ({ rooms: EMPTY_SELECTION, action: undefined, name: "", ordering: false, picked: [] });
 
-export class RoomsTool implements ReactiveController {
+export class RoomsTool {
   /** État de l'outil : chaque changement redessine la section (comme un @state). */
   private _s: RoomsState = initial();
   /** Rangs et sélection d'une liste, mêmes objets tant que la liste ne change pas (carte non redessinée). */
@@ -96,11 +96,7 @@ export class RoomsTool implements ReactiveController {
   constructor(
     private readonly _host: RoomsHost,
     private readonly _deps: RoomsDeps,
-  ) {
-    _host.addController(this);
-  }
-
-  hostConnected(): void {}
+  ) {}
 
   private _set(patch: Partial<RoomsState>): void {
     this._s = { ...this._s, ...patch };

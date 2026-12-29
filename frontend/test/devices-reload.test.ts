@@ -10,7 +10,7 @@ vi.mock("../src/api", () => ({
   keepStarting: (_hass: unknown, list: unknown[]) => list,
   loadDevices: () => new Promise((resolve) => calls.push(resolve)),
 }));
-vi.mock("../src/update-check", () => ({ watchUpdates: () => undefined }));
+vi.mock("../src/update-check", () => ({ watchUpdates: () => undefined, unwatchUpdates: () => undefined }));
 
 const { DevicesController } = await import("../src/devices-controller");
 

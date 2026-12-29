@@ -432,10 +432,4 @@ export const sectionStyles = css`
   .block[hidden] {
     display: none !important;
   }
-  /* Pages sans carte du logement (Réglages, Entretien) : grille de blocs. */
-  :host([wide]) {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-    align-items: start;
-  }
 `;

@@ -37,7 +37,7 @@ export const boxBounds = (f: Box): Rect => {
 };
 
 /** Point dans un polygone (règle pair-impair). */
-export const insidePolygon = (poly: Polygon, x: number, y: number): boolean => {
+const insidePolygon = (poly: Polygon, x: number, y: number): boolean => {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [xi, yi] = poly[i];

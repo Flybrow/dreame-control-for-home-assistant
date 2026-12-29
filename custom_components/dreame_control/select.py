@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 from enum import IntEnum
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -21,7 +20,7 @@ from homeassistant.helpers.entity import EntityCategory, async_generate_entity_i
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers import entity_registry
 
-from .const import DOMAIN, UNIT_AREA
+from .const import UNIT_AREA
 
 from .coordinator import DreameVacuumDataUpdateCoordinator
 from .entity import (
@@ -906,7 +905,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up Dreame Vacuum select based on a config entry."""
-    coordinator: DreameVacuumDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator: DreameVacuumDataUpdateCoordinator = entry.runtime_data
 
     remove_entities(hass, entry, coordinator, "select", SELECTS)
     async_add_entities(
@@ -915,7 +914,7 @@ async def async_setup_entry(
         if description.exists_fn(description, coordinator.device)
     )
     update_segment_selects = partial(async_update_segment_selects, coordinator, {}, async_add_entities)
-    coordinator.async_add_listener(update_segment_selects)
+    entry.async_on_unload(coordinator.async_add_listener(update_segment_selects))
     update_segment_selects()
 
 
@@ -1006,7 +1005,7 @@ def async_remove_segment_selects(
 
     visible_only_keys = {d.key for d in SEGMENT_SELECTS if d.current_segments_only}
 
-    entry_id = coordinator._entry.entry_id if hasattr(coordinator, "_entry") else coordinator.config_entry.entry_id
+    entry_id = coordinator.config_entry.entry_id
     for entry in entity_registry.async_entries_for_config_entry(registry, entry_id):
         if entry.domain == "select" and f"{coordinator.device.mac}_room_" in entry.unique_id:
             try:
@@ -1082,13 +1081,11 @@ class DreameVacuumSelectEntity(DreameVacuumEntity, SelectEntity):
         self._attr_current_option = self.native_value
         super()._handle_coordinator_update()
 
-    @callback
     async def async_select_index(self, idx: int) -> None:
         """Select new option by index."""
         new_index = idx % len(self._attr_options)
         await self.async_select_option(self._attr_options[new_index])
 
-    @callback
     async def async_offset_index(self, offset: int, cycle: bool) -> None:
         """Offset current index."""
         current_index = self._attr_options.index(self._attr_current_option)
@@ -1103,22 +1100,18 @@ class DreameVacuumSelectEntity(DreameVacuumEntity, SelectEntity):
         if cycle or current_index != new_index:
             await self.async_select_option(self._attr_options[new_index])
 
-    @callback
     async def async_first(self) -> None:
         """Select first option."""
         await self.async_select_index(0)
 
-    @callback
     async def async_last(self) -> None:
         """Select last option."""
         await self.async_select_index(-1)
 
-    @callback
     async def async_next(self, cycle: bool) -> None:
         """Select next option."""
         await self.async_offset_index(1, cycle)
 
-    @callback
     async def async_previous(self, cycle: bool) -> None:
         """Select previous option."""
         await self.async_offset_index(-1, cycle)
@@ -1179,6 +1172,8 @@ class DreameVacuumSelectEntity(DreameVacuumEntity, SelectEntity):
 class DreameVacuumSegmentSelectEntity(DreameVacuumEntity, SelectEntity):
     """Defines a Dreame Vacuum Segment select."""
 
+    _available_now: bool | None = None  # Only while the state of an update is written
+
     def __init__(
         self,
         coordinator: DreameVacuumDataUpdateCoordinator,
@@ -1187,14 +1182,8 @@ class DreameVacuumSegmentSelectEntity(DreameVacuumEntity, SelectEntity):
     ) -> None:
         """Initialize Dreame Vacuum Segment Select."""
         self.segment_id = segment_id
-        self.segment = None
-        self.segments = None
-        if description.current_segments_only:
-            self.segments = copy.deepcopy(coordinator.device.status.current_segments)
-        else:
-            self.segments = copy.deepcopy(coordinator.device.status.segments)
-        if segment_id in self.segments:
-            self.segment = self.segments[segment_id]
+        self.segments = coordinator.rooms(description.current_segments_only)
+        self.segment = self.segments.get(segment_id)
 
         if description.set_fn is None and (description.property_key is not None or description.key is not None):
             if description.property_key is not None:
@@ -1237,16 +1226,8 @@ class DreameVacuumSegmentSelectEntity(DreameVacuumEntity, SelectEntity):
     def _set_id(self) -> None:
         """Set name, unique id and icon of the entity"""
         if self.entity_description.name == "":
-            if self._name_placeholder:
-                self._attr_translation_placeholders = {"index": str(self.segment_id)}
-                self.__dict__.pop("name", None)
-            else:
-                self._attr_name = self._localized_name(
-                    "select",
-                    self.entity_description.key,
-                    f"room_{self.segment_id}_{self.entity_description.key}".replace("_", " ").title(),
-                    index=self.segment_id,
-                )
+            self._attr_translation_placeholders = {"index": str(self.segment_id)}
+            self.__dict__.pop("name", None)
         else:
             self._attr_name = f"{self._localize_entity("select", self.entity_description.key, self.entity_description.key.replace("_", " ").title())} {self._localize_segment_name(self.segment, self.segment_id)}"
 
@@ -1260,9 +1241,7 @@ class DreameVacuumSegmentSelectEntity(DreameVacuumEntity, SelectEntity):
     @property
     def segment_list(self) -> dict:
         """Return the segment list for the select."""
-        if not self.entity_description.current_segments_only:
-            return self.device.status.segments
-        return self.device.status.current_segments
+        return self.coordinator.rooms(self.entity_description.current_segments_only)
 
     @property
     def enabled(self) -> bool:
@@ -1277,11 +1256,17 @@ class DreameVacuumSegmentSelectEntity(DreameVacuumEntity, SelectEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
+        try:
+            self._update_from_robot()
+        finally:
+            self._available_now = None
+
+    def _update_from_robot(self) -> None:
         changed = False
         device_segments = self.segment_list
-        if self.segments != device_segments:
+        if self.segments is not device_segments:
             changed = True
-            self.segments = copy.deepcopy(device_segments)
+            self.segments = device_segments
             if self.segments and self.segment_id in self.segments:
                 if self.segment != self.segments[self.segment_id]:
                     self.segment = self.segments[self.segment_id]
@@ -1290,7 +1275,7 @@ class DreameVacuumSegmentSelectEntity(DreameVacuumEntity, SelectEntity):
                 self.segment = None
                 self._set_id()
 
-        available = self.available
+        available = self._available_now = self.available
         if available != self._options_available:
             self._options_available = available
             changed = True
@@ -1326,13 +1311,11 @@ class DreameVacuumSegmentSelectEntity(DreameVacuumEntity, SelectEntity):
             options[self.segment.type] = self._localize_segment_name(self.segment, self.segment.id)
         return {name: type_code for type_code, name in sorted(options.items())}
 
-    @callback
     async def async_select_index(self, idx: int) -> None:
         """Select new option by index."""
         new_index = idx % len(self._attr_options)
         await self.async_select_option(self._attr_options[new_index])
 
-    @callback
     async def async_offset_index(self, offset: int, cycle: bool) -> None:
         """Offset current index."""
         current_index = self._attr_options.index(self._attr_current_option)
@@ -1347,22 +1330,18 @@ class DreameVacuumSegmentSelectEntity(DreameVacuumEntity, SelectEntity):
         if cycle or current_index != new_index:
             await self.async_select_option(self._attr_options[new_index])
 
-    @callback
     async def async_first(self) -> None:
         """Select first option."""
         await self.async_select_index(0)
 
-    @callback
     async def async_last(self) -> None:
         """Select last option."""
         await self.async_select_index(-1)
 
-    @callback
     async def async_next(self, cycle: bool) -> None:
         """Select next option."""
         await self.async_offset_index(1, cycle)
 
-    @callback
     async def async_previous(self, cycle: bool) -> None:
         """Select previous option."""
         await self.async_offset_index(-1, cycle)
@@ -1403,6 +1382,8 @@ class DreameVacuumSegmentSelectEntity(DreameVacuumEntity, SelectEntity):
     @property
     def available(self) -> bool:
         """Return True if entity is available."""
+        if self._available_now is not None:
+            return self._available_now
         if not self.device.device_connected or (self._attr_available and self.segment is None):
             return False
         if self.entity_description.segment_available_fn is not None:

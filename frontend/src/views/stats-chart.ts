@@ -1,10 +1,10 @@
 // <dc-stats-chart> : activité par semaine ou par mois (statistiques longue durée de HA).
 
 import { css, html, nothing, svg } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
-import { errorText, isAdmin, migrationPlan, type DeviceInfo } from "../api";
+import { property, state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
+import { errorText, isAdmin, migrationPlan, type DeviceInfo, type Rename } from "../api";
 import { type StringKey } from "../i18n";
-import { legacyStatIds } from "./stats-rules";
 import { langOf } from "./format";
 import { renderSegmented } from "./widgets";
 import { DcElement } from "./dc-element";
@@ -47,37 +47,34 @@ export class DcStatsChart extends DcElement {
   /** Lecture des statistiques refusée (enregistreur indisponible…) : dit, pas un graphique vide. */
   @state() private _failed?: string;
   private _key = "";
-  /** Identifiants Dreame Vacuum (historique plus long) tant que la bascule n'est pas faite. */
-  @state() private _legacy?: Record<string, string>;
-  private _legacyLoading = false;
+  /** Renommages prévus par la bascule ; undefined tant que son plan n'est pas lu. */
+  @state() private _renames?: Rename[];
+  private _planAsked = false;
 
+  /** Capteur, ou celui de Dreame Vacuum (historique plus long) tant que la bascule n'est pas faite. */
   private _statId(): string | undefined {
     const own = this.device?.entities.sensor?.[this._metric];
-    return this._legacy?.[this._metric] ?? own;
+    return this._renames?.find((r) => r.from === own)?.to ?? own;
   }
 
-  private _loadLegacy(): void {
+  private _loadPlan(): void {
     // Utilisateur pas encore connu (premier affichage) : attendre, ne rien décider.
-    if (this._legacyLoading || !this.hass?.user || !this.device) return;
-    this._legacyLoading = true;
+    if (this._planAsked || !this.hass?.user || !this.device) return;
+    this._planAsked = true;
     // Plan de bascule réservé aux administrateurs : inutile de le demander pour les autres.
     if (!isAdmin(this.hass)) {
-      this._legacy = {};
+      this._renames = [];
       return;
     }
     migrationPlan(this.hass, this.device.entry_id)
-      .then((plan) => (this._legacy = legacyStatIds(plan.renames)))
-      .catch(() => (this._legacy = {}));
+      .then((plan) => (this._renames = plan.renames ?? []))
+      .catch(() => (this._renames = []));
   }
 
-
   protected willUpdate(): void {
-    if (this._legacy === undefined) {
-      this._loadLegacy();
-      // Non-administrateur : rien à attendre (posé tout de suite), on continue. Sinon : la
-      // réponse du plan relancera le rendu.
-      if (this._legacy === undefined) return;
-    }
+    this._loadPlan();
+    // Plan pas encore lu : sa réponse relancera le rendu.
+    if (!this._renames) return;
     const id = this._statId();
     const key = `${id}:${this._period}`;
     if (!this.hass || !id || key === this._key) return;

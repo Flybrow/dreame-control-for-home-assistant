@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { describeAutomation, describeCondition, describeTrigger, type DescribeContext } from "../src/views/automation-describe";
-import { buildConfig, mergeConfig, newSchedule, nextFromConfig, parseConfig, type SimpleSchedule } from "../src/views/automations";
+import { buildConfig, mergeConfig, newSchedule, parseConfig, type SimpleSchedule } from "../src/views/automations";
 import { buildConditions, buildTriggers, conditionValid, parseCondition, parseTrigger, triggerValid, type ExtraCondition, type ExtraTrigger } from "../src/views/schedule-rules";
 import { ZONE_AWAY_TEMPLATE } from "../src/views/presence-rules";
 
@@ -190,7 +190,7 @@ describe("fusion avec l'automatisation existante", () => {
   });
 });
 
-describe("validité et prochaine exécution", () => {
+describe("validité", () => {
   it("éléments incomplets refusés", () => {
     expect(triggerValid({ kind: "state", entity: "", to: "on", minutes: 0 })).toBe(false);
     expect(triggerValid({ kind: "state", entity: "x.y", to: "", minutes: 0 })).toBe(false);
@@ -198,13 +198,6 @@ describe("validité et prochaine exécution", () => {
     expect(conditionValid({ kind: "numeric", entity: "sensor.x", above: 30, below: 10 })).toBe(false);
     expect(conditionValid({ kind: "time", after: "10:00", before: "10:00" })).toBe(false);
     expect(conditionValid({ kind: "workday", entity: "binary_sensor.workday_sensor" })).toBe(true);
-  });
-
-  it("la plus proche des heures ; aucune sans heure fixe", () => {
-    const from = new Date("2026-12-07T12:00:00Z"); // lundi
-    const next = (s: SimpleSchedule) => nextFromConfig(buildConfig(s, targets, "a", "R"), from, "UTC")?.toISOString();
-    expect(next(full({ days: [0, 1, 2, 3, 4, 5, 6] }))).toBe("2026-12-07T15:00:00.000Z");
-    expect(next(full({ timeEnabled: false }))).toBeUndefined();
   });
 });
 

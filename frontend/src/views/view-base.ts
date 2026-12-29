@@ -46,7 +46,6 @@ export abstract class ViewBase extends DcElement {
   @state() protected _error = false;
   /** Abonné depuis un moment sans aucune carte : le robot n'en a pas. */
   @state() private _noMap = false;
-  /** Carte affichée mais plus mise à jour (réabonnement en échec, nouvel essai en cours). */
   /** Dernière carte reçue (pour la reconstruire, par ex. plus petite après un refus de canvas). */
   private _lastMap?: MapEvent;
 
@@ -54,6 +53,7 @@ export abstract class ViewBase extends DcElement {
     return new MapModel(ev.map, roomNamesFor(ev.map, ev.names, this._vacuum), isDocked(this._vacuum));
   }
 
+  /** Carte affichée mais plus mise à jour (réabonnement en échec, nouvel essai en cours). */
   @state() protected _stale = false;
   /** Référence stable (pas de nouveau rendu de la carte à chaque mise à jour). */
   private _obstacleNameOf = (type: number) => obstacleName(this.hass, type);
@@ -83,7 +83,7 @@ export abstract class ViewBase extends DcElement {
     () => this.requestUpdate(),
     () => this._feed.reconnected(),
   );
-  /** Ajouts gardés par HA (image de fond, meubles), par étage. */
+  /** Ajouts gardés par HA (image de fond, zones de nettoyage), par étage. */
   private readonly _localFeed = new LocalMapFeed(() => this.requestUpdate());
   /** Nettoyage en cours : pièces terminées / en cours, surface restante. */
   @state() protected _progress?: CleaningProgress;
@@ -96,7 +96,7 @@ export abstract class ViewBase extends DcElement {
     close: () => (this._hold = undefined),
     preview: () => this._mapState.override?.model,
     live: () => this._model,
-    hasSection: (section) => this._hasSections() && this._sections.some((s) => s.id === section),
+    hasSection: (section) => this._hasSections() && this._sections.some((s) => s.id === section && (!s.admin || isAdmin(this.hass))),
     withSection: (section, action) => void this._withSection(section, action),
     mapSize: () => (this._map ? { width: this._map.clientWidth, height: this._map.clientHeight } : undefined),
   });
@@ -134,9 +134,9 @@ export abstract class ViewBase extends DcElement {
       this._syncNative();
       this._localFeed.start((cb) => subscribeLocalMap(hass, entry, cb));
     },
-    closed: () => {
-      this._nativeFeed.stop();
-      this._localFeed.stop();
+    closed: (lost) => {
+      this._nativeFeed.stop(lost);
+      this._localFeed.stop(lost);
     },
     map: (ev) => {
       this._error = false;
@@ -366,14 +366,14 @@ export abstract class ViewBase extends DcElement {
   }
 
   protected get _sections() {
-    // Planning : configuration des automatisations, réservée aux administrateurs comme dans
-    // HA (les autres voient le prochain départ dans l'Agenda).
-    const all = isAdmin(this.hass) ? SECTIONS : SECTIONS.filter((s) => s.id !== "schedules");
+    // Édition de la carte et Planning : réservés aux administrateurs, comme la configuration des
+    // automatisations dans HA (les autres voient le prochain départ dans l'Agenda).
+    const all = SECTIONS.filter((s) => !s.admin || isAdmin(this.hass));
     if (!this.tabs?.length) return all;
     const allowed = all.filter((s) => this.tabs!.includes(s.id));
     if (allowed.length) return allowed;
-    // Carte limitée au Planning, vue par un non-administrateur : cet onglet seul (il dit qu'il est
-    // réservé), pas tous les autres. Onglets inconnus seulement : tous.
+    // Carte limitée à des onglets réservés, vue par un non-administrateur : ceux-là seuls (ils
+    // disent qu'ils sont réservés), pas tous les autres. Onglets inconnus seulement : tous.
     const configured = SECTIONS.filter((s) => this.tabs!.includes(s.id));
     return configured.length ? configured : all;
   }
@@ -384,10 +384,8 @@ export abstract class ViewBase extends DcElement {
 
   // --- Rendu ----------------------------------------------------------------
 
-  /** Présentation des blocs de l'onglet : cartes (console) et grille (pages sans carte). */
-  protected _sectionLook(): { console: boolean; wide: boolean } {
-    return { console: false, wide: false };
-  }
+  /** Blocs de l'onglet présentés en cartes (vue « console »). */
+  protected readonly _console: boolean = false;
 
   /** Onglet réellement affiché (le premier autorisé si l'onglet mémorisé est exclu). */
   protected get _currentSection(): Section {
@@ -418,9 +416,7 @@ export abstract class ViewBase extends DcElement {
       this._sectionCache = { key, el: fresh };
     }
     const el = this._sectionCache.el;
-    const look = this._sectionLook();
-    el.toggleAttribute("console", look.console);
-    el.toggleAttribute("wide", look.wide);
+    el.toggleAttribute("console", this._console);
     el.hass = this.hass;
     el.device = this.device;
     el.model = this._model;

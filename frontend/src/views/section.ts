@@ -37,7 +37,7 @@ export abstract class SectionBase extends DcElement {
   @property({ attribute: false }) device?: DeviceInfo;
   @property({ attribute: false }) model?: MapModel;
   @property({ attribute: false }) mapView?: DcMapView;
-  /** Ajouts gardés par HA pour l'étage affiché (image de fond, meubles). */
+  /** Ajouts gardés par HA pour l'étage affiché (image de fond, zones de nettoyage). */
   @property({ attribute: false }) localFloor: LocalFloor = EMPTY_FLOOR;
   /** Les mêmes, pour toutes les cartes. */
   @property({ attribute: false }) localFloors?: LocalFloors;

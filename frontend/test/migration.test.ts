@@ -1,6 +1,6 @@
 // Bascule depuis Dreame Vacuum : automatisations qui visent les anciens identifiants Dreame Control.
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   affectedAutomations,
   clearPendingFix,
@@ -23,6 +23,9 @@ const renames = [
   { from: "vacuum.robot_2", to: "vacuum.robot" },
   { from: "sensor.robot_cleaning_history_2", to: "sensor.robot_cleaning_history" },
 ];
+
+/** Renommages seuls : ni action ni appareil Dreame Vacuum à corriger. */
+const only = migrationContext({ renames, robotEntities: [] });
 
 const schedule = () => ({
   id: "dreame_control_abc",
@@ -90,20 +93,32 @@ describe("retargetConfig", () => {
 });
 
 describe("affectedAutomations", () => {
-  it("programmation de Dreame Control : réécrite ; YAML sans identifiant : à la main ; sans lien : ignorée", () => {
+  it("programmation de Dreame Control : à réécrire ; sans lien, ou configuration illisible : ignorée", () => {
     const { editable, todo, manual } = affectedAutomations(
       [
-        { id: "a", name: "A", config: schedule() },
-        { name: "B (yaml)", config: schedule() },
-        { id: "c", name: "C", config: { target: { entity_id: "vacuum.other" } } },
-        { id: "d", name: "D" },
+        { id: "dreame_control_a", name: "A", config: schedule() },
+        { id: "dreame_control_c", name: "C", config: { target: { entity_id: "vacuum.other" } } },
+        { id: "dreame_control_d", name: "D" },
       ],
-      renames,
+      only,
     );
-    expect(editable.map((e) => e.automation.name)).toEqual(["A"]);
-    expect(editable[0].config.actions[0].target.entity_id).toBe("vacuum.robot");
+    expect(editable.map((a) => a.name)).toEqual(["A"]);
     expect(todo).toEqual([]);
-    expect(manual.map((m) => m.name)).toEqual(["B (yaml)"]);
+    expect(manual).toEqual([]);
+  });
+
+  it("reconnue à son identifiant seul : une automatisation de l'utilisateur où une étape a été copiée du Planning reste la sienne", () => {
+    // Étapes copiées dans l'éditeur de HA (il copie aussi leurs repères « dc: »), y compris dans un bloc.
+    const copied = { id: "1700000000000", name: "La mienne", config: { ...schedule(), id: "1700000000000" } };
+    const nested = {
+      id: "1700000000001",
+      name: "Imbriquée",
+      config: { actions: [{ if: [{ alias: "dc:away", condition: "state" }], then: [{ action: "vacuum.start", target: { entity_id: "vacuum.robot_2" } }] }] },
+    };
+    const yaml = { name: "En YAML", config: schedule() };
+    const { editable, todo } = affectedAutomations([copied, nested, yaml], only);
+    expect(editable).toEqual([]);
+    expect(todo.map((t) => t.automation.name)).toEqual(["La mienne", "Imbriquée", "En YAML"]);
   });
 
   it("automatisation de l'utilisateur : jamais réécrite, listée avec les changements à faire", () => {
@@ -115,10 +130,8 @@ describe("affectedAutomations", () => {
         actions: [{ action: "vacuum.start", target: { entity_id: "vacuum.robot_2" } }, { action: "notify.x", data: { message: "{{ states('sensor.robot_cleaning_history_2') }}" } }],
       },
     };
-    // Programmation de Dreame Control sans identifiant « dreame_control_ » : reconnue à ses repères « dc: ».
-    const marked = { id: "old_1", name: "Ancienne", config: { ...schedule(), id: "old_1" } };
-    const { editable, todo, manual } = affectedAutomations([user, marked], renames);
-    expect(editable.map((e) => e.automation.name)).toEqual(["Ancienne"]);
+    const { editable, todo, manual } = affectedAutomations([user], only);
+    expect(editable).toEqual([]);
     expect(todo.map((t) => t.automation.name)).toEqual(["Le soir"]);
     expect(todo[0].changes).toEqual(["vacuum.robot_2 → vacuum.robot", "{{ states('sensor.robot_cleaning_history_2') }} → {{ states('sensor.robot_cleaning_history') }}"]);
     expect(manual).toEqual([]);
@@ -155,23 +168,23 @@ describe("retargetAutomation", () => {
   it("réécrite seulement s'il y a quelque chose à changer", async () => {
     const saved: unknown[] = [];
     const api = { get: async () => config(), save: async (_id: string, c: unknown) => saved.push(c) };
-    expect(await retargetAutomation("a", renames, api)).toBe("updated");
+    expect(await retargetAutomation("a", only, api)).toBe("updated");
     expect(saved).toHaveLength(1);
     const done = { get: async () => ({ id: "a", actions: [{ target: { entity_id: "vacuum.robot" } }] }), save: async () => saved.push(1) };
-    expect(await retargetAutomation("a", renames, done)).toBe("unchanged");
+    expect(await retargetAutomation("a", only, done)).toBe("unchanged");
     expect(saved).toHaveLength(1);
   });
 
   it("introuvable dans l'éditeur (404 : YAML / paquet) : à modifier à la main, pas un échec", async () => {
     const api = { get: async () => Promise.reject({ error: "Not found", status_code: 404 }), save: async () => undefined };
-    expect(await retargetAutomation("a", renames, api)).toBe("manual");
+    expect(await retargetAutomation("a", only, api)).toBe("manual");
   });
 
   it("autre erreur de lecture ou d'écriture : échec", async () => {
     const readFails = { get: async () => Promise.reject({ error: "boom", status_code: 500 }), save: async () => undefined };
-    expect(await retargetAutomation("a", renames, readFails)).toBe("failed");
+    expect(await retargetAutomation("a", only, readFails)).toBe("failed");
     const writeFails = { get: async () => config(), save: async () => Promise.reject(new Error("refus")) };
-    expect(await retargetAutomation("a", renames, writeFails)).toBe("failed");
+    expect(await retargetAutomation("a", only, writeFails)).toBe("failed");
   });
 });
 
@@ -257,6 +270,17 @@ describe("migrateConfig : appareil et entités Dreame Vacuum (identifiants de re
     // « vacuum.autre » : un autre robot reste sous Dreame Vacuum.
     expect(refs).toEqual({ deviceIds: ["dv_device"], registryIds: ["r1"], otherRobots: true });
   });
+
+  it("ancien identifiant de l'appareil (partagé avant Home Assistant 2026.8, plus aucune entité ne le porte) : l'automatisation qui le cite est signalée", () => {
+    const entries = [
+      { id: "r1", entity_id: "vacuum.robot", platform: "dreame_vacuum", device_id: "dv_device" },
+      { id: "r2", entity_id: "vacuum.robot_2", platform: "dreame_control", device_id: "dc_device" },
+    ];
+    const source = sourceRefsOf(entries, ["dc_device", "dv_device", "shared_device"]);
+    expect(source).toEqual({ deviceIds: ["dv_device", "shared_device"], registryIds: ["r1"], otherRobots: false });
+    const old = { id: "1", name: "Ancien appareil", config: { actions: [{ action: "vacuum.start", target: { device_id: "shared_device" } }] } };
+    expect(affectedAutomations([old], ctx({ source })).manual).toEqual([old]);
+  });
 });
 
 describe("affectedAutomations avec le contexte de bascule", () => {
@@ -283,31 +307,28 @@ describe("affectedAutomations avec le contexte de bascule", () => {
 });
 
 describe("correction rejouable après la bascule", () => {
-  const memory = () => {
-    const data = new Map<string, string>();
-    return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k) };
-  };
+  /** Stockage du navigateur. */
+  const data = new Map<string, string>();
+  beforeEach(() => {
+    data.clear();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k) });
+  });
+  afterEach(() => vi.unstubAllGlobals());
 
   it("enregistrée par robot, relue, puis effacée", () => {
-    const store = memory();
     const fix = { renames: [...renames], deviceIds: ["dv_device"], registryIds: ["dv_reg_vacuum"] };
-    savePendingFix(store, "e1", fix);
-    expect(loadPendingFix(store, "e1")).toEqual(fix);
-    expect(loadPendingFix(store, "e2")).toBeUndefined();
-    clearPendingFix(store, "e1");
-    expect(loadPendingFix(store, "e1")).toBeUndefined();
+    savePendingFix("e1", fix);
+    expect(loadPendingFix("e1")).toEqual(fix);
+    expect(loadPendingFix("e2")).toBeUndefined();
+    clearPendingFix("e1");
+    expect(loadPendingFix("e1")).toBeUndefined();
   });
 
-  it("contenu invalide ou stockage indisponible : ignoré sans erreur", () => {
-    const store = memory();
-    store.setItem("dreame_control.migration_fix.e1", "{pas du json");
-    expect(loadPendingFix(store, "e1")).toBeUndefined();
-    store.setItem("dreame_control.migration_fix.e1", JSON.stringify({ renames: [{ from: 1 }], deviceIds: [], registryIds: [] }));
-    expect(loadPendingFix(store, "e1")).toBeUndefined();
-    const broken = { getItem: () => { throw new Error("refus"); }, setItem: () => { throw new Error("refus"); }, removeItem: () => { throw new Error("refus"); } };
-    expect(() => savePendingFix(broken, "e1", { renames: [], deviceIds: [], registryIds: [] })).not.toThrow();
-    expect(loadPendingFix(broken, "e1")).toBeUndefined();
-    expect(() => clearPendingFix(broken, "e1")).not.toThrow();
+  it("contenu invalide : ignoré sans erreur", () => {
+    data.set("dreame_control.migration_fix.e1", "{pas du json");
+    expect(loadPendingFix("e1")).toBeUndefined();
+    data.set("dreame_control.migration_fix.e1", JSON.stringify({ renames: [{ from: 1 }], deviceIds: [], registryIds: [] }));
+    expect(loadPendingFix("e1")).toBeUndefined();
   });
 
   it("seuls les renommages faits (ancien identifiant disparu de HA) sont rejoués", () => {
@@ -322,22 +343,20 @@ describe("correction rejouable après la bascule", () => {
   });
 
   it("carte de reprise ignorée : retenue par automatisation, revient seulement pour une nouvelle", () => {
-    const store = memory();
     const list = [{ id: "a1", name: "Cuisine" }, { id: "a2", name: "Salon" }];
-    saveDismissedRepair(store, "e1", repairKeys(list));
-    expect(isDismissedRepair(store, "e1", repairKeys([...list].reverse()))).toBe(true);
+    saveDismissedRepair("e1", repairKeys(list));
+    expect(isDismissedRepair("e1", repairKeys([...list].reverse()))).toBe(true);
     // Une corrigée à la main (liste réduite) : la carte ne revient pas pour l'autre.
-    expect(isDismissedRepair(store, "e1", repairKeys([list[1]]))).toBe(true);
+    expect(isDismissedRepair("e1", repairKeys([list[1]]))).toBe(true);
     // Liste différente au rechargement (correction en attente → liste du robot) : sous-ensemble, rien.
-    expect(isDismissedRepair(store, "e2", repairKeys(list))).toBe(false);
-    expect(isDismissedRepair(store, "e1", repairKeys([...list, { id: "a3", name: "Chambre" }]))).toBe(false);
+    expect(isDismissedRepair("e2", repairKeys(list))).toBe(false);
+    expect(isDismissedRepair("e1", repairKeys([...list, { id: "a3", name: "Chambre" }]))).toBe(false);
     // Les ignorées s'accumulent.
-    saveDismissedRepair(store, "e1", ["a3"]);
-    expect(isDismissedRepair(store, "e1", ["a1", "a2", "a3"])).toBe(true);
-    store.setItem("dreame_control.migration_fix_dismissed.e1", "{cassé");
-    expect(isDismissedRepair(store, "e1", ["a1"])).toBe(false);
+    saveDismissedRepair("e1", ["a3"]);
+    expect(isDismissedRepair("e1", ["a1", "a2", "a3"])).toBe(true);
+    data.set("dreame_control.migration_fix_dismissed.e1", "{cassé");
+    expect(isDismissedRepair("e1", ["a1"])).toBe(false);
   });
-
 });
 
 describe("migrateConfig : déclencheurs d'événements dreame_vacuum_*", () => {

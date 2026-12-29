@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import numpy as np
 import pytest
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.dreame_control.control.const import DATA_MAP_STREAMS
 from custom_components.dreame_control.control.native_map import (
@@ -18,8 +19,9 @@ from custom_components.dreame_control.control.native_map import (
 )
 from custom_components.dreame_control.dreame.map import DreameVacuumMapRenderer
 from custom_components.dreame_control.dreame.types import MapData, MapImageDimensions, Path, PathType, Point, Segment
+from tests.simulated_robot import simulated, started
 
-CAMERA = SimpleNamespace(_segment_names=None, _locale=None, _imperial=False)
+LABELS = {"segment_names": None, "locale": None, "imperial": False}
 DEVICE = SimpleNamespace(
     capability=SimpleNamespace(robot_type=0),
     status=SimpleNamespace(robot_status=0, station_status=0),
@@ -55,7 +57,7 @@ def test_robot_moving_does_not_change_the_native_image():
     camera = DreameVacuumMapRenderer(None, None, [], 0, False, False)
     assert camera.render_map(_map((-500, -500)), 0, 0) != camera.render_map(_map((800, 200), 2), 0, 0)
 
-    renderer = native_renderer({}, DEVICE, CAMERA)
+    renderer = native_renderer({}, DEVICE, LABELS)
     first = json.loads(build_native(renderer, DEVICE, _map((-500, -500))))
     moved = json.loads(build_native(renderer, DEVICE, _map((800, 200), 2)))
     assert first["image"] == moved["image"]
@@ -66,7 +68,7 @@ def test_robot_moving_does_not_change_the_native_image():
 
 def test_native_renderer_keeps_the_camera_options():
     renderer = native_renderer(
-        {"hidden_map_objects": ["obstacle"], "icon_set": 2, "square": True}, DEVICE, CAMERA
+        {"hidden_map_objects": ["obstacle"], "icon_set": 2, "square": True}, DEVICE, LABELS
     )
     assert not renderer.config.robot and not renderer.config.path
     assert not renderer.config.obstacle
@@ -76,7 +78,7 @@ def test_native_renderer_keeps_the_camera_options():
 
 def test_robot_or_path_hidden_by_user_are_reported():
     # Masqués dans les options : l'interface ne doit pas les redessiner par-dessus.
-    renderer = native_renderer({"hidden_map_objects": ["path", "obstacle"]}, DEVICE, CAMERA)
+    renderer = native_renderer({"hidden_map_objects": ["path", "obstacle"]}, DEVICE, LABELS)
     payload = json.loads(build_native(renderer, DEVICE, _map((0, 0)), ["path"]))
     assert payload["hidden"] == ["path"]
     from custom_components.dreame_control.control.native_map import hidden_by_user
@@ -86,7 +88,7 @@ def test_robot_or_path_hidden_by_user_are_reported():
 
 
 def test_empty_unchanged_or_failed_render():
-    renderer = native_renderer({}, DEVICE, CAMERA)
+    renderer = native_renderer({}, DEVICE, LABELS)
     assert build_native(renderer, DEVICE, None) is None
     empty = _map((0, 0))
     empty.empty_map = True
@@ -117,6 +119,7 @@ def _coordinator():
     )
     coordinator = SimpleNamespace(
         device=device,
+        live_map=SimpleNamespace(labels=LABELS),
         async_add_listener=lambda cb: listeners.append(cb) or (lambda: listeners.remove(cb)),
     )
     return coordinator, map_data, listeners
@@ -132,9 +135,7 @@ async def test_same_image_sent_once_and_newcomer_gets_it_without_render(hass):
         return '{"image":"%s"}' % next(images)
 
     a, b = [], []
-    with patch.object(NativeStream, "_build", build), patch.object(NativeStream, "MIN_INTERVAL", 0), patch(
-        "custom_components.dreame_control.control.native_map.map_camera", return_value=CAMERA
-    ):
+    with patch.object(NativeStream, "_build", build), patch.object(NativeStream, "MIN_INTERVAL", 0):
         stop_a = async_subscribe_native(hass, "e", coordinator, {}, a.append)
         await hass.async_block_till_done()
         # Le robot avance (nouvelle image de carte) : même image native, rien n'est envoyé.
@@ -163,9 +164,7 @@ async def test_native_stream_does_not_poll_the_robot(hass):
     coordinator, _map_data, _listeners = _coordinator()
     polls = []
     coordinator.device.update_map = lambda: polls.append(1)
-    with patch.object(NativeStream, "_build", lambda *_: None), patch(
-        "custom_components.dreame_control.control.native_map.map_camera", return_value=CAMERA
-    ):
+    with patch.object(NativeStream, "_build", lambda *_: None):
         stop = async_subscribe_native(hass, "e", coordinator, {}, lambda _p: None)
         await hass.async_block_till_done(wait_background_tasks=True)
         stop()
@@ -176,9 +175,10 @@ async def test_without_map_camera_subscription_is_refused(hass, hass_ws_client):
     from custom_components.dreame_control.control import websocket_api as ws
 
     coordinator, _map_data, listeners = _coordinator()
+    coordinator.live_map = None
     ws.async_setup_websocket(hass)
     client = await hass_ws_client(hass)
-    with patch.object(ws, "get_coordinator", return_value=coordinator):
+    with patch.object(ws, "readable_coordinator", return_value=coordinator):
         await client.send_json({"id": 1, "type": "dreame_control/map/native/subscribe", "entry_id": "e"})
         msg = await client.receive_json()
     assert msg["error"]["code"] == "not_found"
@@ -216,7 +216,7 @@ async def test_failed_render_is_retried_later_without_any_update(hass):
     module = "custom_components.dreame_control.control.native_map"
     step = NativeStream.MIN_INTERVAL
     got = []
-    with patch.object(NativeStream, "_build", build), patch(f"{module}.map_camera", return_value=CAMERA), patch(
+    with patch.object(NativeStream, "_build", build), patch(
         f"{module}._monotonic", side_effect=lambda: clock[0]
     ):
         stop = async_subscribe_native(hass, "e", coordinator, {}, got.append)
@@ -236,7 +236,7 @@ async def test_failed_render_is_retried_later_without_any_update(hass):
 def test_render_failure_is_flagged_for_retry():
     stream = NativeStream.__new__(NativeStream)
     stream._renderer = None
-    stream._make_renderer = lambda: native_renderer({}, DEVICE, CAMERA)
+    stream._make_renderer = lambda: native_renderer({}, DEVICE, LABELS)
     stream._hidden = []
     stream._failed = False
     stream._traced = False
@@ -251,7 +251,7 @@ def test_render_failure_is_flagged_for_retry():
 
 
 def test_too_small_map_is_not_a_failure():
-    renderer = native_renderer({}, DEVICE, CAMERA)
+    renderer = native_renderer({}, DEVICE, LABELS)
     tiny = _map((0, 0))
     tiny.dimensions = MapImageDimensions(0, 0, 1, 1, 50)
     assert build_native(renderer, DEVICE, tiny) is None
@@ -276,7 +276,7 @@ async def test_renders_at_most_every_few_seconds_unless_status_changes(hass):
         return '{"image":"%d"}' % len(renders)
 
     module = "custom_components.dreame_control.control.native_map"
-    with patch.object(NativeStream, "_build", build), patch(f"{module}.map_camera", return_value=CAMERA), patch(
+    with patch.object(NativeStream, "_build", build), patch(
         f"{module}._monotonic", side_effect=lambda: clock[0]
     ):
         stop = async_subscribe_native(hass, "e", coordinator, {}, lambda _p: None)
@@ -303,9 +303,7 @@ async def test_renders_at_most_every_few_seconds_unless_status_changes(hass):
 async def test_newcomer_never_gets_an_older_image_after_a_newer_one(hass):
     coordinator, _map_data, _listeners = _coordinator()
     a, b = [], []
-    with patch.object(NativeStream, "_build", lambda *_: '{"image":"old"}'), patch(
-        "custom_components.dreame_control.control.native_map.map_camera", return_value=CAMERA
-    ):
+    with patch.object(NativeStream, "_build", lambda *_: '{"image":"old"}'):
         stop_a = async_subscribe_native(hass, "e", coordinator, {}, a.append)
         await hass.async_block_till_done()
         stop_b = async_subscribe_native(hass, "e", coordinator, {}, b.append)
@@ -320,25 +318,26 @@ async def test_newcomer_never_gets_an_older_image_after_a_newer_one(hass):
 # --- Caméra de carte, flux sans image, minuterie ---------------------------------------
 
 
-async def test_map_camera_found_by_its_unique_id(hass):
-    """Caméra de la carte en direct retrouvée par son identifiant unique ; composant caméra
-    absent ou entité inconnue : NoMapCamera."""
-    from homeassistant.helpers import entity_registry as er
+async def test_live_map_is_known_while_its_camera_is_loaded(hass):
+    """Caméra du plan en direct : connue du coordinateur dès qu'elle est chargée (ni celle d'un étage
+    enregistré, ni celle des données), oubliée quand elle part ; désactivée, pas de carte native."""
+    hass.config.language = "fr"
+    with simulated(hass):
+        entry = await started(hass)
+        coordinator = entry.runtime_data
+        assert coordinator.live_map.entity_id == "camera.robot_map"
+        labels = coordinator.live_map.labels
+        assert labels["segment_names"][0] == "Pièce %index%" and labels["locale"]["completed"] == "Terminé"
+        assert native_renderer({}, coordinator.device, labels)._segment_names == labels["segment_names"]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        assert coordinator.live_map is None
 
-    from custom_components.dreame_control.const import DOMAIN
-    from custom_components.dreame_control.control.native_map import map_camera
-
-    device = SimpleNamespace(mac="aa:bb")
-    with pytest.raises(NoMapCamera):
-        map_camera(hass, device)
-    er.async_get(hass).async_get_or_create("camera", DOMAIN, "aa:bb_map_map", suggested_object_id="robot_map")
-    with pytest.raises(NoMapCamera):
-        map_camera(hass, device)
-    camera = object()
-    hass.data["camera"] = SimpleNamespace(get_entity=lambda entity_id: camera if entity_id == "camera.robot_map" else None)
-    assert map_camera(hass, device) is camera
-    with pytest.raises(NoMapCamera):
-        map_camera(hass, SimpleNamespace(mac="cc:dd"))
+        er.async_get(hass).async_update_entity("camera.robot_map", disabled_by=er.RegistryEntryDisabler.USER)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert hass.states.get("camera.robot_map_1") is not None
+        with pytest.raises(NoMapCamera):
+            async_subscribe_native(hass, entry.entry_id, entry.runtime_data, {}, lambda _p: None)
 
 
 async def test_newcomer_forces_a_render_while_nothing_was_sent(hass):
@@ -352,9 +351,7 @@ async def test_newcomer_forces_a_render_while_nothing_was_sent(hass):
         return None if len(renders) == 1 else '{"image":"ok"}'
 
     a, b = [], []
-    with patch.object(NativeStream, "_build", build), patch(
-        "custom_components.dreame_control.control.native_map.map_camera", return_value=CAMERA
-    ):
+    with patch.object(NativeStream, "_build", build):
         stop_a = async_subscribe_native(hass, "e", coordinator, {}, a.append)
         await hass.async_block_till_done()
         assert renders == [1] and a == []
@@ -387,9 +384,7 @@ async def test_no_render_without_clients_or_map(hass):
     stream._on_update()
     assert reads == []
     got = []
-    with patch.object(NativeStream, "_build", build), patch(
-        "custom_components.dreame_control.control.native_map.map_camera", return_value=CAMERA
-    ):
+    with patch.object(NativeStream, "_build", build):
         stop = async_subscribe_native(hass, "e", coordinator, {}, got.append)
         await hass.async_block_till_done()
         assert renders == [] and reads
@@ -419,7 +414,7 @@ async def test_pending_timer_cancelled_on_stop(hass):
         return '{"image":"%d"}' % len(renders)
 
     module = "custom_components.dreame_control.control.native_map"
-    with patch.object(NativeStream, "_build", build), patch(f"{module}.map_camera", return_value=CAMERA), patch(
+    with patch.object(NativeStream, "_build", build), patch(
         f"{module}._monotonic", side_effect=lambda: clock[0]
     ):
         stop = async_subscribe_native(hass, "e", coordinator, {}, lambda _p: None)
@@ -440,7 +435,7 @@ def test_repeated_render_errors_logged_with_traceback_once(caplog):
     """Échecs inattendus répétés : une seule trace complète par série d'échecs."""
     stream = NativeStream.__new__(NativeStream)
     stream._renderer = None
-    stream._make_renderer = lambda: native_renderer({}, DEVICE, CAMERA)
+    stream._make_renderer = lambda: native_renderer({}, DEVICE, LABELS)
     stream._hidden = []
     stream._failed = False
     stream._traced = False
@@ -456,7 +451,7 @@ def test_saved_map_ignores_robot_and_station_status():
     """Carte enregistrée : le moteur la dessine sans robot ni base (états remis à 0) ; une
     copie identique n'est donc pas redessinée même si le robot a changé d'état."""
     device = SimpleNamespace(**{**vars(DEVICE), "status": SimpleNamespace(robot_status=5, station_status=3)})
-    renderer = native_renderer({}, device, CAMERA)
+    renderer = native_renderer({}, device, LABELS)
     saved = _map((0, 0))
     saved.saved_map = True
     assert build_native(renderer, device, saved) is not None

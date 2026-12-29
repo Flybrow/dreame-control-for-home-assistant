@@ -20,3 +20,352 @@ vacuum_clean_named_zone:
         number:
           min: 1
           max: 3
+
+# Actions du pilote que l'amont ne décrit pas (l'éditeur d'automatisations n'en montrait que le nom).
+update:
+  target:
+    entity:
+      integration: dreame_control
+      domain: camera
+
+vacuum_call_action:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    key:
+      example: "start_auto_empty"
+      required: true
+      selector:
+        text:
+    value:
+      required: false
+      selector:
+        text:
+
+vacuum_set_property:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    key:
+      example: "volume"
+      required: true
+      selector:
+        text:
+    value:
+      example: "50"
+      required: false
+      selector:
+        text:
+    params:
+      required: false
+      selector:
+        object:
+
+vacuum_merge_segments:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    segments:
+      example: "[1,2]"
+      required: true
+      selector:
+        object:
+    map_id:
+      required: false
+      selector:
+        number:
+          mode: box
+
+vacuum_split_segments:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    segment:
+      example: 3
+      required: true
+      selector:
+        number:
+          mode: box
+    line:
+      example: "[-1200,500,1800,500]"
+      required: true
+      selector:
+        object:
+    map_id:
+      required: false
+      selector:
+        number:
+          mode: box
+
+vacuum_set_restricted_zone:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    walls:
+      example: "[[819,-263,4424,-263]]"
+      required: false
+      selector:
+        object:
+    zones:
+      example: "[[819,-263,4424,2105]]"
+      required: false
+      selector:
+        object:
+    no_mops:
+      example: "[[-2001,-3050,-542,515]]"
+      required: false
+      selector:
+        object:
+
+vacuum_set_carpet_area:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    carpets:
+      example: "[[819,-263,2424,1105]]"
+      required: false
+      selector:
+        object:
+    deleted_carpets:
+      example: "[[-2001,-3050,-542,515]]"
+      required: false
+      selector:
+        object:
+
+vacuum_set_carpet_type:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    id:
+      example: "[1,2] or 1"
+      required: true
+      selector:
+        object:
+    object_type:
+      example: "[0,1] or 0"
+      required: true
+      selector:
+        object:
+    carpet_type:
+      example: "[5,7] or 5"
+      required: false
+      selector:
+        object:
+
+vacuum_set_custom_carpet_cleaning:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    id:
+      example: "[1,2] or 1"
+      required: true
+      selector:
+        object:
+    object_type:
+      example: "[0,1] or 0"
+      required: true
+      selector:
+        object:
+    carpet_cleaning:
+      example: "[1,2] or 1"
+      required: false
+      selector:
+        object:
+    carpet_preferences:
+      example: '["carpet_boost"]'
+      required: false
+      selector:
+        object:
+
+vacuum_set_threshold:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    passable_thresholds:
+      example: "[[819,-263,1724,-263]]"
+      required: false
+      selector:
+        object:
+    impassable_thresholds:
+      example: "[[819,2105,1724,2105]]"
+      required: false
+      selector:
+        object:
+    ramps:
+      example: "[[819,-263,1724,300,90]]"
+      required: false
+      selector:
+        object:
+
+vacuum_set_virtual_threshold:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    virtual_thresholds:
+      example: "[[819,-263,1724,-263]]"
+      required: false
+      selector:
+        object:
+
+vacuum_set_furniture:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    furnitures:
+      example: "[[-1,2,3,1600,2000,2300,-1400,0,1.0,1,1]]"
+      required: false
+      selector:
+        object:
+
+vacuum_set_curtain:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    curtains:
+      example: "[[819,-263,1724,-263]]"
+      required: false
+      selector:
+        object:
+
+vacuum_set_predefined_points:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    points:
+      example: "[[819,-263],[-2001,515]]"
+      required: false
+      selector:
+        object:
+
+vacuum_set_router_position:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    x:
+      example: 819
+      required: true
+      selector:
+        number:
+          mode: box
+    y:
+      example: -263
+      required: true
+      selector:
+        number:
+          mode: box
+
+vacuum_set_walls:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    walls:
+      required: false
+      selector:
+        object:
+    doors:
+      required: false
+      selector:
+        object:
+    map_id:
+      required: false
+      selector:
+        number:
+          mode: box
+
+vacuum_set_segment_type:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    type:
+      example: '{"1":[4,0,null],"2":[0,0,"Workshop"]}'
+      required: true
+      selector:
+        object:
+    map_id:
+      required: false
+      selector:
+        number:
+          mode: box
+
+vacuum_set_hidden_segments:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    segments:
+      example: "[3,5]"
+      required: false
+      selector:
+        object:
+    map_id:
+      required: false
+      selector:
+        number:
+          mode: box
+
+vacuum_set_floor_material:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    material:
+      example: '{"1":[1,90],"2":[2,0]}'
+      required: true
+      selector:
+        object:
+    map_id:
+      required: false
+      selector:
+        number:
+          mode: box
+
+vacuum_set_mop_type:
+  target:
+    entity:
+      integration: dreame_control
+      domain: vacuum
+  fields:
+    mop_type:
+      example: '{"1":"A","2":"C"}'
+      required: true
+      selector:
+        object:
+    map_id:
+      required: false
+      selector:
+        number:
+          mode: box

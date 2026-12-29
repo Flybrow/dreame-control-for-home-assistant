@@ -5,8 +5,8 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { HomeAssistant } from "../../src/ha-types";
 import { loadLanguage } from "../../src/i18n";
-import { newCondition, newTrigger } from "../../src/views/schedule-rules";
 import { parseEditable, presencePatch } from "../../src/views/automations";
+import { newCondition, newTrigger } from "./schedule-drafts";
 
 interface Section extends HTMLElement {
   hass: unknown;
@@ -17,7 +17,7 @@ interface Section extends HTMLElement {
   _items?: unknown[];
 }
 
-const ent = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) => ({ entity_id, state, attributes, last_changed: "", last_updated: "" });
+const ent = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) => ({ entity_id, state, attributes });
 
 const setup = async () => {
   const el = document.createElement("dc-schedules-section") as Section;
@@ -135,6 +135,30 @@ describe("éditeur : déclencheurs et conditions", () => {
     expect(saveButton(el).disabled).toBe(false);
     // Suggestions d'états de l'entité choisie.
     expect($$(el, ".extra datalist option").map((o) => (o as HTMLOptionElement).value)).toContain("armed_away");
+  });
+
+  it("changements d'état de Home Assistant : listes d'entités (suggestions, présence) pas triées de nouveau ; entité ajoutée : elles suivent", async () => {
+    const el = await editWith({ triggers: [newTrigger("state")], presence: "skip" });
+    const hass = el.hass as { states: Record<string, unknown> };
+    const update = async (states: Record<string, unknown>) => {
+      el.hass = { ...hass, states: { ...hass.states, ...states } };
+      await el.updateComplete;
+    };
+    const people = (alex: string) => ({
+      "person.alex": ent("person.alex", alex, { friendly_name: "Alex" }),
+      "person.sam": ent("person.sam", "home", { friendly_name: "Sam" }),
+    });
+    await update(people("home"));
+    const now = () => el.shadowRoot.querySelector(".presence .now")!.textContent;
+    expect(now()).toContain("Alex, Sam");
+    const compared = vi.spyOn(String.prototype, "localeCompare");
+    await update(people("not_home"));
+    expect(now()).not.toContain("Alex");
+    expect(compared).not.toHaveBeenCalled();
+    await update({ ...people("not_home"), "person.zoe": ent("person.zoe", "not_home", { friendly_name: "Zoé" }) });
+    const options = (sel: string) => $$(el, sel + " option").map((o) => o.getAttribute("value")).filter(Boolean);
+    expect(options(".presence select")).toEqual(["person.alex", "person.sam", "person.zoe"]);
+    expect(options("#dc-sched-all")).toContain("person.zoe");
   });
 
   it("« Heure fixe » : à couper seulement s'il reste un autre déclencheur", async () => {

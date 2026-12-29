@@ -1,10 +1,9 @@
 // @vitest-environment happy-dom
-// Onglet Entretien : couleur d'usure selon le seuil réglé (relu quand il change), temps
+// Onglet Entretien : couleur d'usure selon le seuil réglé (donné avec le robot), temps
 // restant, consommables ignorés (mesure inconnue, pas en %), remise à zéro par le bouton
 // « reset_<x> » ou « reset_<x sans _dirty> », statistiques cumulées et leurs unités.
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { forgetWearThreshold, WEAR_THRESHOLD_CHANGED } from "../../src/api";
 import type { HassEntity } from "../../src/ha-types";
 import { loadLanguage } from "../../src/i18n";
 import "../../src/views/maintenance-section";
@@ -17,26 +16,17 @@ const GREEN = "var(--success-color, #43a047)";
 const ORANGE = "var(--warning-color, #ffa600)";
 const RED = "var(--error-color, #db4437)";
 
-// Le seuil est mis en cache par appareil (module api) : un entry_id différent par test.
-let n = 0;
-const nextEntry = () => `maint-${++n}`;
-
 const mount = async (opts: {
   states: HassEntity[];
   sensor: Record<string, string>;
   button?: Record<string, string>;
   admin?: boolean;
-  threshold?: () => number | undefined;
+  /** Seuil réglé, tel que le serveur le donne avec le robot. */
+  threshold?: number;
   callService?: (...args: unknown[]) => Promise<unknown>;
-  entry?: string;
 }) => {
-  const fake = fakeHass({
-    states: opts.states,
-    admin: opts.admin,
-    callService: opts.callService,
-    ws: { "dreame_control/settings/get": () => ({ settings: { consumable_threshold: opts.threshold?.() } }) },
-  });
-  const device = fakeDevice({ sensor: opts.sensor, button: opts.button ?? {} }, { entry_id: opts.entry ?? nextEntry() });
+  const fake = fakeHass({ states: opts.states, admin: opts.admin, callService: opts.callService });
+  const device = fakeDevice({ sensor: opts.sensor, button: opts.button ?? {} }, { wear_threshold: opts.threshold });
   const el = document.createElement("dc-maintenance-section") as El;
   Object.assign(el, { hass: fake.hass, device });
   document.body.append(el);
@@ -50,7 +40,6 @@ const subOf = (el: El, title: string) => items(el).find((i) => i.querySelector("
 const titles = (el: El) => [...el.shadowRoot!.querySelectorAll(".block-title")].map((h) => h.textContent);
 const stats = (el: El) =>
   Object.fromEntries([...el.shadowRoot!.querySelectorAll(".stat")].map((s) => [s.querySelector(".sub")!.textContent, s.querySelector(".value")!.textContent]));
-const settingsCalls = (callWS: { mock: { calls: Array<[Record<string, unknown>]> } }) => callWS.mock.calls.filter(([m]) => m.type === "dreame_control/settings/get");
 
 const brush = (pct: string, extra: Record<string, unknown> = {}) =>
   entity("sensor.robot_main_brush_left", pct, { unit_of_measurement: "%", friendly_name: "Robot Brosse principale", ...extra });
@@ -72,7 +61,7 @@ describe("entretien : couleur d'usure et seuil", () => {
     const { el } = await mount({
       states,
       sensor: { ...BRUSH, filter_left: "sensor.robot_filter_left", side_brush_left: "sensor.robot_side_brush_left" },
-      threshold: () => 20,
+      threshold: 20,
     });
     const byTitle = (t: string) => items(el).find((i) => i.querySelector(".title")!.textContent === t)!;
     expect(barColor(byTitle("Brosse principale"))).toContain(`background:${ORANGE}`);
@@ -80,48 +69,30 @@ describe("entretien : couleur d'usure et seuil", () => {
     expect(barColor(byTitle("Brosse latérale"))).toContain(`background:${RED}`);
   });
 
-  it("non-administrateur : réglages non lus, seuil par défaut (10 %) : 25 % orange, 31 % vert", async () => {
+  it("non-administrateur : seuil réglé appliqué aussi (50 %) : 40 % rouge, 60 % orange", async () => {
+    const states = [brush("40"), entity("sensor.robot_filter_left", "60", { unit_of_measurement: "%", friendly_name: "Robot Filtre" })];
+    const { el } = await mount({ states, sensor: { ...BRUSH, filter_left: "sensor.robot_filter_left" }, admin: false, threshold: 50 });
+    expect(barColor(items(el)[0])).toContain(`background:${RED}`);
+    expect(barColor(items(el)[1])).toContain(`background:${ORANGE}`);
+  });
+
+  it("seuil pas donné : seuil par défaut (10 %) ; 25 % orange, 31 % vert", async () => {
     const states = [brush("25"), entity("sensor.robot_filter_left", "31", { unit_of_measurement: "%", friendly_name: "Robot Filtre" })];
-    const { el, callWS } = await mount({ states, sensor: { ...BRUSH, filter_left: "sensor.robot_filter_left" }, admin: false, threshold: () => 50 });
-    expect(settingsCalls(callWS)).toHaveLength(0);
+    const { el } = await mount({ states, sensor: { ...BRUSH, filter_left: "sensor.robot_filter_left" } });
     expect(barColor(items(el)[0])).toContain(`background:${ORANGE}`);
     expect(barColor(items(el)[1])).toContain(`background:${GREEN}`);
   });
 
-  it("seuil absent des réglages : seuil par défaut (10 %) ; 50 % vert", async () => {
-    const { el } = await mount({ states: [brush("50")], sensor: BRUSH, threshold: () => undefined });
+  it("seuil modifié (liste des robots relue) : couleur suivie sans rouvrir l'onglet", async () => {
+    const { el, device } = await mount({ states: [brush("50")], sensor: BRUSH, threshold: 10 });
     expect(barColor(items(el)[0])).toContain(`background:${GREEN}`);
-  });
-
-  it("seuil modifié dans les notifications : relu tout de suite pour ce robot, pas pour un autre", async () => {
-    let threshold = 10;
-    const entry = nextEntry();
-    const { el, callWS } = await mount({ states: [brush("50")], sensor: BRUSH, threshold: () => threshold, entry });
-    expect(barColor(items(el)[0])).toContain(`background:${GREEN}`);
-    expect(settingsCalls(callWS)).toHaveLength(1);
-    // Autre robot : ignoré (pas de relecture).
-    window.dispatchEvent(new CustomEvent(WEAR_THRESHOLD_CHANGED, { detail: "autre-robot" }));
+    el.device = { ...device, wear_threshold: 40 };
     await settle(el);
-    expect(settingsCalls(callWS)).toHaveLength(1);
-    // Ce robot : seuil relu (40 %) → 50 % devient orange.
-    threshold = 40;
-    forgetWearThreshold(entry);
-    await settle(el);
-    expect(settingsCalls(callWS)).toHaveLength(2);
     expect(barColor(items(el)[0])).toContain(`background:${ORANGE}`);
   });
 
-  it("section retirée de la page : un changement de seuil n'est plus suivi", async () => {
-    const entry = nextEntry();
-    const { el, callWS } = await mount({ states: [brush("50")], sensor: BRUSH, threshold: () => 10, entry });
-    el.remove();
-    forgetWearThreshold(entry);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(settingsCalls(callWS)).toHaveLength(1);
-  });
-
   it("barre bornée à 0–100 % (valeur hors limites)", async () => {
-    const { el } = await mount({ states: [brush("130")], sensor: BRUSH, threshold: () => 10 });
+    const { el } = await mount({ states: [brush("130")], sensor: BRUSH, threshold: 10 });
     expect(barColor(items(el)[0])).toContain("width:100%");
     expect(subOf(el, "Brosse principale")).toBe("130 %");
   });

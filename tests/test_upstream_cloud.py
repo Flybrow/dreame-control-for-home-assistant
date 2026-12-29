@@ -4,6 +4,9 @@ Le D10 Plus de développement passe par un compte Xiaomi : ces chemins ne sont e
 vraies méthodes amont, sur un protocole simulé.
 """
 
+import socket
+import threading
+import time
 from itertools import pairwise
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -25,117 +28,162 @@ from custom_components.dreame_control.dreame.types import DreameVacuumMapRecover
 Cloud = protocol.DreameVacuumDreameHomeCloudProtocol
 BROKER = "app.mt.eu.iot.dreame.tech"  # serveur de l'appli
 CLOUD_NAME = "10000.mt.eu.iot.dreame.tech"  # serveur donné par le cloud
-APP_ANSWER = SimpleNamespace(
-    status_code=200, json=lambda: {"Answer": [{"type": 5, "data": "nlb.example."}, {"type": 1, "data": "47.0.0.1"}]}
-)
+PUBLIC, LOCAL = "47.0.0.9", "192.168.1.10"
 
 
 @pytest.mark.parametrize(
-    ("system_dns", "app_lookup", "lookups", "address"),
+    ("app_name", "cloud_name", "used"),
     [
-        # Cas courant : adresse donnée par la recherche de l'appli.
-        ([BROKER, "47.0.0.9"], [APP_ANSWER], 1, "47.0.0.1"),
-        # Nom absent du DNS du réseau : idem.
-        (OSError("inconnu"), [APP_ANSWER], 1, "47.0.0.1"),
-        # Cloud local, réécriture Pi-hole / AdGuard : le réseau décide, aucune requête extérieure.
-        ([BROKER, "192.168.1.10"], [APP_ANSWER], 0, None),
-        ([BROKER, "0.0.0.0"], [APP_ANSWER], 0, None),
-        ([BROKER, "100.64.0.7"], [APP_ANSWER], 0, None),  # réseau privé virtuel (Tailscale)
-        # Recherche de l'appli en échec : DNS du réseau.
-        ([BROKER, "47.0.0.9"], [OSError("bloqué")], 1, None),
-        ([BROKER, "47.0.0.9"], [SimpleNamespace(status_code=500)], 1, None),
-    ],
-)
-def test_broker_address_respects_the_local_network(system_dns, app_lookup, lookups, address):
-    def dns(host, _port):
-        if host != BROKER:  # nom donné par le cloud : adresse publique
-            return [(2, 1, 6, "", ("47.0.0.8", 0))]
-        if isinstance(system_dns, OSError):
-            raise system_dns
-        return [(2, 1, 6, "", (system_dns[1], 0))]
-
-    # Toujours le nom du serveur (vérifié par son certificat), jamais l'adresse seule.
-    assert _connect(dns, app_lookup) == (BROKER, lookups, address)
-
-
-def test_local_cloud_set_on_the_name_given_by_the_cloud():
-    # Seul nom utilisé jusqu'à la v2.0.3 : un cloud local réglé sur lui reste utilisé.
-    answers = {CLOUD_NAME: "192.168.1.10", BROKER: "47.0.0.9"}
-    assert _connect(lambda host, _port: [(2, 1, 6, "", (answers[host], 0))], [APP_ANSWER]) == (CLOUD_NAME, 0, None)
-
-
-@pytest.mark.parametrize(
-    ("address", "expected"),
-    [
-        ("192.168.1.10", (CLOUD_NAME, 0, None)),  # cloud local pour les deux noms
+        (PUBLIC, PUBLIC, BROKER),  # cas courant : le serveur de l'appli
+        (None, None, BROKER),  # noms inconnus du DNS du réseau
+        # Cloud local, réécriture Pi-hole ou AdGuard, réseau privé virtuel : le DNS du réseau décide.
+        (LOCAL, PUBLIC, BROKER),
+        ("0.0.0.0", PUBLIC, BROKER),
+        # Cloud local réglé sur le nom que donne le cloud, le seul utilisé jusqu'à la v2.0.3.
+        (PUBLIC, LOCAL, CLOUD_NAME),
+        (PUBLIC, "100.64.0.7", CLOUD_NAME),
+        (LOCAL, LOCAL, CLOUD_NAME),
         # Relais vers le vrai serveur (proxy « fake-ip », NAT64 local) : pas un cloud local.
-        ("198.18.0.25", (BROKER, 1, "47.0.0.1")),
-        ("64:ff9b:1::2f00:9", (BROKER, 1, "47.0.0.1")),
+        ("198.18.0.25", "198.18.0.25", BROKER),
+        ("64:ff9b:1::2f00:9", "64:ff9b:1::2f00:9", BROKER),
     ],
 )
-def test_network_that_answers_the_same_for_both_names(address, expected):
-    assert _connect(lambda host, _port: [(2, 1, 6, "", (address, 0))], [APP_ANSWER]) == expected
+def test_broker_is_the_one_the_network_knows(app_name, cloud_name, used):
+    answers = {BROKER: app_name, CLOUD_NAME: cloud_name}
+
+    def dns(host, _port):
+        if answers[host] is None:
+            raise OSError("inconnu")
+        return [(2, 1, 6, "", (answers[host], 0))]
+
+    with patch.object(Cloud.DreameClient, "connect") as connect, patch.object(protocol.socket, "getaddrinfo", dns):
+        _connect(f"{CLOUD_NAME}:19973")
+    # Toujours le nom du serveur, que son certificat doit porter.
+    connect.assert_called_once_with(used, port=19973, keepalive=60)
 
 
-def _connect(dns, app_lookup):
-    """Connexion au serveur MQTT : nom utilisé, recherches extérieures, adresse retenue."""
+def _connect(address):
+    """Connexion au serveur MQTT ; aucune requête à un service extérieur pour trouver son adresse."""
     cloud = Cloud("user", "password", "dreame", "eu", did="1")
-    cloud._host = f"{CLOUD_NAME}:19973"
-    cloud._logged_in, cloud._uuid, cloud._key = True, "1", "clé"
+    cloud._host = address
+    cloud._logged_in, cloud._uuid, cloud._key = True, "COMPTE", "JETON-DU-COMPTE"
     cloud._strings = list(protocol.DREAME_STRINGS)  # comme après la connexion au compte
     cloud._client_thread = object()  # pas de fil d'exécution
     with (
         patch.object(cloud, "get_device_info", return_value={"did": "1"}),
-        patch.object(Cloud.DreameClient, "connect") as connect,
         patch.object(Cloud.DreameClient, "loop_start"),
-        patch.object(protocol.socket, "getaddrinfo", dns),
-        patch.object(protocol.requests, "get", side_effect=app_lookup) as lookup,
+        patch.object(protocol.requests, "get") as outside,
     ):
         assert cloud.connect(lambda message: None)
-    connect.assert_called_once()
-    assert connect.call_args.kwargs == {"port": 19973, "keepalive": 60}
-    return connect.call_args.args[0], lookup.call_count, cloud._client._resolved_ip
+    outside.assert_not_called()
+    return cloud._client
 
 
-@pytest.mark.parametrize(
-    ("resolved", "dead", "expected"),
-    [
-        ("47.0.0.1", (), ["47.0.0.1"]),
-        # Serveur déplacé depuis la connexion : le DNS du réseau prend le relais.
-        ("47.0.0.1", ("47.0.0.1",), ["47.0.0.1", BROKER]),
-        (None, (), [BROKER]),
-    ],
-)
-def test_broker_that_moved_is_found_again(resolved, dead, expected):
+@pytest.mark.parametrize("answers", [True, False])
+def test_broker_is_reached_by_its_name(answers):
+    # Nom cherché à chaque connexion : un serveur déplacé est retrouvé.
     tried = []
 
     class FakeSocket:
         def __init__(self, host, port, server_name, timeout, strings, private_ca=False):
-            # Le certificat est contrôlé sur le nom, quelle que soit l'adresse essayée.
-            assert (port, server_name, private_ca) == (19973, BROKER, True)
-            self.host = host
+            tried.append((host, port, server_name, private_ca))
 
         def connect(self):
-            tried.append(self.host)
-            if self.host in dead:
+            if not answers:
                 raise TimeoutError("pas de réponse")
             return self
 
     client = Cloud.DreameClient(protocol.paho.mqtt.client.CallbackAPIVersion.VERSION1, "id", userdata=SimpleNamespace(_strings=[]))
-    client._host, client._port, client._resolved_ip = BROKER, 19973, resolved
+    client._host, client._port = BROKER, 19973
     with patch.object(Cloud, "DreameTLSSocket", FakeSocket):
-        assert client._create_socket_connection().host == expected[-1]
-    assert tried == expected
+        if answers:
+            assert isinstance(client._create_socket_connection(), FakeSocket)
+        else:
+            with pytest.raises(TimeoutError):
+                client._create_socket_connection()
+    assert tried == [(BROKER, 19973, BROKER, True)]
 
 
-def test_broker_that_never_answers_is_an_error():
-    client = Cloud.DreameClient(protocol.paho.mqtt.client.CallbackAPIVersion.VERSION1, "id", userdata=SimpleNamespace(_strings=[]))
-    client._host, client._port, client._resolved_ip = BROKER, 19973, "47.0.0.1"
-    failing = MagicMock()
-    failing.return_value.connect.side_effect = TimeoutError("pas de réponse")
-    with patch.object(Cloud, "DreameTLSSocket", failing), pytest.raises(TimeoutError):
-        client._create_socket_connection()
-    assert failing.call_count == 2
+@pytest.mark.usefixtures("socket_enabled")
+def test_account_token_never_leaves_without_tls(caplog):
+    """Le chiffrement tient à une méthode privée de paho que le pilote remplace. Si une version
+    suivante la renomme, la connexion s'ouvre en clair : rien ne doit partir."""
+    received = []
+
+    def listen():
+        connection, _ = server.accept()
+        with connection:
+            connection.settimeout(0.5)
+            try:
+                received.append(connection.recv(4096))
+            except TimeoutError:
+                received.append(b"")
+
+    plain = protocol.paho.mqtt.client.Client._create_socket_connection
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        thread = threading.Thread(target=listen, daemon=True)
+        thread.start()
+        with patch.object(Cloud.DreameClient, "_create_socket_connection", plain):
+            client = _connect(f"127.0.0.1:{server.getsockname()[1]}")
+        thread.join(5)
+    if client._sock:
+        client._sock.close()
+    assert received == [b""]
+    assert "without TLS" in caplog.text
+
+
+class SlowServer:
+    """Serveur MQTT qui ne répond pas : la connexion attend `answer`."""
+
+    def __init__(self):
+        self.asked, self.answer, self.closed = threading.Event(), threading.Event(), threading.Event()
+
+    def __call__(self, *_args, **_kwargs):
+        return self
+
+    def connect(self):
+        self.asked.set()
+        assert self.answer.wait(20)
+        return self
+
+    def close(self):
+        self.closed.set()
+
+
+@pytest.mark.usefixtures("socket_enabled")  # paho s'ouvre une paire de sockets internes
+def test_robot_is_left_without_waiting_for_a_silent_server():
+    """Serveur MQTT muet : le déchargement et l'arrêt de HA attendaient la fin de la connexion (jusqu'à
+    40 s). Celle qui aboutit après coup est refermée."""
+    server = SlowServer()
+    cloud = Cloud("user", "password", "dreame", "eu", did="1")
+    cloud._strings = []
+    client = Cloud.DreameClient(protocol.paho.mqtt.client.CallbackAPIVersion.VERSION1, "id", userdata=cloud)
+    with patch.object(Cloud, "DreameTLSSocket", server):
+        client.connect_async("server.invalid", 1883, 60)
+        client.loop_start()
+        cloud._client, network = client, client._thread
+        assert server.asked.wait(5)
+        start = time.monotonic()
+        cloud.disconnect()
+        assert time.monotonic() - start < 5 and cloud._client is None
+        server.answer.set()
+        assert server.closed.wait(5)
+        network.join(5)
+    assert not network.is_alive()
+
+
+def test_robot_left_during_its_first_connection_is_not_an_error(caplog):
+    cloud = Cloud("user", "password", "dreame", "eu", did="1")
+    cloud._host, cloud._strings = f"{CLOUD_NAME}:19973", list(protocol.DREAME_STRINGS)
+    cloud._logged_in, cloud._uuid, cloud._key = True, "COMPTE", "JETON-DU-COMPTE"
+    cloud._client_thread = object()  # pas de fil d'exécution
+    with (
+        patch.object(cloud, "get_device_info", return_value={"did": "1"}),
+        patch.object(protocol, "_set_by_local_dns", return_value=False),
+        patch.object(Cloud.DreameClient, "connect", lambda *_a, **_k: cloud.disconnect()),
+    ):
+        cloud.connect(lambda message: None)
+    assert [record.message for record in caplog.records if record.levelname in ("WARNING", "ERROR")] == []
 
 
 @pytest.mark.parametrize("others_answer", [True, False])

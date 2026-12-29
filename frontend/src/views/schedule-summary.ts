@@ -7,6 +7,7 @@ import type { MapModel } from "../map/model";
 import { allRoomsOf } from "../map/room-order";
 import { allRoomsPasses, isOff, scheduleFloor, SETTING_ALIAS, usesMap, type ForeignParts, type RobotAutomation, type SimpleSchedule } from "./automations";
 import { describeAutomation, describeCondition, describeTrigger, type DescribeContext } from "./automation-describe";
+import { entityName } from "./entity-options";
 import { weekdayNames } from "./format";
 import { buildConditions, buildTriggers } from "./schedule-rules";
 
@@ -25,7 +26,7 @@ export const describeCtxOf = (ctx: Pick<SummaryCtx, "hass" | "t" | "format">): D
   const hass = ctx.hass;
   return {
     t: ctx.t,
-    name: (id) => String(hass?.states[id]?.attributes.friendly_name ?? id),
+    name: (id) => entityName(hass, id),
     state: (id, value) => (hass?.states[id] ? ctx.format(hass.states[id], value) : value),
     dayNames: weekdayNames(hass),
   };

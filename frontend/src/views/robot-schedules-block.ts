@@ -5,7 +5,8 @@
 // La section Planning lui confie la carte (pièces touchées) pendant l'édition.
 
 import { css, html, nothing } from "lit";
-import { customElement, state } from "lit/decorators.js";
+import { state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { isAdmin } from "../api";
 import { icon, mdiDelete, mdiFan, mdiPencil, mdiPlus, mdiWater } from "../icons";
 import type { MapTapDetail } from "../map/map-view";

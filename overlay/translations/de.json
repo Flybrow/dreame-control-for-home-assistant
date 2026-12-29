@@ -30,6 +30,9 @@
     "sensor": {
       "next_cleaning": {
         "name": "Nächste Reinigung"
+      },
+      "dirty_water_channel_dirty_time_left": {
+        "name": "Schmutzwasserkanal (Restzeit)"
       }
     }
   },
@@ -45,6 +48,312 @@
         "repeats": {
           "name": "Durchgänge",
           "description": "Anzahl der Reinigungsdurchgänge."
+        }
+      }
+    },
+    "update": {
+      "name": "Karte aktualisieren",
+      "description": "Aktualisiert das Bild einer Kartenkamera."
+    },
+    "vacuum_call_action": {
+      "name": "Aktion aufrufen",
+      "description": "Führt eine Aktion des Roboters über ihren Namen aus (für Fortgeschrittene).",
+      "fields": {
+        "key": {
+          "name": "Aktion",
+          "description": "Name der Aktion, zum Beispiel start_auto_empty."
+        },
+        "value": {
+          "name": "Wert",
+          "description": "Wert für die Aktion, falls sie einen erwartet."
+        }
+      }
+    },
+    "vacuum_set_property": {
+      "name": "Eigenschaft festlegen",
+      "description": "Ändert eine Einstellung des Roboters über ihren Namen (für Fortgeschrittene).",
+      "fields": {
+        "key": {
+          "name": "Eigenschaft",
+          "description": "Name der Einstellung, zum Beispiel volume."
+        },
+        "value": {
+          "name": "Wert",
+          "description": "Neuer Wert."
+        },
+        "params": {
+          "name": "Parameter",
+          "description": "Weitere Werte für eine Einstellung, die mehrere erwartet."
+        }
+      }
+    },
+    "vacuum_merge_segments": {
+      "name": "Räume zusammenführen",
+      "description": "Führt zwei benachbarte Räume zu einem zusammen.",
+      "fields": {
+        "map_id": {
+          "name": "Karten-ID",
+          "description": "ID der Karte (standardmäßig die ausgewählte)."
+        },
+        "segments": {
+          "name": "Räume",
+          "description": "IDs der beiden Räume."
+        }
+      }
+    },
+    "vacuum_split_segments": {
+      "name": "Raum teilen",
+      "description": "Teilt einen Raum entlang einer Linie.",
+      "fields": {
+        "map_id": {
+          "name": "Karten-ID",
+          "description": "ID der Karte (standardmäßig die ausgewählte)."
+        },
+        "segment": {
+          "name": "Raum",
+          "description": "ID des Raums."
+        },
+        "line": {
+          "name": "Linie",
+          "description": "Enden der Linie: x1, y1, x2, y2, in Millimetern."
+        }
+      }
+    },
+    "vacuum_set_restricted_zone": {
+      "name": "Sperrzonen festlegen",
+      "description": "Ersetzt die virtuellen Wände, Sperrzonen und Wischsperrzonen der Karte. Nicht angegebene Listen werden gelöscht.",
+      "fields": {
+        "walls": {
+          "name": "Virtuelle Wände",
+          "description": "Liste von Linien: x1, y1, x2, y2, in Millimetern."
+        },
+        "zones": {
+          "name": "Sperrzonen",
+          "description": "Liste von Rechtecken: x1, y1, x2, y2, in Millimetern."
+        },
+        "no_mops": {
+          "name": "Wischsperrzonen",
+          "description": "Liste von Rechtecken: x1, y1, x2, y2, in Millimetern."
+        }
+      }
+    },
+    "vacuum_set_carpet_area": {
+      "name": "Teppiche festlegen",
+      "description": "Ersetzt die von Hand hinzugefügten und die zu ignorierenden erkannten Teppiche. Nicht angegebene Listen werden gelöscht.",
+      "fields": {
+        "carpets": {
+          "name": "Teppiche",
+          "description": "Liste von Rechtecken: x1, y1, x2, y2, in Millimetern."
+        },
+        "deleted_carpets": {
+          "name": "Ignorierte Teppiche",
+          "description": "Liste von Rechtecken: x1, y1, x2, y2, in Millimetern."
+        }
+      }
+    },
+    "vacuum_set_carpet_type": {
+      "name": "Teppichtyp festlegen",
+      "description": "Legt den Typ eines oder mehrerer Teppiche fest.",
+      "fields": {
+        "id": {
+          "name": "Teppiche",
+          "description": "ID des Teppichs oder Liste von IDs."
+        },
+        "object_type": {
+          "name": "Herkunft",
+          "description": "0: vom Roboter erkannt; 1: von Hand hinzugefügt; 2: ganzer Raum (die ID ist dann die des Raums)."
+        },
+        "carpet_type": {
+          "name": "Typ",
+          "description": "5: Mittelflor; 6: Kurzflor; 7: Teppich; 8: dünne Bodenmatte."
+        }
+      }
+    },
+    "vacuum_set_custom_carpet_cleaning": {
+      "name": "Teppichreinigung festlegen",
+      "description": "Legt fest, wie ein oder mehrere Teppiche gereinigt werden.",
+      "fields": {
+        "id": {
+          "name": "Teppiche",
+          "description": "ID des Teppichs oder Liste von IDs."
+        },
+        "object_type": {
+          "name": "Herkunft",
+          "description": "0: vom Roboter erkannt; 1: von Hand hinzugefügt; 2: ganzer Raum (die ID ist dann die des Raums)."
+        },
+        "carpet_cleaning": {
+          "name": "Reinigung",
+          "description": "0: Standard; 1: meiden; 2: anpassen; 3: Wischmopp abnehmen; 4: ohne Route anpassen; 5: saugen und wischen; 6: ignorieren; 7: überqueren."
+        },
+        "carpet_preferences": {
+          "name": "Optionen",
+          "description": "Zu aktivierende Optionen (auf unterstützten Geräten): clean_carpets_first, carpet_boost, intensive_carpet_cleaning, side_brush_carpet_rotate, lift_chassis_on_carpet."
+        }
+      }
+    },
+    "vacuum_set_threshold": {
+      "name": "Schwellen festlegen",
+      "description": "Ersetzt die Schwellen und Rampen der Karte. Nicht angegebene Listen werden gelöscht.",
+      "fields": {
+        "passable_thresholds": {
+          "name": "Überfahrbare Schwellen",
+          "description": "Liste von Linien: x1, y1, x2, y2, in Millimetern."
+        },
+        "impassable_thresholds": {
+          "name": "Nicht überfahrbare Schwellen",
+          "description": "Liste von Linien: x1, y1, x2, y2, in Millimetern."
+        },
+        "ramps": {
+          "name": "Rampen",
+          "description": "Liste von Rechtecken mit ihrem Winkel: x1, y1, x2, y2, in Millimetern, Winkel in Grad."
+        }
+      }
+    },
+    "vacuum_set_virtual_threshold": {
+      "name": "Virtuelle Schwellen festlegen",
+      "description": "Ersetzt die virtuellen Schwellen der Karte.",
+      "fields": {
+        "virtual_thresholds": {
+          "name": "Schwellen",
+          "description": "Liste von Linien: x1, y1, x2, y2, in Millimetern."
+        }
+      }
+    },
+    "vacuum_set_furniture": {
+      "name": "Möbel festlegen",
+      "description": "Ersetzt die Möbel der Karte.",
+      "fields": {
+        "furnitures": {
+          "name": "Möbel",
+          "description": "Liste von Möbeln: ID (-1 für ein neues), Typ, Raum, Breite, Höhe, x und y der Mitte, Winkel, Maßstab, Größe geändert (0 oder 1), geändert (0 oder 1). Längen in Millimetern, Winkel in Grad."
+        }
+      }
+    },
+    "vacuum_set_curtain": {
+      "name": "Vorhänge festlegen",
+      "description": "Ersetzt die Vorhänge der Karte.",
+      "fields": {
+        "curtains": {
+          "name": "Vorhänge",
+          "description": "Liste von Linien: x1, y1, x2, y2, in Millimetern."
+        }
+      }
+    },
+    "vacuum_set_predefined_points": {
+      "name": "Gespeicherte Punkte festlegen",
+      "description": "Ersetzt die gespeicherten Punkte der Karte, zu denen der Roboter geschickt werden kann (Roboter mit Kamera).",
+      "fields": {
+        "points": {
+          "name": "Punkte",
+          "description": "Liste von Punkten: x, y, in Millimetern (höchstens 20)."
+        }
+      }
+    },
+    "vacuum_set_router_position": {
+      "name": "Router platzieren",
+      "description": "Platziert den WLAN-Router auf der Karte.",
+      "fields": {
+        "x": {
+          "name": "X",
+          "description": "X-Koordinate in Millimetern."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Y-Koordinate in Millimetern."
+        }
+      }
+    },
+    "vacuum_set_walls": {
+      "name": "Wände und Türen festlegen",
+      "description": "Verschiebt die Wände und Türen der Karte (auf unterstützten Geräten). Ihre Anzahl ändert sich nicht.",
+      "fields": {
+        "walls": {
+          "name": "Wände",
+          "description": "Für jede Raum-ID alle Wände: Enden (x1, y1, x2, y2), ursprüngliche Enden, Typ, x, y."
+        },
+        "doors": {
+          "name": "Türen",
+          "description": "Alle Türen: Enden (x1, y1, x2, y2), ursprüngliche Enden, Typ, ID, Zustand."
+        },
+        "map_id": {
+          "name": "Karten-ID",
+          "description": "ID der Karte (standardmäßig die ausgewählte)."
+        }
+      }
+    },
+    "vacuum_set_segment_type": {
+      "name": "Raumtyp festlegen",
+      "description": "Legt den Typ der Räume fest, der ihnen auch ihren Namen gibt.",
+      "fields": {
+        "type": {
+          "name": "Typen",
+          "description": "Für jede Raum-ID: Typ, Nummer, Name. Typen: 0 eigener Name, 1 Wohnzimmer, 2 Hauptschlafzimmer, 3 Arbeitszimmer, 4 Küche, 5 Esszimmer, 6 Badezimmer, 7 Balkon, 8 Flur, 9 Hauswirtschaftsraum, 10 Abstellkammer, 11 Besprechungsraum, 12 Büro, 13 Fitnessbereich, 14 Freizeitbereich, 15 Nebenschlafzimmer."
+        },
+        "map_id": {
+          "name": "Karten-ID",
+          "description": "ID der Karte (standardmäßig die ausgewählte)."
+        }
+      }
+    },
+    "vacuum_set_hidden_segments": {
+      "name": "Räume ausblenden",
+      "description": "Blendet Räume der Karte aus. Nicht genannte Räume werden wieder angezeigt.",
+      "fields": {
+        "segments": {
+          "name": "Räume",
+          "description": "IDs der auszublendenden Räume."
+        },
+        "map_id": {
+          "name": "Karten-ID",
+          "description": "ID der Karte (standardmäßig die ausgewählte)."
+        }
+      }
+    },
+    "vacuum_set_floor_material": {
+      "name": "Bodentyp festlegen",
+      "description": "Legt den Boden der Räume fest. Nicht genannte Räume werden auf „Nicht festgelegt“ zurückgesetzt.",
+      "fields": {
+        "material": {
+          "name": "Böden",
+          "description": "Für jede Raum-ID: Boden (1 Holz, 2 Fliesen, 5 Teppich mit Mittelflor, 6 Teppich mit Kurzflor, 7 Teppich) und Dielenrichtung (0 oder 90)."
+        },
+        "map_id": {
+          "name": "Karten-ID",
+          "description": "ID der Karte (standardmäßig die ausgewählte)."
+        }
+      }
+    },
+    "vacuum_set_mop_type": {
+      "name": "Wischmopp der Räume festlegen",
+      "description": "Legt den Wischmopp für jeden Raum fest (Stationen, die den Mopp selbst wechseln).",
+      "fields": {
+        "mop_type": {
+          "name": "Wischmopps",
+          "description": "Für jede Raum-ID: A, B oder C."
+        },
+        "map_id": {
+          "name": "Karten-ID",
+          "description": "ID der Karte (standardmäßig die ausgewählte)."
+        }
+      }
+    },
+    "vacuum_remote_control_move_step": {
+      "fields": {
+        "prompt": {
+          "name": "Sprachansage",
+          "description": "Der Roboter sagt an, dass er ferngesteuert wird."
+        }
+      }
+    },
+    "vacuum_set_custom_cleaning": {
+      "fields": {
+        "custom_mopping_route": {
+          "name": "Wischroute",
+          "description": "Wischroute für jeden Raum: -1 aus, 0 Standard, 1 intensiv, 2 tief (auf unterstützten Geräten)."
+        },
+        "cleaning_route": {
+          "name": "Route",
+          "description": "Route für jeden Raum: 1 Standard, 2 intensiv, 3 tief, 4 schnell (auf unterstützten Geräten)."
         }
       }
     }
@@ -64,6 +373,12 @@
     },
     "zone_offline": {
       "message": "Der Roboter ist nicht erreichbar: Es wurde keine Zone gestartet."
+    },
+    "rooms_other_floor": {
+      "message": "Die zu reinigenden Räume liegen auf einer anderen Etage als der am Roboter ausgewählten."
+    },
+    "rooms_floor_unknown": {
+      "message": "Die Etage des Roboters ist nicht bekannt (Karte noch nicht empfangen, oder eine neue Karte wartet auf eine Entscheidung): Es wurde kein Raum gestartet."
     }
   }
 }

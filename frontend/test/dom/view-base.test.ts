@@ -9,6 +9,7 @@ import { LAZY_SECTIONS } from "../../src/views/section-loader";
 import { mapLayerStyles } from "../../src/views/map-layer-styles";
 import type { Section } from "../../src/views/sections";
 import { MapModel, type RawMap } from "../../src/map/model";
+import { fakeHass } from "./fake-hass";
 import { settle } from "./helpers";
 
 class TestView extends ViewBase {
@@ -130,6 +131,8 @@ describe("onglets à la demande (DOM)", () => {
     LAZY_SECTIONS["dc-editor-section"] = () => gate.then(original);
     try {
       const view = await mount(["clean", "edit"]);
+      // Onglet réservé aux administrateurs.
+      view.hass = fakeHass().hass;
       const opened: unknown[] = [];
       const done = (view as unknown as { _withSection(s: string, a: (el: unknown) => void): Promise<void> })._withSection("edit", (el) =>
         opened.push(el),

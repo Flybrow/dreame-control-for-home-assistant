@@ -1,7 +1,8 @@
 // <dreame-control-card> : la même vue dans une carte Lovelace, configurable à la souris.
 
 import { LitElement, css, html, nothing } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
+import { property, state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { RobotChoice } from "./robot-choice";
 import { DevicesController } from "../devices-controller";
 import type { HomeAssistant } from "../ha-types";

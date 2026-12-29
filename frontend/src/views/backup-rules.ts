@@ -3,6 +3,7 @@
 import {
   type EditableSchedule,
   EDITOR_CLEAN_KEYS,
+  isOwnId,
   isSafeId,
   type LiveFloor,
   notTodaySensor,
@@ -18,7 +19,7 @@ import { readRecheck } from "./automation-recheck";
 import { entitiesOfCondition, entitiesOfTemplate } from "./presence-rules";
 
 /** Ce qu'il faut savoir du fichier pour décider. */
-export interface BackupOrigin {
+interface BackupOrigin {
   /** Identifiant stable du robot (garde sa valeur après réinstallation de l'intégration). */
   robot_id?: string;
   /** Robot d'origine (absent des anciennes sauvegardes). */
@@ -30,7 +31,7 @@ export interface BackupOrigin {
 }
 
 /** Robot actuel. */
-export interface CurrentRobot {
+interface CurrentRobot {
   robot_id?: string;
   entry_id: string;
   name: string;
@@ -83,7 +84,7 @@ export const keepOption = (value: string | null, options: readonly string[]): st
   value && (!options.length || options.includes(value)) ? value : null;
 
 /** Réglages que ce robot sait appliquer : choix de ses listes et interrupteurs, par clé. */
-export interface RobotSettings {
+interface RobotSettings {
   selects: Record<string, readonly string[]>;
   switches: readonly string[];
 }
@@ -102,7 +103,7 @@ const keepSettings = (settings: SimpleSchedule["settings"], robot: RobotSettings
 const hasTemplate = (s: SimpleSchedule): boolean => /\{[{%#]/.test(JSON.stringify(s));
 
 /** Programmation importable : identifiant sûr, et programmation du Planning reconnue. */
-export interface Importable {
+interface Importable {
   id: string;
   schedule: SimpleSchedule;
   /** Automatisation du fichier : sert à dire ce qui n'en est pas repris, jamais envoyée à HA. */
@@ -192,20 +193,19 @@ export interface ExistingAutomation {
   simple?: SimpleSchedule;
   /** Complétée dans HA : ses ajouts sont gardés par la fusion. */
   editable?: EditableSchedule;
-  config?: Record<string, any>;
 }
 
-export type ImportStep =
+type ImportStep =
   /** `dropped` : un réglage du fichier, inconnu de ce robot, a été retiré. */
-  | { action: "save"; id: string; schedule: SimpleSchedule; current?: ExistingAutomation; dropped: boolean }
-  | { action: "skip"; reason: "advanced" | "duplicate" | "other_robot_rooms" | "foreign" };
+  | { action: "save"; id: string; schedule: SimpleSchedule; dropped: boolean }
+  | { action: "skip" };
 
 /**
  * Décision pour chaque programmation du fichier. Le contenu du fichier n'est jamais écrit
  * tel quel : la programmation est reconstruite pour le robot actuel par l'appelant.
  * - Autre robot : seuls les nettoyages complets (les numéros de pièce et les coordonnées
  *   des zones n'ont pas de sens sur un autre robot) ; nouvel identifiant ; pas de doublon.
- * - Même robot : même identifiant, fusionné avec l'automatisation existante ; une
+ * - Même robot : même identifiant (l'appelant fusionne avec l'automatisation existante) ; une
  *   automatisation devenue « avancée » n'est pas touchée ; identifiant disparu de HA mais
  *   programmation identique déjà présente (recréée entre-temps) : doublon, ignorée.
  */
@@ -229,7 +229,7 @@ export const planImport = (
   const scheduleOf = (a: ExistingAutomation) => a.simple ?? a.editable?.schedule;
   const present = new Set(opts.existing.flatMap((a) => scheduleOf(a) ?? []).map(signature));
   return items.map(({ id, schedule: original }): ImportStep => {
-    if (opts.otherRobot && usesMap(original)) return { action: "skip", reason: "other_robot_rooms" };
+    if (opts.otherRobot && usesMap(original)) return { action: "skip" };
     const schedule: SimpleSchedule = {
       ...original,
       suction: keepOption(original.suction, opts.suctions),
@@ -237,16 +237,16 @@ export const planImport = (
       mapId: opts.otherRobot ? null : scheduleFloor(original.mapId, opts.live, opts.knownFloors),
     };
     const current = opts.otherRobot ? undefined : opts.existing.find((a) => a.id === id);
-    if (current && !scheduleOf(current)) return { action: "skip", reason: "advanced" };
-    if (!opts.otherRobot && !current && opts.foreignIds?.has(id)) return { action: "skip", reason: "foreign" };
-    if (!current && present.has(signature(schedule))) return { action: "skip", reason: "duplicate" };
+    if (current && !scheduleOf(current)) return { action: "skip" };
+    if (!opts.otherRobot && !current && opts.foreignIds?.has(id)) return { action: "skip" };
+    if (!current && present.has(signature(schedule))) return { action: "skip" };
     present.add(signature(schedule));
     // Nouvel identifiant sauf pour mettre à jour la programmation de la liste, ou recréer une
     // programmation de Dreame Control : un autre identifiant absent de la liste peut être celui
     // d'une automatisation de l'utilisateur (entité masquée ou désactivée), jamais écrasée.
-    const keep = !opts.otherRobot && (!!current || id.startsWith("dreame_control_"));
+    const keep = !opts.otherRobot && (!!current || isOwnId(id));
     const dropped = schedule.suction !== original.suction || Object.keys(schedule.settings).length < Object.keys(original.settings).length;
-    return { action: "save", id: keep ? id : opts.newId(), schedule, current, dropped };
+    return { action: "save", id: keep ? id : opts.newId(), schedule, dropped };
   });
 };
 

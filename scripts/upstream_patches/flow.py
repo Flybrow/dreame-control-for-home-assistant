@@ -1,4 +1,5 @@
-"""Configuration amont (flow_base.py) : secrets masqués, reconnexion en attente gardée."""
+"""Configuration amont (flow_base.py) : secrets masqués, reconnexion en attente gardée, liste des modèles lue
+hors de la boucle."""
 
 from __future__ import annotations
 
@@ -109,21 +110,35 @@ def reload_once_when_added_again(t: str) -> str:
     )
 
 
-def write_flow_base(upstream_src: Path) -> None:
-    # Le flux amont devient une base ; notre config_flow.py l'étend (import Tasshack).
-    shutil.copy2(upstream_src / "config_flow.py", WORK / "flow_base.py")
-    edit(WORK / "flow_base.py", lambda t: reload_once(keep_pending_reauth(mask_secrets(t))))
+def models_read_in_a_thread(t: str) -> str:
+    """Liste des modèles (250 Ko à décompresser) : lue dans un fil. L'amont le faisait dans la boucle
+    d'événements, HA arrêté le temps de la lecture."""
+    where = "flow_base.py"
+    t = regex_sub(
+        t,
+        r"(?m)^( +)self\.load_devices\(\)$",
+        r"\1await self.hass.async_add_executor_job(self.load_devices)",
+        where,
+        3,
+    )
+    t = replace_once(t, "            self.models = {}\n", "            models = {}\n", where)
+    return regex_sub(
+        t,
+        r"(?m)^                    self\.models\[\n(?P<key>.+\n)(?P<value> +\] = info\[1\]\n)",
+        "                    models[\n\\g<key>\\g<value>            self.models = models\n",
+        where,
+    )
 
+
+def write_flow_base(upstream_src: Path) -> None:
+    """Le flux amont devient une base ; notre config_flow.py l'étend (import Tasshack)."""
+    shutil.copy2(upstream_src / "config_flow.py", WORK / "flow_base.py")
+
+
+def patch_flow_base() -> None:
     def fn(t: str) -> str:
-        # Formulaire de clé de la Dreame Vacuum Card (non reprise) : jamais affiché sans elle.
-        # L'étape reste (elle crée l'entrée), sans son formulaire ni ses liens.
-        return regex_sub(
-            t,
-            r"\n        from \.const import DVC\n\n        return self\.async_show_form\(\n"
-            r"            step_id=\"dvc\",\n.*?errors=\{\},\n        \)\n",
-            "\n        # Carte payante non reprise : pas de formulaire de clé.\n"
-            "        return await self.async_step_dvc({})\n",
-            "flow_base.py",
-        )
+        for change in (mask_secrets, keep_pending_reauth, reload_once, models_read_in_a_thread):
+            t = change(t)
+        return t
 
     edit(WORK / "flow_base.py", fn)

@@ -64,20 +64,22 @@ describe("console", () => {
     expect(side).toEqual(["dc-status-card", "dc-clean-section", "dc-agenda-card", "dc-care-card"]);
   });
 
-  it("non-administrateur : pas d'onglet Planning (configuration des automatisations réservée)", async () => {
+  it("non-administrateur : ni Édition de la carte ni Planning (réservés)", async () => {
     const { el } = await mount({ admin: false });
     expect(tabs(el).map((t) => t.textContent!.trim())).toEqual([
       fr("section_clean"),
-      fr("section_edit"),
       fr("section_settings"),
       fr("section_maintenance"),
       fr("history"),
     ]);
   });
 
-  it("non-administrateur, carte limitée au Planning : ce seul onglet (message réservé), pas tous les autres", async () => {
-    const { el } = await mount({ admin: false, tabs: ["schedules"] });
-    expect(tabs(el).map((t) => t.textContent!.trim())).toEqual([fr("section_schedules")]);
+  it.each([
+    ["schedules", "section_schedules"],
+    ["edit", "section_edit"],
+  ] as const)("non-administrateur, carte limitée à l'onglet réservé « %s » : ce seul onglet (message réservé), pas tous les autres", async (tab, label) => {
+    const { el } = await mount({ admin: false, tabs: [tab] });
+    expect(tabs(el).map((t) => t.textContent!.trim())).toEqual([fr(label)]);
   });
 
   it("étage inconnu : « Carte en direct » seul", async () => {

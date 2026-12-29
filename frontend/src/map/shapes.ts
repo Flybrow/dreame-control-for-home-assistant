@@ -2,7 +2,7 @@
 // interdites, zones sans serpillière et murs dans l'éditeur).
 // Coordonnées en mm (repère robot).
 
-export type ShapeKind = "rect" | "line" | "point";
+type ShapeKind = "rect" | "line" | "point";
 export type ShapeStyle = "zone" | "no-go" | "no-mop" | "wall" | "split" | "carpet" | "threshold" | "target" | "furniture" | "cleaning-zone" | "curtain" | "background";
 
 export interface Shape {

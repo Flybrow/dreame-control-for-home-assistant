@@ -12,6 +12,7 @@ import traceback
 import copy
 import numpy as np
 import hashlib
+import pathlib
 import textwrap
 from py_mini_racer import MiniRacer
 from cryptography.hazmat.backends import default_backend
@@ -27,13 +28,81 @@ from PIL import (
     PngImagePlugin,
     ImageFilter,
 )
-from functools import cmp_to_key
+from functools import cached_property, cmp_to_key
 from typing import Any
 from time import sleep
 from io import BytesIO
 from typing import Optional, Tuple
 from threading import Timer
-from .resources import *
+from .resources import (
+    DEFAULT_MAP_DATA,
+    DEFAULT_MAP_DATA_IMAGE,
+    DEFAULT_MAP_IMAGE,
+    FURNITURE_TYPE_TO_ICON,
+    FURNITURE_TYPE_TO_IMAGE,
+    FURNITURE_V2_TYPE_MIJIA_TO_IMAGE,
+    FURNITURE_V2_TYPE_TO_ICON,
+    FURNITURE_V2_TYPE_TO_IMAGE,
+    FURNITURE_V3_TYPE_TO_IMAGE,
+    MAP_CHARGER_IMAGE_DREAME,
+    MAP_CHARGER_IMAGE_MATERIAL,
+    MAP_CHARGER_IMAGE_MIJIA,
+    MAP_CHARGER_VSLAM_IMAGE_DREAME,
+    MAP_FONT,
+    MAP_FONT_LIGHT,
+    MAP_ICON_CLEANING_MODE_DREAME,
+    MAP_ICON_CLEANING_MODE_MATERIAL,
+    MAP_ICON_CLEANING_MODE_MIJIA,
+    MAP_ICON_CLEANING_ROUTE_DREAME,
+    MAP_ICON_CLEANING_ROUTE_MATERIAL,
+    MAP_ICON_CRUISE_POINT_BG_DREAME,
+    MAP_ICON_CRUISE_POINT_DREAME,
+    MAP_ICON_CUSTOM_MOPPING_ROUTE_DREAME,
+    MAP_ICON_MOP_PAD_HUMIDITY_DREAME,
+    MAP_ICON_MOP_PAD_HUMIDITY_MATERIAL,
+    MAP_ICON_OBSTACLE_BG_DREAME,
+    MAP_ICON_OBSTACLE_HIDDEN_BG_DREAME,
+    MAP_ICON_PROBLEM,
+    MAP_ICON_REPEATS_DREAME,
+    MAP_ICON_REPEATS_MATERIAL,
+    MAP_ICON_REPEATS_MIJIA,
+    MAP_ICON_SUCTION_LEVEL_DREAME,
+    MAP_ICON_SUCTION_LEVEL_MATERIAL,
+    MAP_ICON_SUCTION_LEVEL_MIJIA,
+    MAP_ICON_WATER_VOLUME_DREAME,
+    MAP_ICON_WATER_VOLUME_MATERIAL,
+    MAP_ICON_WATER_VOLUME_MIJIA,
+    MAP_ROBOT_CHARGING_IMAGE,
+    MAP_ROBOT_CLEANING_DIRECTION_IMAGE,
+    MAP_ROBOT_CLEANING_IMAGE,
+    MAP_ROBOT_DRYING_IMAGE,
+    MAP_ROBOT_DUST_BAG_DRYING_IMAGE,
+    MAP_ROBOT_EMPTYING_IMAGE,
+    MAP_ROBOT_HOT_DRYING_IMAGE,
+    MAP_ROBOT_HOT_WASHING_IMAGE,
+    MAP_ROBOT_LIDAR_IMAGE_DREAME_DARK,
+    MAP_ROBOT_LIDAR_IMAGE_DREAME_LIGHT,
+    MAP_ROBOT_LIDAR_IMAGE_MIJIA,
+    MAP_ROBOT_MOP_IMAGE_DREAME,
+    MAP_ROBOT_MOP_IMAGE_MIJIA,
+    MAP_ROBOT_OBSTACLE_BOTTOM_LEFT_IMAGE,
+    MAP_ROBOT_OBSTACLE_BOTTOM_RIGHT_IMAGE,
+    MAP_ROBOT_OBSTACLE_TOP_LEFT_IMAGE,
+    MAP_ROBOT_OBSTACLE_TOP_RIGHT_IMAGE,
+    MAP_ROBOT_SLEEPING_IMAGE,
+    MAP_ROBOT_VSLAM_IMAGE_DREAME_DARK,
+    MAP_ROBOT_VSLAM_IMAGE_DREAME_LIGHT,
+    MAP_ROBOT_VSLAM_IMAGE_MIJIA,
+    MAP_ROBOT_WARNING_IMAGE,
+    MAP_ROBOT_WASHING_IMAGE,
+    MAP_WIFI_IMAGE_DREAME,
+    OBSTACLE_TYPE_TO_HIDDEN_ICON,
+    OBSTACLE_TYPE_TO_ICON,
+    SEGMENT_ICONS_DREAME,
+    SEGMENT_ICONS_DREAME_OLD,
+    SEGMENT_ICONS_MATERIAL,
+    SEGMENT_ICONS_MIJIA,
+)
 from .protocol import DreameVacuumProtocol
 from .exceptions import DeviceException
 from .types import (
@@ -74,19 +143,10 @@ from .types import (
     MapRendererColorScheme,
     MapRendererConfig,
     MapRendererData,
-    MapRendererResources,
     RecoveryMapInfo,
     DreameVacuumFloorMaterial,
     DreameVacuumFloorMaterialDirection,
     MAP_COLOR_SCHEME_LIST,
-    SEGMENT_TYPE_CODE_TO_NAME,
-    FURNITURE_TYPE_TO_DIMENSIONS,
-    FURNITURE_V2_TYPE_TO_DIMENSIONS,
-    FURNITURE_V2_TYPE_MIJIA_TO_DIMENSIONS,
-    ALine,
-    CLine,
-    Paths,
-    Angle,
     RestartableTimer,
     CleaningProgressInfo,
 )
@@ -293,7 +353,7 @@ class DreameMapVacuumMapManager:
         ]
 
         try:
-            _LOGGER.info("Request map from device %s", payload)
+            _LOGGER.debug("Request map from device %s", payload)
             mapping = DreameVacuumActionMapping[DreameVacuumAction.REQUEST_MAP]
             return self._protocol.action(mapping["siid"], mapping["aiid"], payload, 0)
         except Exception as ex:
@@ -316,7 +376,7 @@ class DreameMapVacuumMapManager:
         result = self._request_map(parameters)
         if result and MAP_PARAMETER_CODE in result and result[MAP_PARAMETER_CODE] == 0:
             out = result[MAP_PARAMETER_OUT]
-            _LOGGER.info("Response from device %s", out)
+            _LOGGER.debug("Response from device: properties %s", [prop.get("piid") for prop in out])
             has_map = False
             object_name = None
             raw_map_data = None
@@ -382,7 +442,7 @@ class DreameMapVacuumMapManager:
         self._last_p_request_frame_id = frame_id
         self._last_p_request_time = time.time()
 
-        _LOGGER.info("Request missing P map: %s", frame_id)
+        _LOGGER.debug("Request missing P map: %s", frame_id)
         result = self._request_map(
             {
                 MAP_REQUEST_PARAMETER_MAP_ID: map_id,
@@ -398,7 +458,7 @@ class DreameMapVacuumMapManager:
             return
 
         self._request_queue[key] = True
-        _LOGGER.info("Request next P map: %s", frame_id)
+        _LOGGER.debug("Request next P map: %s", frame_id)
         result = self._request_map(
             {
                 MAP_REQUEST_PARAMETER_MAP_ID: map_id,
@@ -427,7 +487,7 @@ class DreameMapVacuumMapManager:
             if object_name:
                 self._add_map_data_file(object_name, timestamp)
             if raw_map_data:
-                _LOGGER.info("Lost P map received: %s:%s", map_id, frame_id)
+                _LOGGER.debug("Lost P map received: %s:%s", map_id, frame_id)
                 self._add_raw_map_data(raw_map_data, timestamp)
 
             if not raw_map_data and self.map_version == 0 and not object_name:
@@ -435,20 +495,6 @@ class DreameMapVacuumMapManager:
                 return False
             return True
         return False
-
-    def _request_t_map(self) -> None:
-        result = self._request_map({MAP_REQUEST_PARAMETER_FRAME_TYPE: "T"})
-        if result and result[MAP_PARAMETER_CODE] == 0:
-            self.request_map_list()
-
-    def _request_w_map(self) -> None:
-        try:
-            _LOGGER.info("Request wifi map from device")
-            mapping = DreameVacuumActionMapping[DreameVacuumAction.WIFI_MAP]
-            return self._protocol.action(mapping["siid"], mapping["aiid"], None, 0)
-        except Exception as ex:
-            _LOGGER.warning("Send request map failed: %s", ex)
-        return None
 
     def _request_current_map(self, map_request_time: int = None) -> bool:
         if self._request_i_map_available or self._protocol.dreame_cloud:
@@ -561,7 +607,7 @@ class DreameMapVacuumMapManager:
     def _get_interim_file_data(self, object_name: str = "", timestamp=None) -> str | None:
         if self._protocol.cloud.logged_in:
             if object_name is None or object_name == "":
-                _LOGGER.info("Get object name from cloud")
+                _LOGGER.debug("Get object name from cloud")
                 if self._protocol.cloud.dreame_cloud:
                     object_name_result = self._protocol.cloud.get_properties(DIID(DreameVacuumProperty.OBJECT_NAME))
                     if object_name_result:
@@ -580,7 +626,7 @@ class DreameMapVacuumMapManager:
 
             url = self._get_file_url(object_name)
             if url:
-                _LOGGER.info("Request map data from cloud %s", url)
+                _LOGGER.debug("Request map data from cloud %s", url)
                 response = self._protocol.cloud.get_file(url)
                 if response is not None:
                     return response
@@ -627,7 +673,7 @@ class DreameMapVacuumMapManager:
 
     def _add_cloud_map_data(self, partial_map_data, object_name, object_name_timestamp):
         if self._current_map_id is not None and self._current_map_id != self._latest_map_id:
-            _LOGGER.info(
+            _LOGGER.debug(
                 "Map ID Changed: %s -> %s",
                 self._current_map_id,
                 self._latest_map_id,
@@ -664,7 +710,7 @@ class DreameMapVacuumMapManager:
 
         if object_name is not None:
             self._need_new_map = False
-            _LOGGER.info("New object name received: %s", object_name)
+            _LOGGER.debug("New object name received: %s", object_name)
             response, key = self._get_object_file_data(object_name, object_name_timestamp)
             if response:
                 partial_map = self._decode_map_partial(response.decode(), object_name_timestamp, key)
@@ -700,7 +746,7 @@ class DreameMapVacuumMapManager:
             and self._current_frame_id
             and self._current_timestamp_ms > partial_map.timestamp_ms
         ):
-            _LOGGER.info(
+            _LOGGER.debug(
                 "Skip frame %s, timestamp %s:%s < %s:%s",
                 partial_map.frame_type,
                 partial_map.frame_id,
@@ -711,7 +757,7 @@ class DreameMapVacuumMapManager:
             return True
 
         if self._current_map_id is not None and self._current_map_id != self._latest_map_id:
-            _LOGGER.info(
+            _LOGGER.debug(
                 "Map ID Changed: %s -> %s",
                 self._current_map_id,
                 self._latest_map_id,
@@ -723,7 +769,7 @@ class DreameMapVacuumMapManager:
             # self.request_next_map_list()
 
         if partial_map.map_id != self._latest_map_id:
-            _LOGGER.info(
+            _LOGGER.debug(
                 "Skip frame, map_id %s != %s",
                 partial_map.map_id,
                 self._latest_map_id,
@@ -740,7 +786,7 @@ class DreameMapVacuumMapManager:
                 partial_map.frame_type != MapFrameType.I.value
                 or partial_map.timestamp_ms <= self._current_timestamp_ms
             ):
-                _LOGGER.info(
+                _LOGGER.debug(
                     "Skip frame, frame id %s:%s < %s:%s",
                     partial_map.map_id,
                     partial_map.frame_id,
@@ -802,7 +848,7 @@ class DreameMapVacuumMapManager:
                 self._current_map_id = map_data.map_id
                 self._current_timestamp_ms = map_data.timestamp_ms
 
-                _LOGGER.info("Decode P map %d %d", map_data.map_id, map_data.frame_id)
+                _LOGGER.debug("Decode P map %d %d", map_data.map_id, map_data.frame_id)
                 self._map_data_changed()
         elif partial_map.frame_type == MapFrameType.I.value:
             self._need_map_request = False
@@ -879,7 +925,7 @@ class DreameMapVacuumMapManager:
                             saved_map_data.wifi_map_data.last_updated = saved_map_data.last_updated
                         self._saved_map_data[saved_map_data.map_id] = saved_map_data
 
-                        _LOGGER.info("Add saved map from new map %s", saved_map_data.map_id)
+                        _LOGGER.debug("Add saved map from new map %s", saved_map_data.map_id)
                         self._refresh_map_list()
                         if self._map_data:
                             self._map_data_changed(True)
@@ -999,7 +1045,6 @@ class DreameMapVacuumMapManager:
                         map_data.need_optimization = False
                         map_data.optimized_pixel_type = copy.deepcopy(self._map_data.optimized_pixel_type)
                         map_data.optimized_dimensions = copy.deepcopy(self._map_data.optimized_dimensions)
-                        map_data.optimized_charger_position = copy.deepcopy(self._map_data.optimized_charger_position)
 
                     if (
                         changed
@@ -1101,11 +1146,11 @@ class DreameMapVacuumMapManager:
                     self._current_timestamp_ms = map_data.timestamp_ms
 
                     if changed:
-                        _LOGGER.info("Decode I map %d %d", map_data.map_id, map_data.frame_id)
+                        _LOGGER.debug("Decode I map %d %d", map_data.map_id, map_data.frame_id)
                         self._map_data.last_updated = time.time()
                         self._map_data_changed()
                     else:
-                        _LOGGER.info(
+                        _LOGGER.debug(
                             "Decode map %d %d not changed",
                             map_data.map_id,
                             map_data.frame_id,
@@ -1256,7 +1301,7 @@ class DreameMapVacuumMapManager:
             ):
                 try:
                     if self._protocol.dreame_cloud and self._capability.local_storage:
-                        _LOGGER.info(
+                        _LOGGER.debug(
                             "Obstacle image local file name: %s",
                             obstacle.file_name,
                         )
@@ -1283,7 +1328,7 @@ class DreameMapVacuumMapManager:
                             if self._protocol.dreame_cloud and obstacle.object_id
                             else obstacle.file_name
                         )
-                        _LOGGER.info(
+                        _LOGGER.debug(
                             "Obstacle image object name: %s",
                             object_name,
                         )
@@ -1323,7 +1368,7 @@ class DreameMapVacuumMapManager:
     def get_history_map(self, object_name, key=None):
         if object_name and len(object_name):
             try:
-                _LOGGER.info(
+                _LOGGER.debug(
                     "History map object name: %s",
                     object_name,
                 )
@@ -1354,7 +1399,7 @@ class DreameMapVacuumMapManager:
                                 map_data = self.optimizer.optimize(map_data, saved_map_data)
                                 map_data.need_optimization = False
                             return map_data
-            except Exception as ex:
+            except Exception:
                 _LOGGER.warning(
                     "History map decoding failed: %s",
                     traceback.format_exc(),
@@ -1415,7 +1460,7 @@ class DreameMapVacuumMapManager:
             if recovery_map_list and len(recovery_map_list) > index:
                 object_name = recovery_map_list[index].object_name
                 if object_name and object_name != "":
-                    _LOGGER.info(
+                    _LOGGER.debug(
                         "Recovery map object name: %s",
                         object_name,
                     )
@@ -1423,7 +1468,7 @@ class DreameMapVacuumMapManager:
                         object_name,
                         not (object_name.endswith("mb.tbz2") and not self._protocol.dreame_cloud),
                     )
-                    _LOGGER.info("Recovery map file url: %s = %s", object_name, map_url)
+                    _LOGGER.debug("Recovery map file url: %s = %s", object_name, map_url)
                     if map_url:
                         return (
                             self._protocol.cloud.get_file(map_url),
@@ -1442,6 +1487,7 @@ class DreameMapVacuumMapManager:
     def disconnect(self) -> None:
         """Disconnect from map and cancel timers"""
         self._disconnected = True
+        self.optimizer.close()
         self.schedule_update(-1)
         if self._update_timer is not None:
             self._update_timer.stop()
@@ -1502,7 +1548,7 @@ class DreameMapVacuumMapManager:
                 ):
                     self._updated_frame_id = None
                     if self._map_data and not self._map_data.empty_map:
-                        _LOGGER.info(
+                        _LOGGER.debug(
                             "Need map request: %.2f",
                             time.time() - (self._current_timestamp_ms / 1000.0),
                         )
@@ -1527,7 +1573,7 @@ class DreameMapVacuumMapManager:
                     )
                 ):
                     if self._map_data and not self._map_data.empty_map:
-                        _LOGGER.info(
+                        _LOGGER.debug(
                             "Need map request: %.2f",
                             time.time() - (self._map_data.last_updated),
                         )
@@ -1589,16 +1635,10 @@ class DreameMapVacuumMapManager:
                     self._map_data.saved_map_status = 2
                     self._map_data.last_updated = time.time()
                     self._map_data.optimized_pixel_type = None
-                    self._map_data.optimized_charger_position = None
                     self._map_data_changed()
 
             self._device_docked = docked
             self.schedule_update(2)
-
-    def set_device_docked(self, device_docked: bool) -> None:
-        if self._device_docked != device_docked:
-            self.schedule_update(2)
-        self._device_docked = device_docked
 
     def request_new_map(self) -> None:
         if (
@@ -1653,7 +1693,7 @@ class DreameMapVacuumMapManager:
 
     def request_map_list(self) -> None:
         if self._map_list_object_name and self._protocol.cloud.logged_in:
-            _LOGGER.info("Get Map List: %s", self._map_list_object_name)
+            _LOGGER.debug("Get Map List: %s", self._map_list_object_name)
             try:
                 response = self._get_interim_file_data(self._map_list_object_name)
             except Exception as ex:
@@ -1694,7 +1734,7 @@ class DreameMapVacuumMapManager:
                                     int(v[MAP_PARAMETER_ANGLE]) if v.get(MAP_PARAMETER_ANGLE) else 0,
                                     self._aes_iv,
                                 )
-                            except Exception as ex:
+                            except Exception:
                                 _LOGGER.error("Parse saved map failed: %s", traceback.format_exc())
                                 return
 
@@ -1754,7 +1794,7 @@ class DreameMapVacuumMapManager:
 
                         if map_id in self._saved_map_data:
                             if self._saved_map_data[map_id] != saved_map_data or self._saved_map_data[map_id].dirty:
-                                _LOGGER.info("Saved map changed: %s", map_id)
+                                _LOGGER.debug("Saved map changed: %s", map_id)
                                 self._saved_map_data[map_id].dirty = False
                                 changed = True
                                 saved_map_data.last_updated = now
@@ -1783,13 +1823,13 @@ class DreameMapVacuumMapManager:
                                     self._map_data.last_updated = self._saved_map_data[map_id].last_updated
                                     self._map_data_changed()
                             else:
-                                _LOGGER.info("Saved map not changed: %s", map_id)
+                                _LOGGER.debug("Saved map not changed: %s", map_id)
                         else:
                             saved_map_data.last_updated = now
                             if saved_map_data.wifi_map_data:
                                 saved_map_data.wifi_map_data.last_updated = saved_map_data.last_updated
                             self._saved_map_data[map_id] = saved_map_data
-                            _LOGGER.info("Add saved map: %s", map_id)
+                            _LOGGER.debug("Add saved map: %s", map_id)
                             changed = True
 
                 selected_map_id = map_info[MAP_PARAMETER_CURR_ID]
@@ -1814,7 +1854,7 @@ class DreameMapVacuumMapManager:
             if self.map_version == 0:
                 self._need_recovery_map_list_request = False
                 return
-            _LOGGER.info("Get Recovery Map List: %s", self._recovery_map_list_object_name)
+            _LOGGER.debug("Get Recovery Map List: %s", self._recovery_map_list_object_name)
             response = self._get_file_url(self._recovery_map_list_object_name)
             if response:
                 self._need_recovery_map_list_request = False
@@ -1866,10 +1906,10 @@ class DreameMapVacuumMapManager:
                             ):
                                 self._saved_map_data[map_id].last_updated = time.time()
                                 self._saved_map_data[map_id].recovery_map_list = recovery_map_list
-                                _LOGGER.info("Saved recovery map list changed: %s", map_id)
+                                _LOGGER.debug("Saved recovery map list changed: %s", map_id)
                                 changed = True
                             else:
-                                _LOGGER.info("Saved recovery map list not changed: %s", map_id)
+                                _LOGGER.debug("Saved recovery map list not changed: %s", map_id)
 
                     if changed:
                         self._refresh_recovery_map_list()
@@ -1908,6 +1948,11 @@ class DreameMapVacuumMapManager:
     @property
     def ready(self) -> bool:
         return self._ready
+
+    @property
+    def saved_maps_read(self) -> bool:
+        """False while the list of saved maps is still to be read."""
+        return not self._map_list_object_name or self._need_map_list_request is False
 
     @property
     def map_list(self) -> list[int] | None:
@@ -4022,14 +4067,6 @@ class DreameVacuumMapDecoder:
         return int.from_bytes(data[offset : offset + 1], byteorder="big", signed=True)
 
     @staticmethod
-    def _read_int_8_le(data: bytes, offset: int = 0) -> int:
-        return int.from_bytes(data[offset : offset + 1], byteorder="little", signed=True)
-
-    @staticmethod
-    def _read_int_16(data: bytes, offset: int = 0) -> int:
-        return int.from_bytes(data[offset : offset + 2], byteorder="big", signed=True)
-
-    @staticmethod
     def _read_int_16_le(data: bytes, offset: int = 0) -> int:
         return int.from_bytes(data[offset : offset + 2], byteorder="little", signed=True)
 
@@ -4837,7 +4874,7 @@ class DreameVacuumMapDecoder:
                 restored_map = True
 
             if "rism" in data_json:
-                _LOGGER.info("Decoding saved map: %s", map_data.map_id)
+                _LOGGER.debug("Decoding saved map: %s", map_data.map_id)
                 saved_map_data = DreameVacuumMapDecoder.decode_saved_map(
                     data_json["rism"],
                     map_data.version,
@@ -4845,7 +4882,7 @@ class DreameVacuumMapDecoder:
                 )
 
                 if saved_map_data is not None:
-                    _LOGGER.info("Decoded saved map: %s -> %s", map_data.map_id, saved_map_data.map_id)
+                    _LOGGER.debug("Decoded saved map: %s -> %s", map_data.map_id, saved_map_data.map_id)
                     saved_map_data.timestamp_ms = map_data.timestamp_ms
                     map_data.saved_map_id = saved_map_data.map_id
                     if map_data.version < saved_map_data.version:
@@ -5687,7 +5724,6 @@ class DreameVacuumMapDecoder:
             if not map_data.walls and walls_info and "storeys" in walls_info:
                 map_data.walls_version = walls_info.get("version_flag")
 
-                segment_ids = [int(k) for k in map_data.segments.keys()] if map_data.segments else []
                 storey = walls_info["storeys"][0]
                 walls = {}
                 index = 0
@@ -5997,7 +6033,6 @@ class DreameVacuumMapDecoder:
                 )
                 added_carpet_pixels = []
 
-                new_segments = []
                 # Copy new image to buffer at calculated offset
                 for y in range(new_dimensions.height):
                     for x in range(new_dimensions.width):
@@ -6926,7 +6961,10 @@ class DreameVacuumMapDataJsonRenderer:
         self._layers: dict[MapRendererLayer, dict[str, Any]] = {}
 
         self._default_map_data: str = base64.b64decode(DEFAULT_MAP_DATA)
-        self._default_map_image = Image.open(BytesIO(base64.b64decode(DEFAULT_MAP_DATA_IMAGE))).convert("RGBA")
+
+    @cached_property
+    def _default_map_image(self) -> Image.Image:
+        return Image.open(BytesIO(base64.b64decode(DEFAULT_MAP_DATA_IMAGE))).convert("RGBA")
 
     @staticmethod
     def _convert_coordinates(x: int, y: int) -> int:
@@ -7459,7 +7497,6 @@ class DreameVacuumMapDataJsonRenderer:
 
 
 class DreameVacuumMapRenderer:
-    MAP_FONT_UNPACKED = None
     FONT_CACHE_SIZE = {False: 8, True: 32}
     _font_lock = threading.Lock()
     _font_files: dict[bool, bytes] = {}
@@ -7573,6 +7610,13 @@ class DreameVacuumMapRenderer:
             self.config.pet = False
             self.config.furniture = False
 
+        self._setting_icons_loaded = False
+
+    def _load_setting_icons(self) -> None:
+        """Decode the icons of the room settings, for the first drawing."""
+        if self._setting_icons_loaded:
+            return
+
         if self.icon_set == 2:
             repeats = MAP_ICON_REPEATS_MIJIA
             suction_level = MAP_ICON_SUCTION_LEVEL_MIJIA
@@ -7622,6 +7666,7 @@ class DreameVacuumMapRenderer:
                 Image.open(BytesIO(base64.b64decode(icon))).convert("RGBA")
                 for icon in MAP_ICON_CUSTOM_MOPPING_ROUTE_DREAME
             ]
+        self._setting_icons_loaded = True
 
     def _text(self, key: str) -> str:
         return (self._locale.get(key) if self._locale else None) or key
@@ -8100,224 +8145,14 @@ class DreameVacuumMapRenderer:
         return None
 
     @staticmethod
-    def get_resources(capability, icon_set, as_json=False) -> MapRendererResources | str:
-        if icon_set == 2:
-            if capability.robot_type == RobotType.MOPPING:
-                robot_image = MAP_ROBOT_MOP_IMAGE_MIJIA
-            elif capability.robot_type == RobotType.VSLAM:
-                robot_image = MAP_ROBOT_VSLAM_IMAGE_MIJIA
-            else:
-                robot_image = MAP_ROBOT_LIDAR_IMAGE_MIJIA
-        else:
-            if capability.robot_type == RobotType.MOPPING:
-                robot_image = MAP_ROBOT_MOP_IMAGE_DREAME
-            elif capability.robot_type == RobotType.SWEEPING_AND_MOPPING:
-                robot_image = MAP_ROBOT_LIDAR_IMAGE_DREAME_LIGHT
-            elif capability.robot_type == RobotType.VSLAM:
-                if icon_set == 3:
-                    robot_image = MAP_ROBOT_VSLAM_IMAGE_DREAME_LIGHT
-                else:
-                    robot_image = MAP_ROBOT_VSLAM_IMAGE_DREAME_DARK
-            else:
-                if icon_set == 3:
-                    robot_image = MAP_ROBOT_LIDAR_IMAGE_DREAME_LIGHT
-                else:
-                    robot_image = MAP_ROBOT_LIDAR_IMAGE_DREAME_DARK
-
-        if icon_set == 3:
-            charger_image = MAP_CHARGER_IMAGE_MATERIAL
-        elif icon_set == 2:
-            charger_image = MAP_CHARGER_IMAGE_MIJIA
-        else:
-            if capability.robot_type == RobotType.VSLAM:
-                charger_image = MAP_CHARGER_VSLAM_IMAGE_DREAME
-            else:
-                charger_image = MAP_CHARGER_IMAGE_DREAME
-
-        icons = SEGMENT_ICONS_DREAME
-        if icon_set == 1:
-            icons = SEGMENT_ICONS_DREAME_OLD
-        elif icon_set == 2:
-            icons = SEGMENT_ICONS_MIJIA
-        elif icon_set == 3:
-            icons = SEGMENT_ICONS_MATERIAL
-
-        if icon_set == 2:
-            repeats = MAP_ICON_REPEATS_MIJIA
-            suction_level = MAP_ICON_SUCTION_LEVEL_MIJIA
-            water_volume = MAP_ICON_WATER_VOLUME_MIJIA
-            cleaning_mode = MAP_ICON_CLEANING_MODE_MIJIA
-        elif icon_set == 3:
-            repeats = MAP_ICON_REPEATS_MATERIAL
-            suction_level = MAP_ICON_SUCTION_LEVEL_MATERIAL
-            water_volume = MAP_ICON_WATER_VOLUME_MATERIAL
-            cleaning_mode = MAP_ICON_CLEANING_MODE_MATERIAL
-        else:
-            repeats = MAP_ICON_REPEATS_DREAME
-            suction_level = MAP_ICON_SUCTION_LEVEL_DREAME
-            water_volume = MAP_ICON_WATER_VOLUME_DREAME
-            cleaning_mode = MAP_ICON_CLEANING_MODE_DREAME
-
-        if DreameVacuumMapRenderer.MAP_FONT_UNPACKED is None:
-            DreameVacuumMapRenderer.MAP_FONT_UNPACKED = zlib.decompress(
-                base64.b64decode(MAP_FONT_LIGHT), zlib.MAX_WBITS | 32
-            )
-
-        resources = MapRendererResources(
-            icon_set=icon_set,
-            robot_type=capability.robot_type.value,
-            robot=robot_image,
-            charger=charger_image,
-            charging=MAP_ROBOT_CHARGING_IMAGE,
-            cleaning=MAP_ROBOT_CLEANING_IMAGE,
-            warning=MAP_ROBOT_WARNING_IMAGE,
-            sleeping=MAP_ROBOT_SLEEPING_IMAGE,
-            cleaning_direction=MAP_ROBOT_CLEANING_DIRECTION_IMAGE,
-            selected_segment=MAP_ICON_SELECTED_SEGMENT,
-            cruise_point_background=MAP_ICON_CRUISE_POINT_DREAME,
-            segment={k: {"name": SEGMENT_TYPE_CODE_TO_NAME.get(k), "icon": v} for k, v in icons.items()},
-            default_map_image=DEFAULT_MAP_IMAGE,
-            font=base64.b64encode(DreameVacuumMapRenderer.MAP_FONT_UNPACKED).decode("utf-8"),
-            rotate=MAP_ICON_ROTATE,
-            delete=MAP_ICON_DELETE,
-            resize=MAP_ICON_RESIZE,
-            move=MAP_ICON_MOVE,
-            problem=MAP_ICON_PROBLEM,
-            clean=MAP_ICON_CLEAN,
-            settings=MAP_ICON_SETTINGS,
-            edit=MAP_ICON_EDIT,
-            arrow=MAP_ICON_ARROW,
-        )
-
-        if capability.customized_cleaning:
-            resources.repeats = repeats
-            resources.suction_level = suction_level
-            resources.water_volume = water_volume
-            resources.mop_pad_humidity = (
-                MAP_ICON_MOP_PAD_HUMIDITY_MATERIAL if icon_set == 3 else MAP_ICON_MOP_PAD_HUMIDITY_DREAME
-            )
-            if capability.custom_cleaning_mode:
-                resources.cleaning_mode = cleaning_mode
-                if capability.cleaning_route:
-                    resources.cleaning_route = (
-                        MAP_ICON_CLEANING_ROUTE_MATERIAL if icon_set == 3 else MAP_ICON_CLEANING_ROUTE_DREAME
-                    )
-                elif capability.segment_mopping_settings:
-                    resources.custom_mopping_route = MAP_ICON_CUSTOM_MOPPING_ROUTE_DREAME
-
-                if capability.mop_temperature:
-                    resources.mop_temperature = (
-                        MAP_ICON_MOP_TEMPERATURE_MATERIAL if icon_set == 3 else MAP_ICON_MOP_TEMPERATURE_DREAME
-                    )
-
-                if capability.mop_pressure:
-                    resources.mop_pressure = (
-                        MAP_ICON_MOP_PRESSURE_MATERIAL if icon_set == 3 else MAP_ICON_MOP_PRESSURE_DREAME
-                    )
-
-        if capability.self_wash_base:
-            resources.washing = MAP_ROBOT_WASHING_IMAGE
-            resources.drying = MAP_ROBOT_DRYING_IMAGE
-            if capability.hot_washing:
-                resources.hot_washing = MAP_ROBOT_HOT_WASHING_IMAGE
-                resources.hot_drying = MAP_ROBOT_HOT_DRYING_IMAGE
-
-        if capability.auto_empty_base:
-            resources.emptying = MAP_ROBOT_EMPTYING_IMAGE
-            resources.emptying_animation = MAP_ROBOT_EMPTYING_ANIMATION
-
-        if capability.dust_bag_drying or capability.manual_dust_bag_drying:
-            resources.dust_bag_drying = MAP_ROBOT_DUST_BAG_DRYING_IMAGE
-            resources.dust_bag_drying_animation = MAP_ROBOT_DUST_BAG_DRYING_ANIMATION
-
-        if capability.wifi_map:
-            resources.wifi = MAP_WIFI_IMAGE_DREAME
-
-        if capability.camera_streaming or capability.furnitures_v2 or capability.saved_furnitures:
-            resources.cruise_path_point_background = MAP_ICON_CRUISE_POINT_BG_DREAME
-            resources.obstacle_background = MAP_ICON_OBSTACLE_BG_DREAME
-            resources.obstacle_hidden_background = MAP_ICON_OBSTACLE_HIDDEN_BG_DREAME
-            resources.obstacle = {
-                i.value: {
-                    "name": i.name.replace("_", " ").capitalize(),
-                    "icon": OBSTACLE_TYPE_TO_ICON.get(i.value),
-                    "hidden_icon": OBSTACLE_TYPE_TO_HIDDEN_ICON.get(i.value),
-                }
-                for i in ObstacleType
-            }
-            furniture_types = [i for i in FurnitureType]
-            if not capability.pet_furniture:
-                furniture_types = list(
-                    set(furniture_types)
-                    - set(
-                        [
-                            FurnitureType.LITTER_BOX,
-                            FurnitureType.PET_BED,
-                            FurnitureType.FOOD_BOWL,
-                            FurnitureType.PET_TOILET,
-                            FurnitureType.ENCLOSED_LITTER_BOX,
-                        ]
-                    )
-                )
-
-            if not capability.extended_furnitures:
-                furniture_types = list(set(furniture_types) - set([i for i in FurnitureType if i.value > 13]))
-                if capability.furnitures_v2:
-                    furniture_types.remove(8)
-                    furniture_types.insert(7, FurnitureType.ROUND_COFFEE_TABLE)
-
-            if capability.furnitures_v2:
-                if icon_set == 2 and capability.mijia:
-                    dimensions = FURNITURE_V2_TYPE_MIJIA_TO_DIMENSIONS
-                    images = FURNITURE_V2_TYPE_MIJIA_TO_IMAGE
-                else:
-                    dimensions = FURNITURE_V2_TYPE_TO_DIMENSIONS
-                    images = FURNITURE_V3_TYPE_TO_IMAGE if capability.furnitures_v3 else FURNITURE_V2_TYPE_TO_IMAGE
-
-                resources.furniture = {
-                    i.value: {
-                        "name": i.name.replace("_", " ").capitalize(),
-                        "icon": FURNITURE_V2_TYPE_TO_ICON.get(i.value),
-                        "image": images.get(i.value),
-                        "dimensions": dimensions.get(i.value),
-                    }
-                    for i in furniture_types
-                    if i.value in dimensions
-                }
-            else:
-                resources.furniture = {
-                    i.value: {
-                        "name": i.name.replace("_", " ").capitalize(),
-                        "icon": FURNITURE_V2_TYPE_TO_ICON.get(i.value),
-                        "image": FURNITURE_TYPE_TO_IMAGE.get(i.value),
-                        "dimensions": FURNITURE_TYPE_TO_DIMENSIONS.get(i.value),
-                    }
-                    for i in furniture_types
-                }
-
-        if as_json:
-            resources = json.dumps(
-                resources,
-                default=lambda o: dict((key, value) for key, value in o.__dict__.items() if value is not None),
-                allow_nan=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            )
-
-        return resources
-
-    @staticmethod
     def get_data(
         map_data: MapData,
         capability: DreameVacuumDeviceCapability,
         icon_set: int = 0,
-        include_resources: bool = False,
         robot_status: int = 0,
         station_status: int = 0,
         as_string: bool = True,
     ) -> str:
-        resources = DreameVacuumMapRenderer.get_resources(capability, icon_set) if include_resources else None
-
         if not map_data or map_data.empty_map or (map_data.dimensions.width * map_data.dimensions.height) < 2:
             map_data_json = MapRendererData(
                 size=[
@@ -8333,14 +8168,11 @@ class DreameVacuumMapRenderer:
                 ],
                 data=None,
                 empty_map=True,
-                resources=resources,
             )
         else:
             if map_data.optimized_pixel_type is not None:
                 map_data.pixel_type = map_data.optimized_pixel_type
                 map_data.dimensions = map_data.optimized_dimensions
-                if map_data.optimized_charger_position is not None:
-                    map_data.charger_position = map_data.optimized_charger_position
 
             pixels = {}
             min_x = map_data.dimensions.width - 1
@@ -8610,13 +8442,13 @@ class DreameVacuumMapRenderer:
                 cleaning_map=map_data.cleaning_map,
                 cleaning_map_data=(
                     DreameVacuumMapRenderer.get_data(
-                        map_data.cleaning_map_data, capability, icon_set, False, 0, 0, False
+                        map_data.cleaning_map_data, capability, icon_set, 0, 0, False
                     )
                     if map_data.history_map and map_data.cleaning_map_data
                     else None
                 ),
                 wifi_map_data=(
-                    DreameVacuumMapRenderer.get_data(map_data.wifi_map_data, capability, icon_set, False, 0, 0, False)
+                    DreameVacuumMapRenderer.get_data(map_data.wifi_map_data, capability, icon_set, 0, 0, False)
                     if (map_data.history_map or map_data.saved_map) and map_data.wifi_map_data
                     else None
                 ),
@@ -9032,7 +8864,6 @@ class DreameVacuumMapRenderer:
                     if map_data.curtains is not None
                     else None
                 ),
-                resources=resources,
             )
 
         if as_string:
@@ -9221,7 +9052,7 @@ class DreameVacuumMapRenderer:
                     and self._image
                 ):
                     self.render_complete = True
-                    _LOGGER.info("Skip render frame, map data not changed")
+                    _LOGGER.debug("Skip render frame, map data not changed")
                     return self._to_buffer(self._image)
 
             scale = (
@@ -9915,7 +9746,7 @@ class DreameVacuumMapRenderer:
                     text_draw.text((line_x, line_y), lines[i], fill=text_color, font=text_font)
                     line_y = line_y + line_sizes[i][1]
 
-            _LOGGER.info(
+            _LOGGER.debug(
                 "Render frame: %s:%s took: %.2f",
                 map_data.map_id,
                 map_data.frame_id,
@@ -10348,72 +10179,34 @@ class DreameVacuumMapRenderer:
                         if k not in map_data.segments:
                             del cached_layers[MapRendererLayer.SEGMENT][k]
 
-                changed = False
                 for k in sorted(map_data.segments.keys()):
                     v = map_data.segments[k]
-                    if (
-                        not self._cache
-                        or self._map_data is None
-                        or k not in cached_layers[MapRendererLayer.SEGMENT]
-                        or not self._map_data.segments
-                        or k not in self._map_data.segments
-                        or self._map_data.segments[k] != v
-                        or self._map_data.rotation != map_data.rotation
-                        or bool((not map_data.saved_map or map_data.recovery_map) and self._map_data.cleanset)
-                        != bool((not map_data.saved_map or map_data.recovery_map) and map_data.cleanset)
-                        or bool(
+                    cached_layers[MapRendererLayer.SEGMENT][k] = self._crop_layer(
+                        self.render_segment(
+                            v,
+                            bool((not map_data.saved_map or map_data.recovery_map) and map_data.cleanset),
+                            bool((not map_data.saved_map or map_data.recovery_map) and map_data.sequence),
+                            layer_size,
+                            map_data.dimensions,
+                            int(segment_icon_size * map_data.dimensions.scale),
+                            map_data.rotation,
+                            scale,
                             (
                                 (not map_data.active_segments or k in map_data.active_segments)
                                 and (not map_data.hidden_segments or k not in map_data.hidden_segments)
                                 and not map_data.cleaning_map
-                            )
-                        )
-                        != bool(
+                            ),
                             (
-                                (not self._map_data.active_segments or k in self._map_data.active_segments)
-                                and (not self._map_data.hidden_segments or k not in self._map_data.hidden_segments)
-                                and not self._map_data.cleaning_map
-                            )
+                                map_data.cleaning_map
+                                and map_data.blocked_segments
+                                and k in map_data.blocked_segments
+                            ),
+                            cleaning_sequence,
                         )
-                        or bool(
-                            (map_data.cleaning_map and (map_data.blocked_segments and k in map_data.blocked_segments))
-                        )
-                        != bool(
-                            (
-                                self._map_data.cleaning_map
-                                and self._map_data.blocked_segments
-                                and k in self._map_data.blocked_segments
-                            )
-                        ),
-                    ):
-                        changed = True
-                        cached_layers[MapRendererLayer.SEGMENT][k] = self._crop_layer(
-                            self.render_segment(
-                                v,
-                                bool((not map_data.saved_map or map_data.recovery_map) and map_data.cleanset),
-                                bool((not map_data.saved_map or map_data.recovery_map) and map_data.sequence),
-                                layer_size,
-                                map_data.dimensions,
-                                int(segment_icon_size * map_data.dimensions.scale),
-                                map_data.rotation,
-                                scale,
-                                (
-                                    (not map_data.active_segments or k in map_data.active_segments)
-                                    and (not map_data.hidden_segments or k not in map_data.hidden_segments)
-                                    and not map_data.cleaning_map
-                                ),
-                                (
-                                    map_data.cleaning_map
-                                    and map_data.blocked_segments
-                                    and k in map_data.blocked_segments
-                                ),
-                                cleaning_sequence,
-                            )
-                        )
+                    )
 
-                if changed:
-                    changes.append(layer)
-                    DreameVacuumMapRenderer._combine_layers(cached_layers, layer_size, layer, MapRendererLayer.SEGMENT)
+                changes.append(layer)
+                DreameVacuumMapRenderer._combine_layers(cached_layers, layer_size, layer, MapRendererLayer.SEGMENT)
         elif self._cache and cached_layers.get(layer):
             changes.append(layer)
             del cached_layers[layer]
@@ -11561,6 +11354,7 @@ class DreameVacuumMapRenderer:
     ):
         if segment.unmapped:
             return
+        self._load_setting_icons()
         new_layer = Image.new("RGBA", layer_size, (255, 255, 255, 0))
         draw = ImageDraw.Draw(new_layer, "RGBA")
         if segment.x is not None and segment.y is not None:
@@ -12844,1236 +12638,17 @@ class DreameVacuumMapOptimizer:
     def __init__(self) -> None:
         self._js_optimizer = None
         self._lock = threading.Lock()
-
-    def _clean_wall(self, data, width, height):
-        for j in range(1, height - 1):
-            for i in range(1, width - 1):
-                index = j * width + i
-                if data[index] == 1:
-                    num = 0
-                    if data[index - 1] != 1:
-                        num = num + 1
-                    if data[index + 1] != 1:
-                        num = num + 1
-                    if data[index + width] != 1:
-                        num = num + 1
-                    if data[index - width] != 1:
-                        num = num + 1
-                    if num > 2:
-                        data[index] = 0
-
-        for j in range(1, height - 1):
-            for i in range(1, width - 1):
-                index = j * width + i
-                if data[index] == 2:
-                    if (data[index - 1] == 1 and data[index + 1] == 1) or (
-                        data[index + width] == 1 and data[index - width] == 1
-                    ):
-                        data[index] = 1
-
-        for i in range(len(data)):
-            if data[i] == 2:
-                data[i] = 0
-
-    def _obstacle_data(self, data, width, height):
-        for it in range(2):
-            for j in range(height):
-                for i in range(width):
-                    index = j * width + i
-                    cValue = data[index]
-                    if cValue == 2:
-                        l = 0 if i == 0 else data[index - 1]
-                        r = 0 if i == (width - 1) else data[index + 1]
-                        t = 0 if j == (height - 1) else data[index + width]
-                        b = 0 if j == 0 else data[index - width]
-                        if (l == 0 and r == 2) or (l == 2 and r == 0) or (t == 0 and b == 2) or (t == 2 and b == 0):
-                            data[index] = 0
-
-    def _find_first_empty_point(self, data, width, height):
-        size = len(data)
-
-        for i in range(width):
-            if data[i] == 0:
-                return [i, 0]
-
-            if data[(height - 1) * width + i] == 0:
-                return [i, (height - 1)]
-
-        for j in range(height):
-            if data[j * width] == 0:
-                return [0, j]
-
-            if data[j * width + (width - 1)] == 0:
-                return [(width - 1), j]
-
-    def _find_zero_point(self, data, width, height, point):
-        finds = []
-        x = point[0]
-        y = point[1]
-        for _j in range(y - 1, y + 2):
-            for _i in range(x - 1, x + 2):
-                if _j == y or _i == x:
-                    index = _j * width + _i
-                    if data[index] == 0:
-                        data[index] = 255
-                        finds.append([_i, _j])
-        return finds
-
-    def _fill_map_data(self, data, width, height, fill):
-        self._fill_map_data_2(data, width, height)
-
-        size = len(data)
-        ssize = 3
-
-        for it in range(2):
-            for i in range(width):
-                startY = -1
-                isEmpty = False
-                for j in range(height):
-                    index = j * width + i
-                    if data[index] != 0:
-                        if isEmpty and startY >= 0:
-                            if (j - startY - 1) <= ssize:
-                                for _j in range(startY + 1, j):
-                                    num = 0
-                                    if i > 0 and _j > 0:
-                                        for __i in range(i - 1, i + 2):
-                                            for __j in range(_j - 1, _j + 2):
-                                                if __i != i and __j != _j:
-                                                    if __i == i or __j == _j:
-                                                        ind = __j * width + __i
-                                                        if ind >= 0 and ind < size and data[__j * width + __i] != 0:
-                                                            num = num + 1
-                                    else:
-                                        num = 5
-
-                                    if num >= 3:
-                                        data[_j * width + i] = fill
-
-                            isEmpty = False
-                        startY = j
-                    else:
-                        if startY >= 0:
-                            isEmpty = True
-
-            for j in range(height):
-                startX = -1
-                isEmpty = False
-                for i in range(width):
-                    index = j * width + i
-                    if data[index] != 0:
-                        if isEmpty and startX >= 0:
-                            if (i - startX - 1) <= ssize:
-                                for _i in range(startX + 1, i):
-                                    num = 0
-                                    if _i > 0 and j > 0:
-                                        for __i in range(_i - 1, _i + 2):
-                                            for __j in range(j - 1, j + 2):
-                                                if __i != _i and __j != j:
-                                                    if __i == _i or __j == j:
-                                                        ind = __j * width + __i
-                                                        if ind >= 0 and ind < size and data[__j * width + __i] != 0:
-                                                            num = num + 1
-                                    else:
-                                        num = 5
-
-                                    if num >= 3:
-                                        data[j * width + _i] = fill
-
-                            isEmpty = False
-
-                        startX = i
-                    else:
-                        if startX >= 0:
-                            isEmpty = True
-
-    def _denoise(self, data, width, height):
-        tmpMapInfo = data.copy()
-        ssize = 20
-        for i in range(width):
-            startY = -1
-            for j in range(height):
-                index = j * width + i
-                if data[index] != 0:
-                    if startY < 0:
-                        startY = j
-                    continue
-
-                if startY != -1 and (j - startY) <= ssize:
-                    isBorder = False
-                    if i == 0 or i == (width - 1) or (j - startY) <= 2:
-                        isBorder = True
-
-                    if not isBorder:
-                        _i = i - 1
-                        isBorder = True
-                        for k in range(startY, j):
-                            if tmpMapInfo[k * width + _i] == 1:
-                                isBorder = False
-                                break
-
-                    if not isBorder:
-                        _i = i + 1
-                        isBorder = True
-                        for k in range(startY, j):
-                            if tmpMapInfo[k * width + _i] == 1:
-                                isBorder = False
-                                break
-
-                    if isBorder:
-                        for k in range(startY, j):
-                            data[k * width + i] = 0
-
-                startY = -1
-
-        for j in range(height):
-            startX = -1
-            for i in range(width):
-                index = j * width + i
-                if data[index] != 0:
-                    if startX < 0:
-                        startX = i
-                    continue
-
-                if startX != -1 and (i - startX) <= ssize:
-                    isBorder = False
-                    if j == 0 or j == (height - 1) or (i - startX) <= 2:
-                        isBorder = True
-
-                    if not isBorder:
-                        _j = j - 1
-                        isBorder = True
-                        for k in range(startX, i):
-                            if tmpMapInfo[_j * width + k] == 1:
-                                isBorder = False
-                                break
-
-                    if not isBorder:
-                        _j = j + 1
-                        isBorder = True
-                        for k in range(startX, i):
-                            if tmpMapInfo[_j * width + k] == 1:
-                                isBorder = False
-                                break
-
-                    if isBorder:
-                        for k in range(startX, i):
-                            data[j * width + k] = 0
-
-                startX = -1
-
-        ssize = 2
-        for i in range(width):
-            startY = -1
-            for j in range(height):
-                index = j * width + i
-                if data[index] != 0:
-                    if startY < 0:
-                        startY = j
-                    continue
-
-                if startY != -1 and (j - startY) <= ssize:
-                    for k in range(startY, j):
-                        data[k * width + i] = 0
-
-                startY = -1
-
-        for j in range(height):
-            startX = -1
-            for i in range(width):
-                index = j * width + i
-                if data[index] != 0:
-                    if startX < 0:
-                        startX = i
-                    continue
-
-                if startX != -1 and (i - startX) <= ssize:
-                    for k in range(startX, i):
-                        data[j * width + k] = 0
-
-                startX = -1
-
-    def _update_border_value(self, data, width, height, stroke):
-        for j in range(height):
-            for i in range(width):
-                index = j * width + i
-                if data[index] != 0:
-                    if j == 0 or j == (height - 1) or i == 0 or i == (width - 1):
-                        data[index] = stroke
-                    else:
-                        hasFind = False
-                        for _i in range(i - 1, i + 2):
-                            for _j in range(j - 1, j + 2):
-                                if data[_j * width + _i] == 0:
-                                    hasFind = True
-                                    break
-                            if hasFind:
-                                break
-
-                        if hasFind:
-                            data[index] = stroke
-
-    def _fill_cross_line(self, data, width, height, stroke):
-        size = len(data)
-        for i in range(width):
-            startY = -1
-            for j in range(height):
-                index = j * width + i
-                lastY = j - 1
-                if data[index] == stroke and j != (height - 1):
-                    if startY < 0:
-                        startY = j
-                    continue
-
-                if startY >= 0:
-                    if j == (height - 1) and data[index] == stroke:
-                        lastY = j
-
-                    if lastY == startY:
-                        startY = -1
-                        continue
-
-                    crossNum = 0
-                    for _j in range(startY, lastY + 1):
-                        _i = i - 1
-                        if _i >= 0:
-                            cIndex = _j * width + _i
-                            if cIndex < size and data[cIndex] == stroke:
-                                crossNum = crossNum + 1
-
-                        _i = i + 1
-                        if _i < width:
-                            cIndex = _j * width + _i
-                            if cIndex < size and data[cIndex] == stroke:
-                                crossNum = crossNum + 1
-
-                        if crossNum > 2:
-                            break
-
-                    if crossNum > 2:
-                        for _j in range(startY, lastY + 1):
-                            _i = i - 1
-                            if _i >= 0:
-                                cIndex = _j * width + _i
-                                if cIndex < size and data[cIndex] == 0:
-                                    data[cIndex] = 1
-
-                            _i = i + 1
-                            if _i < width:
-                                cIndex = _j * width + _i
-                                if cIndex < size and data[cIndex] == 0:
-                                    data[cIndex] = 1
-
-                startY = -1
-
-        for j in range(height):
-            startX = -1
-            for i in range(width):
-                index = j * width + i
-                lastX = i - 1
-                if data[index] == stroke and i != (width - 1):
-                    if startX < 0:
-                        startX = i
-                    continue
-
-                if startX >= 0:
-                    if data[index] == stroke and i == (width - 1):
-                        lastX = i
-
-                    if lastX == startX:
-                        startX = -1
-                        continue
-
-                    crossNum = 0
-                    for _i in range(startX, lastX + 1):
-                        _j = j - 1
-                        if _j >= 0:
-                            cIndex = _j * width + _i
-                            if cIndex < size and data[cIndex] == stroke:
-                                crossNum = crossNum + 1
-
-                        _j = j + 1
-                        if _j < width:
-                            cIndex = _j * width + _i
-                            if cIndex < size and data[cIndex] == stroke:
-                                crossNum = crossNum + 1
-
-                        if crossNum > 2:
-                            break
-
-                    if crossNum > 2:
-                        for _i in range(startX, lastX + 1):
-                            _j = j - 1
-                            if _j >= 0:
-                                cIndex = _j * width + _i
-                                if cIndex < size and data[cIndex] == 0:
-                                    data[cIndex] = 1
-
-                            _j = j + 1
-                            if _j < width:
-                                cIndex = _j * width + _i
-                                if cIndex < size and data[cIndex] == 0:
-                                    data[cIndex] = 1
-
-                startX = -1
-
-        for i in range(len(data)):
-            if data[i] == stroke:
-                data[i] = 1
-
-        self._update_border_value(data, width, height, stroke)
-
-    def _check_intersect(self, arr1, arr2) -> list[int]:
-        if arr1[0] >= arr2[1] or arr2[0] >= arr1[1]:
-            return None
-
-        tmp = sorted(arr1 + arr2)
-        return [tmp[1], tmp[2]]
-
-    def _find_original_points(self, original_data, data, width, xs, ys) -> float:
-        if xs[0] > xs[1]:
-            tmp = xs[0]
-            xs[0] = xs[1]
-            xs[1] = tmp
-
-        if ys[0] > ys[1]:
-            tmp = ys[0]
-            ys[0] = ys[1]
-            ys[1] = tmp
-
-        num = 0
-        for i in range(xs[0], xs[1] + 1):
-            for j in range(ys[0], ys[1] + 1):
-                value = original_data[j * width + i]
-                if value != 0:
-                    num = num + 1
-
-        weight = num / ((xs[1] - xs[0] + 1) * (ys[1] - ys[0] + 1))
-        if weight > 0.5:
-            size = len(data)
-            for i in range(xs[0], xs[1] + 1):
-                for j in range(ys[0], ys[1] + 1):
-                    nIndex = j * width + i
-                    if nIndex < size:
-                        data[nIndex] = 1
-        return weight
-
-    def _add_line(self, line, covertlines, allLines):
-        aLine = ALine()
-        if line.ishorizontal:
-            aLine.p0.y = line.y
-            aLine.p1.y = line.y
-            if line.find:
-                aLine.p0.x = line.x[0]
-                aLine.p1.x = line.x[1]
-            else:
-                aLine.p0.x = line.x[1]
-                aLine.p1.x = line.x[0]
-            aLine.length = abs(line.x[1] - line.x[0])
-        else:
-            aLine.p0.x = line.x
-            aLine.p1.x = line.x
-            aLine.length = abs(line.y[1] - line.y[0])
-            if line.find:
-                aLine.p0.y = line.y[0]
-                aLine.p1.y = line.y[1]
-            else:
-                aLine.p0.y = line.y[1]
-                aLine.p1.y = line.y[0]
-        covertlines.append(aLine)
-        allLines.append(line)
-
-    def _find_bounds(self, data, width, horizontalLines, verticalLines) -> list[Paths]:
-        paths = []
-        size = len(data)
-
-        while horizontalLines:
-            startLine = horizontalLines.pop(0)
-            startLine.find = True
-            covertlines = []
-            allLines = []
-            self._add_line(startLine, covertlines, allLines)
-            while True:
-                lastLine = allLines[len(allLines) - 1]
-                if lastLine.ishorizontal:
-                    hasFind = False
-
-                    lines = verticalLines.copy()
-                    for i in range(len(lines)):
-                        vLine = lines[i]
-
-                        x = lastLine.x[0]
-                        if lastLine.find:
-                            x = lastLine.x[1]
-
-                        if x == vLine.x:
-                            if lastLine.y == vLine.y[0]:
-                                vLine.find = True
-                                self._add_line(vLine, covertlines, allLines)
-                                del verticalLines[i]
-                                hasFind = True
-                                break
-                            elif lastLine.y == vLine.y[1]:
-                                vLine.find = False
-                                self._add_line(vLine, covertlines, allLines)
-                                del verticalLines[i]
-                                hasFind = True
-                                break
-                            elif lastLine.y > vLine.y[0] and lastLine.y < vLine.y[1]:
-                                if lastLine.find:
-                                    nIndex = (lastLine.y + 1) * width + x - 1
-                                    if nIndex < size and data[nIndex] == 0:
-                                        vLine.y[1] = lastLine.y
-                                        vLine.find = False
-                                    else:
-                                        vLine.y[0] = lastLine.y
-                                        vLine.find = True
-                                else:
-                                    nIndex = (lastLine.y + 1) * width + x + 1
-                                    if nIndex < size and data[nIndex] == 0:
-                                        vLine.y[1] = lastLine.y
-                                        vLine.find = False
-                                    else:
-                                        vLine.y[0] = lastLine.y
-                                        vLine.find = True
-
-                                self._add_line(vLine, covertlines, allLines)
-                                del verticalLines[i]
-                                hasFind = True
-                                break
-
-                    if not hasFind:
-                        break
-                else:
-                    hasFind = False
-                    _y = lastLine.y[0]
-                    if lastLine.find:
-                        _y = lastLine.y[1]
-
-                    if _y == startLine.y and lastLine.x == startLine.x[0]:
-                        break
-
-                    lines = horizontalLines.copy()
-                    for i in range(len(lines)):
-                        hLine = lines[i]
-
-                        y = lastLine.y[0]
-                        if lastLine.find:
-                            y = lastLine.y[1]
-
-                        if y == hLine.y:
-                            if lastLine.x == hLine.x[0]:
-                                hLine.find = True
-                                self._add_line(hLine, covertlines, allLines)
-                                del horizontalLines[i]
-                                hasFind = True
-                                break
-                            elif lastLine.x == hLine.x[1]:
-                                hLine.find = False
-                                self._add_line(hLine, covertlines, allLines)
-                                del horizontalLines[i]
-                                hasFind = True
-                                break
-                            elif lastLine.x > hLine.x[0] and lastLine.x < hLine.x[1]:
-                                if lastLine.find:
-                                    nIndex = (y - 1) * width + lastLine.x - 1
-                                    if nIndex < size and data[nIndex] == 0:
-                                        hLine.x[0] = lastLine.x
-                                        hLine.find = True
-                                    else:
-                                        hLine.x[1] = lastLine.x
-                                        hLine.find = False
-                                else:
-                                    nIndex = (y + 1) * width + lastLine.x - 1
-                                    if nIndex < size and data[nIndex] == 0:
-                                        hLine.x[0] = lastLine.x
-                                        hLine.find = True
-                                    else:
-                                        hLine.x[1] = lastLine.x
-                                        hLine.find = False
-
-                                self._add_line(hLine, covertlines, allLines)
-                                del horizontalLines[i]
-                                hasFind = True
-                                break
-
-                    if not hasFind:
-                        break
-
-            totalLength = 0
-            for i in range(len(covertlines)):
-                item = covertlines[i]
-                totalLength = totalLength + item.length
-
-            paths.append(Paths(clines=covertlines, alines=allLines, length=totalLength))
-
-        return paths
-
-    def _fill_map_data_2(self, data, width, height):
-        while True:
-            first_point = self._find_first_empty_point(data, width, height)
-            if first_point is None:
-                break
-
-            data[first_point[1] * width + first_point[0]] = 255
-            needFindPoints = [first_point]
-            while needFindPoints:
-                needFindPoints.extend(self._find_zero_point(data, width, height, needFindPoints.pop(0)))
-
-        for i in range(len(data)):
-            if data[i] == 0:
-                data[i] = 3
-            elif data[i] == 255:
-                data[i] = 0
-
-    def _link_adjacent_areas(self, original_data, data, width, height, stroke):
-        horizontalLines = []
-        verticalLines = []
-        DIR_LEFT = 1
-        DIR_RIGHT = 2
-        DIR_TOP = 3
-        DIR_BOTTOM = 4
-        size = len(data)
-        for i in range(width):
-            startY = -1
-            for j in range(height):
-                index = j * width + i
-                lastY = j - 1
-                if data[index] == stroke and j != height - 1:
-                    isCross = False
-                    if (i != 0 and data[index - 1] == stroke) or (i != (width - 1) and data[index + 1] == stroke):
-                        isCross = True
-                    if startY < 0 and isCross:
-                        startY = j
-                        continue
-
-                    if not isCross:
-                        continue
-
-                    lastY = j
-
-                if startY >= 0:
-                    if j == (height - 1) and data[index] == stroke:
-                        lastY = j
-
-                    if lastY == startY:
-                        startY = -1
-                        continue
-
-                    isCross = False
-                    direction = DIR_LEFT
-                    lastIndex = lastY * width + i
-                    if data[lastIndex - 1] == stroke or data[lastIndex + 1] == stroke:
-                        isCross = True
-
-                    if i == 0:
-                        direction = DIR_LEFT
-                    elif i == (width - 1):
-                        direction = DIR_RIGHT
-                    elif data[lastIndex - 1] == stroke:
-                        if data[lastIndex + 1] != 0:
-                            direction = DIR_LEFT
-                        else:
-                            direction = DIR_RIGHT
-                    elif data[lastIndex + 1] == stroke:
-                        if data[lastIndex - 1] != 0:
-                            direction = DIR_RIGHT
-                        else:
-                            direction = DIR_LEFT
-
-                    if isCross:
-                        verticalLines.append(
-                            CLine(
-                                x=i,
-                                y=[startY, lastY],
-                                ishorizontal=False,
-                                direction=direction,
-                                length=(lastY - startY),
-                            )
-                        )
-                        startY = lastY
-                        continue
-                startY = -1
-
-        for j in range(height):
-            startX = -1
-            for i in range(width):
-                index = j * width + i
-                lastX = i - 1
-                if data[index] == stroke and i != (width - 1):
-                    isCross = False
-                    nIndex = index - width
-                    nnIndex = index + width
-                    if data[nIndex] == stroke or data[nnIndex] == stroke:
-                        isCross = True
-                    if startX < 0 and isCross:
-                        startX = i
-                        continue
-                    if not isCross:
-                        continue
-
-                    lastX = i
-
-                if startX >= 0:
-                    if data[index] == stroke and i == (width - 1):
-                        lastX = i
-
-                    if lastX == startX:
-                        startX = -1
-                        continue
-
-                    isCross = False
-                    direction = DIR_TOP
-                    lastIndex = j * width + lastX
-                    nIndex = lastIndex - width
-                    nnIndex = lastIndex + width
-                    if (nIndex >= 0 and data[nIndex] == stroke) or (nnIndex < size and data[nnIndex] == stroke):
-                        isCross = True
-
-                    if j == 0:
-                        direction = DIR_BOTTOM
-                    elif j == (height - 1):
-                        direction = DIR_TOP
-                    elif data[nIndex] == stroke:
-                        if data[nnIndex] != 0:
-                            direction = DIR_BOTTOM
-                        else:
-                            direction = DIR_TOP
-                    elif data[nnIndex] == stroke:
-                        if data[nIndex] != 0:
-                            direction = DIR_TOP
-                        else:
-                            direction = DIR_BOTTOM
-
-                    if isCross:
-                        horizontalLines.append(
-                            CLine(
-                                x=[startX, lastX],
-                                y=j,
-                                ishorizontal=True,
-                                direction=direction,
-                                length=(lastX - startX),
-                            )
-                        )
-                        startX = lastX
-                        continue
-
-                startX = -1
-
-        paths = self._find_bounds(data, width, horizontalLines, verticalLines)
-        needFill = len(paths) > 1
-        while len(paths) > 1:
-            lines = paths.pop(0).alines
-
-            for l in range(len(lines)):
-                line = lines[l]
-                for i in range(len(paths)):
-                    nLines = paths[i].alines
-                    for j in range(len(nLines)):
-                        nLine = nLines[j]
-                        if line.ishorizontal == False and nLine.ishorizontal == False:
-                            if line.direction != nLine.direction:
-                                if (line.x > nLine.x and line.direction == DIR_LEFT) or (
-                                    line.x < nLine.x and line.direction == DIR_RIGHT
-                                ):
-                                    if abs(line.x - nLine.x) <= 10:
-                                        _ys = self._check_intersect(line.y, nLine.y)
-                                        if _ys is not None:
-                                            xs = [line.x + 1, nLine.x - 1]
-                                            if line.x > nLine.x:
-                                                xs = [nLine.x + 1, line.x - 1]
-                                            weight = self._find_original_points(original_data, data, width, xs, _ys)
-                        elif line.ishorizontal == True and nLine.ishorizontal == True:
-                            if line.direction != nLine.direction:
-                                if (line.y > nLine.y and line.direction == DIR_BOTTOM) or (
-                                    line.y < nLine.y and line.direction == DIR_TOP
-                                ):
-                                    if abs(line.y - nLine.y) <= 10:
-                                        _xs = self._check_intersect(line.x, nLine.x)
-                                        if _xs is not None:
-                                            ys = [line.y + 1, nLine.y - 1]
-                                            if line.y > nLine.y:
-                                                ys = [nLine.y + 1, line.y - 1]
-                                            weight = self._find_original_points(original_data, data, width, _xs, ys)
-
-        if needFill:
-            for i in range(len(data)):
-                if data[i] == stroke:
-                    data[i] = 1
-
-            self._fill_map_data_2(data, width, height)
-            self._update_border_value(data, width, height, stroke)
-            self._fill_cross_line(data, width, height, stroke)
-
-    def _fill_angle(self, data, width, stroke, angle):
-        bottom = 5
-        right = 6
-        top = 7
-        left = 8
-
-        l1 = angle.lines[0]
-        l2 = angle.lines[len(angle.lines) - 1]
-        if len(angle.lines) == 2 or len(angle.lines) > 22:
-            nextAngle = Angle(lines=[l2])
-            if l2.ishorizontal:
-                nextAngle.horizontalDir = right if l2.find else left
-            else:
-                nextAngle.verticalDir = top if l2.find else bottom
-            return nextAngle
-
-        minx = None
-        miny = None
-        maxx = None
-        maxy = None
-        if l1.ishorizontal:
-            if angle.horizontalDir == right:
-                minx = l1.x[1]
-            else:
-                maxx = l1.x[0]
-
-            if angle.verticalDir == top:
-                miny = l1.y
-            else:
-                maxy = l1.y
-
-            if l2.ishorizontal:
-                if angle.horizontalDir == right:
-                    maxx = l2.x[0]
-                else:
-                    minx = l2.x[1]
-
-                if angle.verticalDir == top:
-                    maxy = l2.y
-                else:
-                    miny = l2.y
-            else:
-                if angle.horizontalDir == right:
-                    maxx = l2.x
-                else:
-                    minx = l2.x
-                if angle.verticalDir == top:
-                    maxy = l2.y[0]
-                else:
-                    miny = l2.y[1]
-        else:
-            if angle.verticalDir == top:
-                miny = l1.y[1]
-            else:
-                maxy = l1.y[0]
-
-            if angle.horizontalDir == right:
-                minx = l1.x
-            else:
-                maxx = l1.x
-
-            if l2.ishorizontal:
-                if angle.horizontalDir == right:
-                    maxx = l2.x[0]
-                else:
-                    minx = l2.x[1]
-                if angle.verticalDir == top:
-                    maxy = l2.y
-                else:
-                    miny = l2.y
-
-            else:
-                if angle.horizontalDir == right:
-                    maxx = l2.x
-                else:
-                    minx = l2.x
-
-                if angle.verticalDir == top:
-                    maxy = l2.y[0]
-                else:
-                    miny = l2.y[1]
-
-        if minx is None or miny is None or maxx is None or maxy is None:
-            nextAngle = Angle(lines=[l2])
-            if l2.ishorizontal:
-                nextAngle.horizontalDir = right if l2.find else left
-            else:
-                nextAngle.verticalDir = top if l2.find else bottom
-            return nextAngle
-
-        if l1.ishorizontal and l2.ishorizontal and ((maxy - miny) <= 3):
-            if angle.horizontalDir == right:
-                minx = l1.x[0]
-                maxx = l2.x[1]
-            else:
-                minx = l2.x[0]
-                maxx = l1.x[1]
-        elif not l1.ishorizontal and not l2.ishorizontal and ((maxx - minx) <= 3):
-            if angle.verticalDir == top:
-                miny = l1.y[0]
-                maxy = l2.y[1]
-            else:
-                miny = l2.y[0]
-                maxy = l1.y[1]
-
-        num = 0
-        for i in range(minx, maxx + 1):
-            for j in range(miny, maxy + 1):
-                index = j * width + i
-                if data[index] == 0:
-                    num = num + 1
-
-        if num < 20 or num < (((maxx - minx + 1) * (maxy - miny + 1) * 2) / 3):
-            for i in range(minx, maxx + 1):
-                for j in range(miny, maxy + 1):
-                    index = j * width + i
-                    if index < len(data) and data[index] == 0:
-                        data[index] = stroke
-
-        nextAngle = Angle(lines=[l2])
-        if l2.ishorizontal:
-            nextAngle.horizontalDir = right if l2.find else left
-        else:
-            nextAngle.verticalDir = top if l2.find else bottom
-        return nextAngle
-
-    def _find_outline(self, data, width, height, stroke, first):
-        horizontalLines = []
-        verticalLines = []
-        size = len(data)
-
-        for i in range(width):
-            startY = -1
-            for j in range(height):
-                index = j * width + i
-                lastY = j - 1
-                if data[index] == stroke and j != (height - 1):
-                    isCross = False
-                    if (i != 0 and data[index - 1] == stroke) or (i != (width - 1) and data[index + 1] == stroke):
-                        isCross = True
-                    if startY < 0 and isCross:
-                        startY = j
-                        continue
-                    if not isCross:
-                        continue
-                    lastY = j
-
-                if startY >= 0:
-                    if j == (height - 1) and data[index] == stroke:
-                        lastY = j
-                    if lastY == startY:
-                        startY = -1
-                        continue
-                    isCross = False
-                    lastIndex = lastY * width + i
-                    if data[lastIndex - 1] == stroke or data[lastIndex + 1] == stroke:
-                        isCross = True
-
-                    if isCross:
-                        verticalLines.append(
-                            CLine(
-                                x=i,
-                                y=[startY, lastY],
-                                ishorizontal=False,
-                                length=(lastY - startY),
-                            )
-                        )
-                        startY = lastY
-                        continue
-                startY = -1
-
-        for j in range(height):
-            startX = -1
-            for i in range(width):
-                index = j * width + i
-                lastX = i - 1
-                if data[index] == stroke and i != (width - 1):
-                    isCross = False
-                    if data[index - width] == stroke or data[index + width] == stroke:
-                        isCross = True
-                    if startX < 0 and isCross:
-                        startX = i
-                        continue
-                    if not isCross:
-                        continue
-
-                    lastX = i
-
-                if startX >= 0:
-                    if data[index] == stroke and i == (width - 1):
-                        lastX = i
-
-                    if lastX == startX:
-                        startX = -1
-                        continue
-                    isCross = False
-                    nIndex = lastIndex - width
-                    nnIndex = lastIndex + width
-                    if (nIndex >= 0 and data[nIndex] == stroke) or (nnIndex < size and data[nnIndex] == stroke):
-                        isCross = True
-
-                    if isCross:
-                        horizontalLines.append(
-                            CLine(
-                                x=[startX, lastX],
-                                y=j,
-                                ishorizontal=True,
-                                length=(lastX - startX),
-                            )
-                        )
-                        startX = lastX
-                        continue
-                startX = -1
-
-        if not horizontalLines:
-            return False
-
-        paths = self._find_bounds(data, width, horizontalLines, verticalLines)
-
-        covertlines = None
-        allLines = None
-        totalLen = 0
-        tmp = []
-        for i in range(len(paths)):
-            item = paths[i]
-            plen = item.length
-            if plen > totalLen:
-                if covertlines and totalLen < 80:
-                    tmp.append(covertlines)
-                totalLen = plen
-                covertlines = item.clines
-                allLines = item.alines
-            else:
-                if plen < 80:
-                    tmp.append(item.clines)
-
-        if first and tmp:
-            clearPos = []
-            for i in range(len(tmp)):
-                clearPos.append([tmp[i][0].p0.x, tmp[i][0].p0.y])
-
-            while clearPos:
-                pos = clearPos.pop()
-                x = pos[0]
-                y = pos[1]
-                data[y * width + x] = 0
-                for _i in range(x - 1, x + 2):
-                    for _j in range(y - 1, y + 2):
-                        if _i == x or _j == y:
-                            index = (_j * width) + _i
-                            if index < len(data) and data[index] != 0:
-                                clearPos.append([_i, _j])
-
-        bottom = 5
-        right = 6
-        top = 7
-        left = 8
-        dirnone = 0
-
-        angle = Angle()
-        for i in range(len(allLines) + 1):
-            line = allLines[0 if i == len(allLines) else i]
-
-            if i == 0:
-                angle.lines.append(line)
-                angle.horizontalDir = right
-            else:
-                if line.ishorizontal:
-                    horizontalDir = right if line.find else left
-                    if angle.horizontalDir != dirnone and angle.horizontalDir != horizontalDir:
-                        angle = self._fill_angle(data, width, stroke, angle)
-
-                    if angle.horizontalDir == dirnone:
-                        angle.horizontalDir = horizontalDir
-                    angle.lines.append(line)
-                else:
-                    verticalDir = top if line.find else bottom
-                    if angle.verticalDir != dirnone and angle.verticalDir != verticalDir:
-                        angle = self._fill_angle(data, width, stroke, angle)
-                    if angle.verticalDir == dirnone:
-                        angle.verticalDir = verticalDir
-                    angle.lines.append(line)
-
-                if line.length >= 7 or i == len(allLines):
-                    angle = self._fill_angle(data, width, stroke, angle)
-
-        return True
-
-    def _find_obstacle_border(self, data, width, height, stroke):
-        size = len(data)
-        for j in range(height):
-            for i in range(width):
-                index = j * width + i
-                if data[index] == stroke:
-                    if j == 0 or j == (height - 1) or i == 0 or i == (width - 1):
-                        data[index] = 2
-                        continue
-                    hasFind = False
-                    for _i in range(i - 1, i + 2):
-                        for _j in range(j - 1, j + 2):
-                            nIndex = _j * width + _i
-                            if nIndex < size and data[nIndex] != stroke and data[nIndex] != 2:
-                                hasFind = True
-                                break
-                        if hasFind:
-                            break
-
-                    if hasFind:
-                        data[index] = 2
-
-    def _clean_small_obstacle(self, data, width, height, stroke):
-        for i in range(width):
-            startY = -1
-            for j in range(height):
-                index = j * width + i
-                if data[index] == stroke:
-                    if startY < 0:
-                        startY = j
-                    continue
-                if startY != -1 and (j - startY) <= 3:
-                    for k in range(startY, j):
-                        data[k * width + i] = 1
-                startY = -1
-        for j in range(height):
-            startX = -1
-            for i in range(width):
-                index = j * width + i
-                if data[index] == stroke:
-                    if startX < 0:
-                        startX = i
-                    continue
-                if startX != -1 and (i - startX) <= 3:
-                    for k in range(startX, i):
-                        data[j * width + k] = 1
-                startX = -1
-
-    def _calculate_charger_position(self, data, width, height, stroke, charger_position):
-        vLines = []
-        hLines = []
-        for i in range(width):
-            startY = -1
-            for j in range(height):
-                index = j * width + i
-                lastY = j - 1
-                if data[index] == stroke and j != (height - 1):
-                    isCross = False
-                    if (i != 0 and data[index - 1] == stroke) or (i != width - 1 and data[index + 1] == stroke):
-                        isCross = True
-                    if startY < 0 and isCross:
-                        startY = j
-                        continue
-                    if not isCross:
-                        continue
-                    lastY = j
-                if startY >= 0:
-                    if j == height - 1 and data[index] == stroke:
-                        lastY = j
-                    if lastY == startY:
-                        startY = -1
-                        continue
-                    isCross = False
-                    lastIndex = lastY * width + i
-                    if data[lastIndex - 1] == stroke or data[lastIndex + 1] == stroke:
-                        isCross = True
-
-                    if isCross:
-                        vLines.append([[i, startY], [i, lastY]])
-                        startY = lastY
-                        continue
-                startY = -1
-
-        for j in range(height):
-            startX = -1
-            for i in range(width):
-                index = j * width + i
-                lastX = i - 1
-                if data[index] == stroke and i != width - 1:
-                    isCross = False
-                    if data[index - width] == stroke or data[index + width] == stroke:
-                        isCross = True
-                    if startX < 0 and isCross:
-                        startX = i
-                        continue
-                    if not isCross:
-                        continue
-                    lastX = i
-                if startX >= 0:
-                    if data[index] == stroke and i == width - 1:
-                        lastX = i
-
-                    if lastX == startX:
-                        startX = -1
-                        continue
-                    isCross = False
-                    lastIndex = j * width + lastX
-                    if data[lastIndex - width] == stroke or data[lastIndex + width] == stroke:
-                        isCross = True
-
-                    if isCross:
-                        hLines.append([[startX, j], [lastX, j]])
-
-                        startX = lastX
-                        continue
-                startX = -1
-
-        cX = math.floor(charger_position.x)
-        cY = math.floor(charger_position.y)
-        if abs(charger_position.a - 180) <= 30:
-            charger_position.a = 180
-            lastX = None
-            for i in range(len(vLines)):
-                line = vLines[i]
-                lx = line[0][0]
-                minY = line[0][1] if line[0][1] < line[1][1] else line[1][1]
-                maxY = line[0][1] if line[0][1] > line[1][1] else line[1][1]
-                if lx >= cX and cY >= minY and cY <= maxY:
-                    if lastX == None or lx < lastX:
-                        lastX = lx
-            if lastX is not None:
-                if lastX - cX <= 11:
-                    charger_position.a = 180
-                    charger_position.x = lastX + 0.5
-        elif abs(charger_position.a - 360) <= 30 or abs(charger_position.a) <= 3:
-            charger_position.a = 360
-            lastX = None
-            for i in range(len(vLines)):
-                line = vLines[i]
-                lx = line[0][0]
-                minY = line[0][1] if line[0][1] < line[1][1] else line[1][1]
-                maxY = line[0][1] if line[0][1] > line[1][1] else line[1][1]
-                if lx <= cX and cY >= minY and cY <= maxY:
-                    if lastX == None or lx > lastX:
-                        lastX = lx
-            if lastX is not None:
-                if cX - lastX <= 11:
-                    charger_position.a = 360
-                    charger_position.x = lastX + 0.5
-        elif abs(abs(charger_position.a - 270) <= 30):
-            lastY = None
-            for i in range(len(hLines)):
-                line = hLines[i]
-                ly = line[0][1]
-                minX = line[0][0] if line[0][0] < line[1][0] else line[1][0]
-                maxX = line[0][0] if line[0][0] > line[1][0] else line[1][0]
-                if ly >= cY and cX >= minX and cX <= maxX:
-                    if lastY == None or ly < lastY:
-                        lastY = ly
-            if lastY is not None:
-                if lastY - cY <= 11:
-                    charger_position.a = 270
-                    charger_position.y = lastY + 0.5
-        elif abs(abs(charger_position.a - 90) <= 30):
-            lastY = None
-            for i in range(len(hLines)):
-                line = hLines[i]
-                ly = line[0][1]
-                minX = line[0][0] if line[0][0] < line[1][0] else line[1][0]
-                maxX = line[0][0] if line[0][0] > line[1][0] else line[1][0]
-                if ly <= cY and cX >= minX and cX <= maxX:
-                    if lastY == None or ly > lastY:
-                        lastY = ly
-            if lastY is not None:
-                if cY - lastY <= 11:
-                    charger_position.a = 90
-                    charger_position.y = lastY + 0.5
-
-        return charger_position
-
-    def _merge_saved_map_data(self, map_data, saved_map_data, original_data=None):
+        self._closed = False
+
+    def close(self) -> None:
+        """Free the JavaScript engine: the robot is gone."""
+        with self._lock:
+            self._closed = True
+            if self._js_optimizer is not None:
+                self._js_optimizer.close()
+                self._js_optimizer = None
+
+    def _merge_saved_map_data(self, map_data, saved_map_data):
         if saved_map_data:
             maxX = map_data.dimensions.left + (map_data.dimensions.width * map_data.dimensions.grid_size)
             maxY = map_data.dimensions.top + (map_data.dimensions.height * map_data.dimensions.grid_size)
@@ -14145,38 +12720,15 @@ class DreameVacuumMapOptimizer:
                         else:
                             pixel_type[i, j] = 254
 
-            if original_data is not None:
-                for j in range(height):
-                    for i in range(width):
-                        if j >= nj and i >= ni and j < njm and i < nim:
-                            if (
-                                original_data[(j - nj) * map_data.dimensions.width + (i - ni)] == 2
-                                and pixel_type[i, j] != 0
-                            ):
-                                dis = 3
-                                hasBorder = False
-                                for _j in range(j - dis, j + dis + 1):
-                                    for _i in range(i - dis, i + dis):
-                                        if _j < 0 or _i < 0 or _j >= height or _i >= width:
-                                            continue
-                                        if hasBorder:
-                                            break
-                                        if pixel_type[_i, _j] == 255:
-                                            hasBorder = True
-                                            break
-
-                                if not hasBorder:
-                                    pixel_type[i, j] = 251
-
             map_data.optimized_pixel_type = pixel_type
             map_data.optimized_dimensions = MapImageDimensions(top, left, height, width, map_data.dimensions.grid_size)
 
-    def optimize(self, map_data, saved_map_data=None, js_optimizer=True):
+    def optimize(self, map_data, saved_map_data=None):
         # Called from the map manager and Home Assistant executor threads, the JS optimizer is not thread safe
         with self._lock:
-            return self._optimize(map_data, saved_map_data, js_optimizer)
+            return map_data if self._closed else self._optimize(map_data, saved_map_data)
 
-    def _optimize(self, map_data, saved_map_data=None, js_optimizer=True):
+    def _optimize(self, map_data, saved_map_data=None):
         if map_data.need_optimization:
             if map_data.saved_map:
                 map_data.need_optimization = False
@@ -14188,163 +12740,69 @@ class DreameVacuumMapOptimizer:
             try:
                 now = time.time()
 
-                if js_optimizer:
-                    if self._js_optimizer == None:
-                        self._js_optimizer = MiniRacer()
-                        self._js_optimizer.eval(base64.b64decode(MAP_OPTIMIZER_JS).decode("utf-8"))
+                if self._js_optimizer == None:
+                    self._js_optimizer = MiniRacer()
+                    self._js_optimizer.eval(pathlib.Path(__file__).with_name("map_optimizer.js").read_text(encoding="utf-8"))
 
-                    data = map_data.pixel_type.tolist()
-                    data_size = [
-                        map_data.dimensions.left,
-                        map_data.dimensions.top,
-                        map_data.dimensions.width,
-                        map_data.dimensions.height,
-                        map_data.dimensions.grid_size,
+                data = map_data.pixel_type.tolist()
+                data_size = [
+                    map_data.dimensions.left,
+                    map_data.dimensions.top,
+                    map_data.dimensions.width,
+                    map_data.dimensions.height,
+                    map_data.dimensions.grid_size,
+                ]
+                saved_data = saved_map_data.pixel_type.tolist() if saved_map_data else None
+                saved_data_size = (
+                    [
+                        saved_map_data.dimensions.left,
+                        saved_map_data.dimensions.top,
+                        saved_map_data.dimensions.width,
+                        saved_map_data.dimensions.height,
+                        saved_map_data.dimensions.grid_size,
                     ]
-                    saved_data = saved_map_data.pixel_type.tolist() if saved_map_data else None
-                    saved_data_size = (
-                        [
-                            saved_map_data.dimensions.left,
-                            saved_map_data.dimensions.top,
-                            saved_map_data.dimensions.width,
-                            saved_map_data.dimensions.height,
-                            saved_map_data.dimensions.grid_size,
-                        ]
-                        if saved_map_data
-                        else None
+                    if saved_map_data
+                    else None
+                )
+                charger_position = None
+                if map_data.charger_position:
+                    left = map_data.dimensions.left
+                    top = map_data.dimensions.top
+
+                    if saved_map_data:
+                        if saved_map_data.dimensions.left < left:
+                            left = saved_map_data.dimensions.left
+
+                        if saved_map_data.dimensions.top < top:
+                            top = saved_map_data.dimensions.top
+
+                    charger_position = [
+                        (map_data.charger_position.x - left) / map_data.dimensions.grid_size,
+                        (map_data.charger_position.y - top) / map_data.dimensions.grid_size,
+                        map_data.charger_position.a,
+                    ]
+
+                result = self._js_optimizer.call(
+                    "optimize",
+                    data,
+                    data_size,
+                    saved_data,
+                    saved_data_size,
+                    charger_position,
+                )
+                if result and result[0]:
+                    map_data.optimized_pixel_type = np.array(result[0], dtype=np.uint8)
+
+                    dimensions = result[1]
+                    map_data.optimized_dimensions = MapImageDimensions(
+                        dimensions[1],
+                        dimensions[0],
+                        dimensions[3],
+                        dimensions[2],
+                        map_data.dimensions.grid_size,
                     )
-                    charger_position = None
-                    if map_data.charger_position:
-                        left = map_data.dimensions.left
-                        top = map_data.dimensions.top
 
-                        if saved_map_data:
-                            if saved_map_data.dimensions.left < left:
-                                left = saved_map_data.dimensions.left
-
-                            if saved_map_data.dimensions.top < top:
-                                top = saved_map_data.dimensions.top
-
-                        charger_position = [
-                            (map_data.charger_position.x - left) / map_data.dimensions.grid_size,
-                            (map_data.charger_position.y - top) / map_data.dimensions.grid_size,
-                            map_data.charger_position.a,
-                        ]
-
-                    result = self._js_optimizer.call(
-                        "optimize",
-                        data,
-                        data_size,
-                        saved_data,
-                        saved_data_size,
-                        charger_position,
-                    )
-                    if result and result[0]:
-                        map_data.optimized_pixel_type = np.array(result[0], dtype=np.uint8)
-
-                        dimensions = result[1]
-                        map_data.optimized_dimensions = MapImageDimensions(
-                            dimensions[1],
-                            dimensions[0],
-                            dimensions[3],
-                            dimensions[2],
-                            map_data.dimensions.grid_size,
-                        )
-
-                        if result[2] and map_data.charger_position:
-                            charger = result[2]
-                            # map_data.optimized_charger_position = Point(charger[0] * map_data.dimensions.grid_size + left, charger[1] * map_data.dimensions.grid_size + top, charger[2])
-                else:
-                    width = map_data.dimensions.width
-                    height = map_data.dimensions.height
-                    clean_data = np.zeros((width * height), np.uint8).tolist()
-
-                    data_map = {255: 2, 253: 1, 250: 3}
-                    pointNum = 0
-                    for j in range(height):
-                        for i in range(width):
-                            index = j * width + i
-                            clean_data[index] = int(map_data.pixel_type[i, j])
-                            if clean_data[index]:
-                                pointNum = pointNum + 1
-                                clean_data[index] = data_map.get(clean_data[index], 0)
-
-                    original_data = clean_data.copy()
-                    pixel_type = np.zeros((width, height), np.uint8)
-
-                    self._clean_wall(clean_data, width, height)
-                    self._fill_map_data(clean_data, width, height, 3)
-                    self._denoise(clean_data, width, height)
-                    self._update_border_value(clean_data, width, height, 5)
-                    self._fill_cross_line(clean_data, width, height, 5)
-                    self._link_adjacent_areas(original_data, clean_data, width, height, 5)
-
-                    result = self._find_outline(clean_data, width, height, 5, True)
-                    if result:
-                        self._fill_map_data_2(clean_data, width, height)
-                        self._update_border_value(clean_data, width, height, 6)
-                        if map_data.charger_position:
-                            left = map_data.dimensions.left
-                            top = map_data.dimensions.top
-
-                            if saved_map_data:
-                                if saved_map_data.dimensions.left < left:
-                                    left = saved_map_data.dimensions.left
-
-                                if saved_map_data.dimensions.top < top:
-                                    top = saved_map_data.dimensions.top
-
-                            new_charger_position = copy.deepcopy(map_data.charger_position)
-                            new_charger_position.x = int(
-                                (new_charger_position.x - left) / map_data.dimensions.grid_size
-                            )
-                            new_charger_position.y = int(
-                                (new_charger_position.y - top) / map_data.dimensions.grid_size
-                            )
-                            if (
-                                new_charger_position.y >= 0
-                                and new_charger_position.x >= 0
-                                and new_charger_position.y < height
-                                and new_charger_position.x < width
-                                and clean_data[
-                                    int(math.floor(new_charger_position.y)) * width
-                                    + int(math.floor(new_charger_position.x))
-                                ]
-                            ):
-                                new_charger_position = self._calculate_charger_position(
-                                    clean_data, width, height, 6, new_charger_position
-                                )
-                                map_data.optimized_charger_position = Point(
-                                    int(new_charger_position.x * map_data.dimensions.grid_size) + left,
-                                    int(new_charger_position.y * map_data.dimensions.grid_size) + top,
-                                    new_charger_position.a,
-                                )
-
-                        self._find_outline(clean_data, width, height, 6, False)
-                        self._fill_map_data_2(clean_data, width, height)
-                        self._update_border_value(clean_data, width, height, 7)
-
-                        if saved_map_data:
-                            self._find_obstacle_border(clean_data, width, height, 3)
-                            self._obstacle_data(original_data, width, height)
-                        else:
-                            self._clean_small_obstacle(clean_data, width, height, 3)
-
-                        currentPointNum = 0
-                        data_map = {7: 255, 2: 255, 3: (0 if saved_map_data else 250)}
-                        for j in range(height):
-                            for i in range(width):
-                                clean_value = clean_data[j * width + i]
-                                if clean_value != 0:
-                                    currentPointNum = currentPointNum + 1
-                                    pixel_type[i, j] = data_map.get(clean_value, 253)
-
-                        if not ((currentPointNum * 100) / pointNum) < 50 and pointNum > 2000:
-                            map_data.optimized_pixel_type = pixel_type
-
-                    self._merge_saved_map_data(map_data, saved_map_data, original_data)
-
-                _LOGGER.info(
+                _LOGGER.debug(
                     "Optimize Map Data: %s:%s took: %.2f",
                     map_data.map_id,
                     map_data.frame_id,
@@ -14354,14 +12812,6 @@ class DreameVacuumMapOptimizer:
                 _LOGGER.warning("Optimize map failed: %s", traceback.format_exc())
 
                 self._merge_saved_map_data(map_data, saved_map_data)
-
-                # _LOGGER.warning(f"""
-                # var data = {map_data.pixel_type.tolist()};
-                # var data_size = {[map_data.dimensions.left, map_data.dimensions.top, map_data.dimensions.width, map_data.dimensions.height, map_data.dimensions.grid_size]};
-                # var saved_data = {saved_map_data.pixel_type.tolist() if saved_map_data else "undefined"};
-                # var saved_data_size = {[saved_map_data.dimensions.left, saved_map_data.dimensions.top, saved_map_data.dimensions.width, saved_map_data.dimensions.height, saved_map_data.dimensions.grid_size] if saved_map_data else "undefined"};
-                # var charger_position = {[map_data.charger_position.x, map_data.charger_position.y, map_data.charger_position.a] if map_data.charger_position else "undefined"};
-                #    """)
 
         map_data.need_optimization = False
         return map_data

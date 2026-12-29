@@ -14,7 +14,7 @@ type Card = HTMLElement & { updateComplete: Promise<boolean> };
 
 /** Programmation de Dreame Control qui appelle encore une action de Dreame Vacuum : réécrite. */
 const FIXABLE = {
-  id: "dc_cuisine",
+  id: "dreame_control_cuisine",
   alias: "Cuisine",
   triggers: [{ trigger: "time", at: "10:00:00" }],
   actions: [{ alias: "dc:clean", action: "dreame_vacuum.vacuum_clean_segment", target: { entity_id: "vacuum.robot" }, data: { segments: [1] } }],
@@ -26,9 +26,16 @@ const USER = {
   triggers: [{ trigger: "sun", event: "sunset" }],
   actions: [{ action: "dreame_vacuum.vacuum_clean_segment", target: { entity_id: "vacuum.robot" }, data: { segments: [2] } }],
 };
+/** La sienne aussi, même avec une étape copiée du Planning (repère « dc: ») et rangée dans un bloc. */
+const COPIED = {
+  id: "copiee",
+  alias: "Étape copiée",
+  triggers: [{ trigger: "sun", event: "sunset" }],
+  actions: [{ if: [], then: [{ alias: "dc:clean", action: "dreame_vacuum.vacuum_clean_segment", target: { entity_id: "vacuum.robot" }, data: { segments: [3] } }] }],
+};
 /** Action de Dreame Vacuum sans équivalent : à corriger à la main. */
-const MANUAL = { id: "dc_manuelle", alias: "Manuelle", triggers: [], actions: [{ action: "dreame_vacuum.inconnue", target: { entity_id: "vacuum.robot" } }] };
-const CONFIGS: Record<string, Record<string, unknown>> = { dc_cuisine: FIXABLE, dc_manuelle: MANUAL, le_soir: USER };
+const MANUAL = { id: "manuelle", alias: "Manuelle", triggers: [], actions: [{ action: "dreame_vacuum.inconnue", target: { entity_id: "vacuum.robot" } }] };
+const CONFIGS: Record<string, Record<string, unknown>> = { dreame_control_cuisine: FIXABLE, manuelle: MANUAL, le_soir: USER, copiee: COPIED };
 
 interface Options {
   plan?: unknown;
@@ -40,13 +47,14 @@ interface Options {
 }
 
 const mount = async (opts: Options = {}) => {
-  const ids = opts.automations ?? ["dc_cuisine", "dc_manuelle"];
+  const ids = opts.automations ?? ["dreame_control_cuisine", "manuelle"];
   const fake = fakeHass({
     admin: opts.admin,
     states: [entity("vacuum.robot", "docked"), ...ids.map((id) => entity(`automation.${id}`, "on", { id, friendly_name: CONFIGS[id].alias as string }))],
     ws: {
       "dreame_control/migration/plan": opts.plan ?? { available: false },
       "search/related": { automation: ids.map((id) => `automation.${id}`) },
+      "automation/config": (m: Record<string, unknown>) => ({ config: structuredClone(CONFIGS[String(m.entity_id).slice("automation.".length)]) }),
       "config/entity_registry/list": opts.registry ?? [],
     },
     callApi: async (method: string, path: string) => {
@@ -63,7 +71,8 @@ const mount = async (opts: Options = {}) => {
   return { el, ...fake };
 };
 const root = (el: Card) => el.shadowRoot!;
-const posts = (callApi: ReturnType<typeof fakeHass>["callApi"]) => callApi.mock.calls.filter(([method]) => method === "POST");
+const calls = (callApi: ReturnType<typeof fakeHass>["callApi"], verb: string) => callApi.mock.calls.filter(([method]) => method === verb);
+const posts = (callApi: ReturnType<typeof fakeHass>["callApi"]) => calls(callApi, "POST");
 
 beforeAll(() => loadLanguage(FR));
 afterEach(() => {
@@ -79,9 +88,22 @@ describe("bascule : rien à proposer", () => {
     expect(root(el).textContent!.trim()).toBe("");
   });
 
-  it("plan illisible : traité comme « pas de Dreame Vacuum »", async () => {
-    const { el } = await mount({ plan: () => Promise.reject(new Error("x")), automations: [] });
+  it("plan illisible : dit, avec sa raison (pas confondu avec « pas de Dreame Vacuum ») ; relu au retour sur l'onglet", async () => {
+    let fail = true;
+    const { el } = await mount({ plan: () => (fail ? Promise.reject(new Error("registre verrouillé")) : { available: false }), automations: [] });
+    expect(el.hasAttribute("hidden")).toBe(false);
+    expect(root(el).querySelector("h3")!.textContent).toBe(fr("migration_title"));
+    expect(root(el).querySelector(".message")!.textContent).toBe(fr("error_prefix", { error: "registre verrouillé" }));
+    fail = false;
+    el.remove();
+    document.body.append(el);
+    await settle(el, 10);
     expect(el.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("plan illisible après une bascule : la correction à terminer reste proposée", async () => {
+    const { el } = await mount({ plan: () => Promise.reject(new Error("x")) });
+    expect(root(el).textContent).toContain(fr("migration_repair_title"));
   });
 
   it("non-administrateur : rien demandé au serveur", async () => {
@@ -91,7 +113,7 @@ describe("bascule : rien à proposer", () => {
   });
 
   it("utilisateur pas encore connu, puis administrateur : rien demandé avant, plan lu ensuite", async () => {
-    const { el, hass, callWS } = await mount({ plan: { available: true, source_title: "Dreame Vacuum", renames: [{ key: "vacuum", from: "vacuum.robot_2", to: "vacuum.robot" }], unmatched: [] } });
+    const { el, hass, callWS } = await mount({ plan: { available: true, source_title: "Dreame Vacuum", renames: [{ from: "vacuum.robot_2", to: "vacuum.robot" }], unmatched: [] } });
     // Premier affichage sans utilisateur : la carte attend.
     document.body.innerHTML = "";
     callWS.mockClear();
@@ -112,7 +134,7 @@ describe("bascule : aperçu", () => {
   const PLAN = {
     available: true,
     source_title: "Dreame Vacuum (salon)",
-    renames: [{ key: "vacuum", from: "vacuum.robot_2", to: "vacuum.robot" }],
+    renames: [{ from: "vacuum.robot_2", to: "vacuum.robot" }],
     unmatched: ["sensor.robot_2_camera", "switch.robot_2_x"],
   };
 
@@ -149,7 +171,7 @@ describe("bascule faite : reprise de la correction", () => {
   });
 
   it("à la main seulement (rien à corriger automatiquement) : pas de reprise proposée", async () => {
-    const { el } = await mount({ automations: ["dc_manuelle"] });
+    const { el } = await mount({ automations: ["manuelle"] });
     expect(el.hasAttribute("hidden")).toBe(true);
   });
 
@@ -158,7 +180,7 @@ describe("bascule faite : reprise de la correction", () => {
     buttonText(root(el), fr("migration_repair_run"))!.click();
     await settle(el, 10);
     const written = posts(callApi);
-    expect(written.map(([, path]) => path)).toEqual(["config/automation/config/dc_cuisine"]);
+    expect(written.map(([, path]) => path)).toEqual(["config/automation/config/dreame_control_cuisine"]);
     expect((written[0][2] as typeof FIXABLE).actions[0].action).toBe("dreame_control.vacuum_clean_segment");
     const status = root(el).querySelector('[role="status"]')!;
     expect(status.textContent).toBe(fr("migration_automations_done", { count: 1, failed: 0, manual: 1 }));
@@ -182,7 +204,7 @@ describe("bascule faite : reprise de la correction", () => {
 
   it("automatisation de l'utilisateur : listée avec les changements et un lien, jamais réécrite", async () => {
     const pushState = vi.spyOn(history, "pushState").mockImplementation(() => undefined);
-    const { el, callApi } = await mount({ automations: ["dc_cuisine", "le_soir"] });
+    const { el, callApi } = await mount({ automations: ["dreame_control_cuisine", "le_soir"] });
     expect(root(el).textContent).toContain(fr("migration_automations_todo", { count: 1 }));
     const todo = root(el).querySelector(".todo")!;
     expect(todo.textContent).toContain("Le soir");
@@ -192,8 +214,31 @@ describe("bascule faite : reprise de la correction", () => {
     // Mise à jour : seule la programmation de Dreame Control est réécrite.
     buttonText(root(el), fr("migration_repair_run"))!.click();
     await settle(el, 10);
-    expect(posts(callApi).map(([, path]) => path)).toEqual(["config/automation/config/dc_cuisine"]);
+    expect(posts(callApi).map(([, path]) => path)).toEqual(["config/automation/config/dreame_control_cuisine"]);
     expect(root(el).querySelector('[role="status"]')!.textContent).toBe(fr("migration_automations_done", { count: 1, failed: 0, manual: 1 }));
+  });
+
+  it("étape copiée du Planning dans une automatisation de l'utilisateur : elle reste la sienne, jamais réécrite", async () => {
+    const { el, callApi } = await mount({ automations: ["dreame_control_cuisine", "copiee"] });
+    expect(root(el).querySelector(".todo")!.textContent).toContain("Étape copiée");
+    buttonText(root(el), fr("migration_repair_run"))!.click();
+    await settle(el, 10);
+    expect(posts(callApi).map(([, path]) => path)).toEqual(["config/automation/config/dreame_control_cuisine"]);
+  });
+
+  it("toutes les automatisations de HA relues (bascule interrompue) : le fichier n'est lu que pour les nôtres", async () => {
+    savePendingFix("e1", { renames: [{ from: "vacuum.robot_2", to: "vacuum.robot" }], deviceIds: [], registryIds: [] });
+    const { el, callApi } = await mount({ automations: ["dreame_control_cuisine", "manuelle", "le_soir", "copiee"] });
+    expect(root(el).querySelector(".todo")!.textContent).toContain("Le soir");
+    expect(calls(callApi, "GET").map(([, path]) => path)).toEqual(["config/automation/config/dreame_control_cuisine"]);
+  });
+
+  it("programmation déjà réécrite, que HA n'a pas encore rechargée : pas reproposée, correction en attente oubliée", async () => {
+    savePendingFix("e1", { renames: [{ from: "vacuum.robot_2", to: "vacuum.robot" }], deviceIds: [], registryIds: [] });
+    const rewritten = { ...FIXABLE, actions: [{ ...FIXABLE.actions[0], action: "dreame_control.vacuum_clean_segment" }] };
+    const { el } = await mount({ automations: ["dreame_control_cuisine"], get: () => rewritten });
+    expect(el.hasAttribute("hidden")).toBe(true);
+    expect(loadPendingFix("e1")).toBeUndefined();
   });
 
   it("seulement des automatisations de l'utilisateur : listées, sans bouton de mise à jour", async () => {
@@ -215,10 +260,10 @@ describe("bascule faite : reprise de la correction", () => {
   });
 
   it("ignorer après une bascule interrompue : correction abandonnée (toutes les automatisations de HA seraient sinon relues à chaque affichage)", async () => {
-    savePendingFix(localStorage, "e1", { renames: [{ from: "vacuum.robot_2", to: "vacuum.robot" }], deviceIds: [], registryIds: [] });
+    savePendingFix("e1", { renames: [{ from: "vacuum.robot_2", to: "vacuum.robot" }], deviceIds: [], registryIds: [] });
     const { el } = await mount();
     buttonText(root(el), fr("migration_repair_dismiss"))!.click();
     await settle(el);
-    expect(loadPendingFix(localStorage, "e1")).toBeUndefined();
+    expect(loadPendingFix("e1")).toBeUndefined();
   });
 });

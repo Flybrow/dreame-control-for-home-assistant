@@ -85,14 +85,12 @@ describe("Planning : liste des programmations", () => {
     expect(pushState.mock.calls[0][2]).toBe("/config/automation/edit/avancee");
   });
 
-  it("non-administrateur : configuration des automatisations jamais lue, ni modifier ni nouvelle programmation", async () => {
-    const { el, callWS } = await setup({ admin: false, autos: [simple("automation.matin", "matin", "Matin")] });
-    await openList(el);
-    expect(callWS.mock.calls.some(([m]) => m.type === "dreame_control/schedules/list")).toBe(false);
-    expect(el.shadowRoot.textContent).not.toContain("Matin");
-    expect(byLabel(el, itemLabel("edit", "Matin"))).toBeNull();
-    expect(byText(el, fr("new_schedule"))).toBeUndefined();
-    expect(el.shadowRoot.textContent).toContain(fr("admin_only_schedules"));
+  it("non-administrateur : programmations de HA jamais lues et dites réservées (ni « 0 », ni « aucune programmation »)", async () => {
+    const { el, callWS, callApi } = await setup({ admin: false, autos: [simple("automation.matin", "matin", "Matin")] });
+    expect(callWS).not.toHaveBeenCalled();
+    expect(callApi).not.toHaveBeenCalled();
+    expect(el.shadowRoot.querySelector(".block")!.textContent!.replace(/\s+/g, " ").trim()).toBe(`${fr("ha_schedules")} ${fr("admin_only_schedules")}`);
+    expect(buttons(el)).toHaveLength(0);
   });
 
   it("condition changée dans HA après l'enregistrement (attente « maison vide ») : à réenregistrer, dit dans la liste", async () => {

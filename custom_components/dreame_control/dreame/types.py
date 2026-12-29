@@ -47,82 +47,6 @@ SEGMENT_TYPE_CODE_TO_HA_ICON: Final = {
     15: "mdi:bed-single-outline",
 }
 
-FURNITURE_TYPE_TO_DIMENSIONS: Final = {
-    1: [1500, 2000],
-    2: [1800, 2000],
-    3: [800, 700],
-    4: [1260, 800],
-    5: [2340, 750],
-    6: [1500, 800],
-    7: [500, 400],
-    8: [800, 400],
-    9: [450, 690],
-    10: [735, 990],
-    11: [566, 865],
-    12: [210, 378],
-    13: [628, 936],
-}
-
-FURNITURE_V2_TYPE_TO_DIMENSIONS: Final = {
-    1: [1000, 2000],
-    2: [1500, 2000],
-    3: [800, 700],
-    4: [1400, 600],
-    5: [2300, 700],
-    6: [1200, 800],
-    7: [500, 400],
-    8: [800, 800],
-    9: [400, 600],
-    10: [300, 500],
-    11: [500, 400],
-    12: [400, 200],
-    13: [400, 600],
-    14: [600, 600],
-    15: [600, 600],
-    16: [300, 500],
-    17: [400, 400],
-    18: [1600, 300],
-    19: [800, 300],
-    20: [800, 400],
-    21: [2000, 600],
-    22: [300, 300],
-    23: [1000, 400],
-    24: [2800, 1700],
-    25: [1000, 1000],
-}
-
-FURNITURE_V2_TYPE_MIJIA_TO_DIMENSIONS: Final = {
-    1: [1000, 2000],
-    2: [1500, 2000],
-    3: [800, 700],
-    4: [1400, 600],
-    5: [2300, 700],
-    6: [1200, 800],
-    7: [500, 400],
-    8: [1000, 1000],
-    9: [400, 600],
-    10: [300, 500],
-    11: [500, 400],
-    12: [400, 200],
-    13: [400, 600],
-    14: [600, 600],
-    15: [600, 600],
-    16: [300, 500],
-    17: [400, 400],
-    18: [1600, 300],
-    19: [800, 300],
-    20: [800, 400],
-    21: [2000, 600],
-    22: [300, 300],
-    23: [1000, 400],
-    24: [2800, 1700],
-    25: [800, 800],
-    26: [600, 1400],
-    29: [800, 700],
-    30: [2300, 700],
-    31: [2800, 1700],
-}
-
 piid: Final = "piid"
 siid: Final = "siid"
 aiid: Final = "aiid"
@@ -182,8 +106,6 @@ ATTR_MOP_PRESSURE: Final = "mop_pressure"
 ATTR_MOP_TYPE: Final = "mop_type"
 ATTR_NAME: Final = "name"
 ATTR_CUSTOM_NAME: Final = "custom_name"
-ATTR_OUTLINE: Final = "outline"
-ATTR_CENTER: Final = "center"
 ATTR_ORDER: Final = "order"
 ATTR_CLEANING_TIMES: Final = "cleaning_times"
 ATTR_SUCTION_LEVEL: Final = "suction_level"
@@ -210,7 +132,6 @@ ATTR_MOP_WASH_COUNT: Final = "mop_wash_count"
 ATTR_RECOVERY_MAP_LIST: Final = "recovery_map_list"
 ATTR_WIDTH: Final = "width"
 ATTR_HEIGHT: Final = "height"
-ATTR_SIZE_TYPE: Final = "size_type"
 ATTR_ANGLE: Final = "angle"
 ATTR_SCALE: Final = "scale"
 ATTR_COMPLETED: Final = "completed"
@@ -4119,24 +4040,6 @@ class Segment(Zone):
                     index = index + 1
         return index
 
-    def name_list(self, segments) -> dict[int, str]:
-        list = {}
-        for k, v in SEGMENT_TYPE_CODE_TO_NAME.items():
-            if k != 0:
-                index = self.next_type_index(k, segments)
-                name = f"{v}"
-                if index > 0:
-                    name = f"{name} {index + 1}"
-
-                list[k] = name
-
-        if self.type >= 0:
-            list[self.type] = self.name
-        elif not self.type:
-            list[0] = f"Room {self.id}"
-
-        return {v: k for k, v in sorted(list.items())}
-
     def as_dict(self) -> Dict[str, Any]:
         attributes = {**super(Segment, self).as_dict()}
         if self.id:
@@ -4784,11 +4687,7 @@ class RecoveryMapInfo:
             return {
                 "date": time.strftime("%Y-%m-%d %H:%M", time.localtime(self.date.timestamp())),
                 "map_type": self.map_type.name.replace("_", " ").title(),
-                "object_name": self.object_name,
             }
-
-    def __eq__(self: RecoveryMapInfo, other: RecoveryMapInfo) -> bool:
-        return self.date != other.date or self.map_id != other.map_id or self.object_name != other.object_name
 
     @property
     def __dict__(self: RecoveryMapInfo):
@@ -4886,7 +4785,6 @@ class MapData:
         self.robot_position: Optional[Point] = None
         # Map header: charger x, charger y, charger angle
         self.charger_position: Optional[Point] = None
-        self.optimized_charger_position: Optional[Point] = None
         self.router_position: Optional[Point] = None  # Data json: whmp
         # Map header: top, left, height, width, grid_size
         self.dimensions: Optional[MapImageDimensions] = None
@@ -5191,11 +5089,7 @@ class MapData:
     def as_dict(self) -> Dict[str, Any]:
         attributes_list = {}
         if self.charger_position is not None:
-            attributes_list[ATTR_CHARGER] = (
-                self.optimized_charger_position
-                if self.optimized_charger_position is not None
-                else self.charger_position
-            )
+            attributes_list[ATTR_CHARGER] = self.charger_position
         if self.custom_name is not None:
             attributes_list[ATTR_CUSTOM_NAME] = self.custom_name
         if self.segments is not None and (self.saved_map or self.saved_map_status == 2 or self.restored_map):
@@ -5944,90 +5838,6 @@ class MapRendererLayer(IntEnum):
 
 
 @dataclass
-class LineCoord:
-    x: int | List[int] = None
-    y: int | List[int] = None
-    ishorizontal: bool = False
-    direction: int = 0
-
-
-@dataclass
-class CLine(LineCoord):
-    length: int = 0
-    find: bool = False
-
-
-@dataclass
-class ALine:
-    p0: LineCoord = field(default_factory=lambda: LineCoord(0, 0, False, 0))
-    p1: LineCoord = field(default_factory=lambda: LineCoord(0, 0, False, 0))
-    length: int = 0
-
-
-@dataclass
-class Paths:
-    clines: List[CLine] = field(default_factory=lambda: [])
-    alines: List[ALine] = field(default_factory=lambda: [])
-    length: int = 0
-
-
-@dataclass
-class Angle:
-    lines: List[ALine] = field(default_factory=lambda: [])
-    horizontalDir: int = 0
-    verticalDir: int = 0
-
-
-@dataclass
-class MapRendererResources:
-    renderer: str = ""
-    icon_set: int = 0
-    robot_type: int = 0
-    robot: str = None
-    charger: str = None
-    charging: str = None
-    cleaning: str = None
-    warning: str = None
-    sleeping: str = None
-    cleaning_direction: str = None
-    selected_segment: str = None
-    cruise_point_background: str = None
-    segment: Dict[int, Dict[str, str]] = None
-    default_map_image: str = None
-    font: str = None
-    repeats: list[str] = None
-    suction_level: list[str] = None
-    water_volume: list[str] = None
-    mop_pad_humidity: list[str] = None
-    cleaning_mode: list[str] = None
-    cleaning_route: list[str] = None
-    custom_mopping_route: list[str] = None
-    mop_temperature: list[str] = None
-    mop_pressure: list[str] = None
-    washing: str = None
-    hot_washing: str = None
-    drying: str = None
-    hot_drying: str = None
-    emptying: str = None
-    cruise_path_point_background: str = None
-    obstacle_background: str = None
-    obstacle_hidden_background: str = None
-    obstacle: Dict[int, Dict[str, str]] = None
-    furniture: Dict[int, Dict[str, str]] = None
-    rotate: str = None
-    delete: str = None
-    resize: str = None
-    move: str = None
-    problem: str = None
-    clean: str = None
-    settings: str = None
-    edit: str = None
-    arrow: str = None
-    wifi: str = None
-    version: int = 1
-
-
-@dataclass
 class MapRendererData:
     data: Dict[int, list[int]]
     size: list[int] = None
@@ -6129,7 +5939,6 @@ class MapRendererData:
     docked: bool = True
     work_status: int = 0
     dirty: bool = False
-    resources: MapRendererResources = None
     version: int = 1
 
 

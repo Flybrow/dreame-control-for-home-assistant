@@ -3,7 +3,8 @@
 
 import { vacuumActions } from "./vacuum-actions";
 import { css, html, nothing } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { property } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { callVacuum } from "../api";
 import type { HassEntity } from "../ha-types";
 import { icon, mdiHomeImportOutline, mdiStop } from "../icons";

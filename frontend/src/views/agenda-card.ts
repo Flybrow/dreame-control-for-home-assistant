@@ -1,159 +1,59 @@
-// <dc-agenda-card> : prochain nettoyage programmé (Home Assistant et robot) et dernier nettoyage.
+// <dc-agenda-card> : prochain nettoyage programmé et dernier nettoyage.
 
-import { LitElement, html } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
-import { type DeviceInfo, isAdmin, isOffline, vacuumOf } from "../api";
-import type { HassEntity, HomeAssistant } from "../ha-types";
-import { localize, type StringKey } from "../i18n";
+import { html } from "lit";
+import { property } from "lit/decorators.js";
+import { customElement } from "../custom-element";
+import { type DeviceInfo, entityOf, isAdmin, isOffline } from "../api";
 import { icon, mdiCalendarClock, mdiChevronRight, mdiHistoryTab } from "../icons";
-import { aimsAt, listRobotAutomations, mapOfConfig, nextFromConfig, SCHEDULES_CHANGED } from "./automations";
+import { DcElement } from "./dc-element";
 import { formatDateTime } from "./format";
 import { historyEntries } from "./history-data";
-import { nextRobotRun, robotTasks } from "./robot-schedules";
 import { cardStyles, openSection } from "./overview-shared";
 
-/** Rafraîchissement de la prochaine programmation (ms). */
-const NEXT_REFRESH = 5 * 60 * 1000;
-
-/** Fuseau reconnu par le navigateur, sinon undefined (valeur du robot inattendue). */
-const knownZone = (zone: unknown): string | undefined => {
-  if (typeof zone !== "string" || !zone) return undefined;
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: zone });
-    return zone;
-  } catch {
-    return undefined;
-  }
-};
-
-// --- Agenda --------------------------------------------------------------------
-
 @customElement("dc-agenda-card")
-export class DcAgendaCard extends LitElement {
-  @property({ attribute: false }) hass?: HomeAssistant;
+export class DcAgendaCard extends DcElement {
   @property({ attribute: false }) device?: DeviceInfo;
 
-  /** Prochaine programmation Home Assistant (lue par le serveur). */
-  @state() private _next?: { date: Date; name: string };
-  /** Prochaine programmation du robot, recalculée quand son attribut change ou chaque minute. */
-  private _robotNext?: { date: Date; name: string };
-  private _robotFor?: HassEntity;
-  private _robotAt = 0;
-  private _nextFor?: string;
-  private _nextAt = 0;
-  private _nextSeq = 0;
-
-  /** Programmation enregistrée ou supprimée : relue tout de suite (pas d'attente du cache). */
-  private _invalidate = () => {
-    this._nextAt = 0;
-    this.requestUpdate();
-  };
-
-  connectedCallback(): void {
-    super.connectedCallback();
-    window.addEventListener(SCHEDULES_CHANGED, this._invalidate);
-  }
-
-  disconnectedCallback(): void {
-    super.disconnectedCallback();
-    window.removeEventListener(SCHEDULES_CHANGED, this._invalidate);
-  }
-
-  protected willUpdate(): void {
-    // Non-administrateur : la configuration des automatisations lui est refusée (comme dans
-    // HA) ; le serveur publie le prochain départ (programmations de HA et du robot).
-    if (!isAdmin(this.hass)) {
-      this._next = this._sensorNext();
-      this._robotNext = undefined;
-      return;
+  /**
+   * Prochain départ calculé par le serveur (capteur « Prochain nettoyage ») : programmations de
+   * Home Assistant et du robot, même pour qui n'a pas le droit de lire les automatisations.
+   */
+  private _next(): string {
+    const id = this.device && entityOf(this.device, "sensor", "next_cleaning");
+    const sensor = id ? this.hass?.states[id] : undefined;
+    const date = new Date(sensor?.state ?? "");
+    if (sensor && !Number.isNaN(date.getTime())) {
+      const name = sensor.attributes.schedule || this.t("edit_robot_schedule");
+      return `${formatDateTime(this.hass, date, { weekday: "long", hour: "2-digit", minute: "2-digit" })} · ${name}`;
     }
-    this._updateRobotNext();
-    const id = this.device?.entry_id;
-    if (!this.hass || !this.device || (id === this._nextFor && Date.now() - this._nextAt < NEXT_REFRESH)) return;
-    this._nextFor = id;
-    this._nextAt = Date.now();
-    const seq = ++this._nextSeq;
-    const { device } = this;
-    listRobotAutomations(this.hass, device)
-      .then((items) => {
-        // Autre robot, ou relecture plus récente déjà partie : réponse ignorée.
-        if (this.device?.entry_id !== id || seq !== this._nextSeq) return;
-        const floor = vacuumOf(this.hass, this.device)?.attributes.selected_map_id;
-        const zone = this.hass?.config?.time_zone;
-        const aims = aimsAt(this.hass, device);
-        // Toutes lues dans leur automatisation (heures fixes, jours, plages horaires), comme le
-        // capteur « Prochain nettoyage » du serveur.
-        const next = ({ config }: (typeof items)[number]): Date | undefined => {
-          if (!config) return undefined;
-          // Pièces ou zones d'un autre étage : la programmation ne partira pas (condition de carte).
-          const map = mapOfConfig(config);
-          return map == null || floor == null || map === Number(floor) ? nextFromConfig(config, new Date(), zone, aims) : undefined;
-        };
-        this._next = items
-          .filter((a) => a.enabled)
-          .map((a) => ({ date: next(a), name: a.name }))
-          .filter((x): x is { date: Date; name: string } => !!x.date)
-          .sort((a, b) => a.date.getTime() - b.date.getTime())[0];
-      })
-      .catch(() => {
-        if (seq === this._nextSeq) this._next = undefined;
-      });
+    // Robot injoignable ou capteur désactivé : les programmations sont inconnues, pas absentes.
+    if (isOffline(this.hass, this.device)) return this.t("error_offline");
+    return this.t(!sensor || sensor.state === "unavailable" ? "next_clean_unknown" : "none");
   }
 
-  /** Capteur « Prochain nettoyage » (serveur) : date, et nom de la programmation de HA. */
-  private _sensorNext(): { date: Date; name: string } | undefined {
-    const id = this.device?.entities.sensor?.next_cleaning;
-    const state = id ? this.hass?.states[id] : undefined;
-    const date = state ? new Date(state.state) : undefined;
-    if (!state || !date || Number.isNaN(date.getTime())) return undefined;
-    const name = state.attributes.schedule;
-    return { date, name: typeof name === "string" && name ? name : localize(this.hass, "edit_robot_schedule") };
-  }
-
-  /** Programmations enregistrées dans le robot : elles partent aussi sans Home Assistant. */
-  private _updateRobotNext(): void {
-    const vacuum = vacuumOf(this.hass, this.device);
-    if (vacuum === this._robotFor && Date.now() - this._robotAt < 60_000 && (!this._robotNext || this._robotNext.date.getTime() > Date.now())) return;
-    this._robotFor = vacuum;
-    this._robotAt = Date.now();
-    const floor = Number(vacuum?.attributes.selected_map_id) || undefined;
-    // Fuseau du robot (il compte l'heure) ; non reconnu, celui de Home Assistant.
-    const timeZone = knownZone(vacuum?.attributes.timezone) ?? this.hass?.config?.time_zone;
-    const name = localize(this.hass, "edit_robot_schedule");
-    this._robotNext = (robotTasks(vacuum) ?? [])
-      .map((task) => ({ date: nextRobotRun(task, floor, new Date(), timeZone), name }))
-      .filter((x): x is { date: Date; name: string } => !!x.date)
-      .sort((a, b) => a.date.getTime() - b.date.getTime())[0];
+  private _last(): string {
+    const last = historyEntries(this.hass, this.device)[0];
+    if (!last) return this.t(isOffline(this.hass, this.device) ? "error_offline" : "none");
+    return `${formatDateTime(this.hass, last.timestamp, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · ${last.area} · ${last.duration}`;
   }
 
   render() {
-    const t = (k: StringKey) => localize(this.hass, k);
-    const last = historyEntries(this.hass, this.device)[0];
-    // Robot injoignable : ses programmations et son historique sont inconnus, pas absents.
-    const none = t(isOffline(this.hass, this.device) ? "error_offline" : "none");
-    const next = [this._next, this._robotNext].filter((x) => !!x).sort((a, b) => a!.date.getTime() - b!.date.getTime())[0];
-    const nextRow = html`${icon(mdiCalendarClock)}
+    const next = html`${icon(mdiCalendarClock)}
       <div class="grow">
-        <div class="label">${t("next_clean")}</div>
-        <div class="value">
-          ${next ? `${formatDateTime(this.hass, next.date, { weekday: "long", hour: "2-digit", minute: "2-digit" })} · ${next.name}` : none}
-        </div>
+        <div class="label">${this.t("next_clean")}</div>
+        <div class="value">${this._next()}</div>
       </div>`;
     return html`
-      <h3>${t("agenda")}</h3>
+      <h3>${this.t("agenda")}</h3>
       ${isAdmin(this.hass)
-        ? html`<button class="row" @click=${() => openSection(this, "schedules")}>${nextRow} ${icon(mdiChevronRight)}</button>`
+        ? html`<button class="row" @click=${() => openSection(this, "schedules")}>${next} ${icon(mdiChevronRight)}</button>`
         : // Pas d'onglet Planning pour un non-administrateur : la ligne n'ouvre rien.
-          html`<div class="row">${nextRow}</div>`}
+          html`<div class="row">${next}</div>`}
       <button class="row" @click=${() => openSection(this, "history")}>
         ${icon(mdiHistoryTab)}
         <div class="grow">
-          <div class="label">${t("last_clean")}</div>
-          <div class="value">
-            ${last
-              ? `${formatDateTime(this.hass, last.timestamp, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · ${last.area} · ${last.duration}`
-              : none}
-          </div>
+          <div class="label">${this.t("last_clean")}</div>
+          <div class="value">${this._last()}</div>
         </div>
         ${icon(mdiChevronRight)}
       </button>

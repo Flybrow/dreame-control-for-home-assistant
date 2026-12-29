@@ -5,7 +5,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dreame_control.const import DOMAIN
 from custom_components.dreame_control.control import settings as settings_api
-from custom_components.dreame_control.control.devices import robot_device_ids
+from custom_components.dreame_control.control.devices import robot_devices
 
 
 async def test_settings_admin_only(hass, hass_ws_client, hass_read_only_access_token):
@@ -128,4 +128,4 @@ async def test_robot_devices_leave_out_the_other_robots_of_dreame_vacuum(hass):
         entry = MockConfigEntry(domain=domain, unique_id=unique_id)
         entry.add_to_hass(hass)
         ids[name] = (entry.entry_id, devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={(domain, unique_id)}).id)
-    assert robot_device_ids(hass, ids["ours"][0], mac) == [ids["ours"][1], ids["same"][1]]
+    assert [d.id for d in robot_devices(hass, ids["ours"][0], mac)] == [ids["ours"][1], ids["same"][1]]

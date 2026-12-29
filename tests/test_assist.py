@@ -1,4 +1,4 @@
-"""Analyse des phrases Assist."""
+"""Phrases Assist : lecture, et réponses aux commandes de pièces et de zones."""
 
 import os
 
@@ -6,7 +6,7 @@ import pytest
 
 from custom_components.dreame_control.control.assist import _norm, _parse_rooms, _rooms_by_name
 
-from tests.helpers import translated
+from tests.helpers import loaded_robot, robot_with_rooms, translated
 
 
 def test_norm_removes_accents_and_case():
@@ -37,21 +37,6 @@ def test_whole_phrase_kept_for_room_names_with_and():
     assert _parse_rooms("la salle de bain et WC") == (["salle de bain", "wc"], 1)
 
 
-def _device(rooms: dict[int, str], *, selected: int | None = 3, other: dict[int, str] | None = None):
-    """Coordinateur factice : pièces (id → nom choisi) de la carte enregistrée `selected` ;
-    `other` : pièces d'un second étage (n° 5)."""
-    from types import SimpleNamespace
-
-    def segments(names):
-        return {i: SimpleNamespace(name=n, custom_name=n, type=0, visibility=True) for i, n in names.items()}
-
-    maps = {3: SimpleNamespace(segments=segments(rooms))}
-    if other is not None:
-        maps[5] = SimpleNamespace(segments=segments(other))
-    status = SimpleNamespace(map_data_list=maps, selected_map=SimpleNamespace(map_id=selected) if selected else None)
-    return SimpleNamespace(device=SimpleNamespace(status=status), status=status)
-
-
 async def test_rooms_reply_found_several_none(hass):
     from unittest.mock import patch
 
@@ -61,7 +46,7 @@ async def test_rooms_reply_found_several_none(hass):
 
     answers = assist.ANSWERS["fr"]
     calls = async_mock_service(hass, "dreame_control", "vacuum_clean_segment")
-    a, b = ("vacuum.a", _device({4: "Cuisine"})), ("vacuum.b", _device({1: "Salon"}))
+    a, b = ("vacuum.a", robot_with_rooms({4: "Cuisine"})), ("vacuum.b", robot_with_rooms({1: "Salon"}))
     for vacuum in ("vacuum.a", "vacuum.b"):
         hass.states.async_set(vacuum, "docked")
     with patch.object(assist, "_vacuum_coordinators", return_value=[a, b]):
@@ -75,7 +60,7 @@ async def test_rooms_reply_found_several_none(hass):
         await assist.rooms_reply(hass, "la cuisine", answers, spoken)
     assert calls[-1].context is spoken
     # Deux robots avec une « Cuisine » : on ne devine pas lequel.
-    with patch.object(assist, "_vacuum_coordinators", return_value=[a, ("vacuum.b", _device({4: "Cuisine"}))]):
+    with patch.object(assist, "_vacuum_coordinators", return_value=[a, ("vacuum.b", robot_with_rooms({4: "Cuisine"}))]):
         assert await assist.rooms_reply(hass, "la cuisine", answers) == answers["several"]
     with patch.object(assist, "_vacuum_coordinators", return_value=[]):
         assert await assist.rooms_reply(hass, "la cuisine", answers) == answers["none"]
@@ -97,7 +82,7 @@ async def test_rooms_read_by_map_id_not_by_map_name(hass):
     answers = assist.ANSWERS["fr"]
     calls = async_mock_service(hass, "dreame_control", "vacuum_clean_segment")
     hass.states.async_set("vacuum.a", "docked")
-    device = _device({4: "Cuisine"}, other={4: "Chambre", 6: "Bureau"})
+    device = robot_with_rooms({4: "Cuisine"}, other={4: "Chambre", 6: "Bureau"})
     with patch.object(assist, "_vacuum_coordinators", return_value=[("vacuum.a", device)]):
         assert await assist.rooms_reply(hass, "le bureau", answers) == answers["unknown"].format(text="le bureau")
         assert assist.known_room_names(hass) == {"Cuisine"}
@@ -157,7 +142,8 @@ def test_room_sentences_only_catch_known_rooms():
 def test_room_names_with_template_characters_compile():
     r"""Un « \ » (échappement de hassil) ou un « ; » dans un nom de pièce cassait la
     compilation, donc toutes les commandes vocales de HA ; « & » n'était pas reconnu."""
-    from custom_components.dreame_control.control.assist import room_sentences, sentences_compile
+    from custom_components.dreame_control.control.assist import room_sentences
+    from custom_components.dreame_control.control.assist_setup import sentences_compile
 
     # « étage\ » est trié en dernier : son « \ » échappait la parenthèse fermante.
     sentences = room_sentences({"Bureau\\", "Bain & WC", "Cave; garage", "Entrée|nord", "L'atelier-1", "étage\\"})
@@ -205,7 +191,7 @@ def test_rooms_with_same_normalized_name_are_not_guessed():
 
 
 def test_invalid_sentences_are_not_registered():
-    from custom_components.dreame_control.control.assist import sentences_compile
+    from custom_components.dreame_control.control.assist_setup import sentences_compile
 
     pytest.importorskip("hassil")
     assert not sentences_compile([r"nettoie (cuisine|bureau\)"])
@@ -234,61 +220,12 @@ def test_room_list_without_readable_separator():
         assert _match_rooms(by_name, candidates) == expected, text
 
 
-async def test_room_sentences_follow_the_known_rooms(hass):
-    from unittest.mock import patch
-
-    from custom_components.dreame_control.control import assist
-
-    registered: dict[int, list[str]] = {}
-
-    class Manager:
-        def register_trigger(self, sentences, callback):
-            key = len(registered) + 100
-            registered[key] = sentences
-
-            def unregister():
-                registered.pop(key)
-
-            return unregister
-
-    import sys
-    from types import ModuleType
-
-    # Gestionnaire de conversation factice (le vrai exige hassil et l'agent par défaut).
-    package = ModuleType("homeassistant.components.conversation")
-    module = ModuleType("homeassistant.components.conversation.agent_manager")
-    module.get_agent_manager = lambda _hass: Manager()
-    package.agent_manager = module
-    fake = {package.__name__: package, module.__name__: module}
-    device = _device({})
-    with patch.dict(sys.modules, fake), patch.object(assist, "_vacuum_coordinators", return_value=[("vacuum.a", device)]):
-        unregister = assist.async_setup_assist(hass)
-        # Aucune pièce connue : seulement démarrer, arrêter, renvoyer à la base.
-        assert len(registered) == 3
-        device.status.map_data_list[3] = _device({4: "Cuisine"}).status.map_data_list[3]
-        hass.states.async_set("vacuum.a", "docked")
-        await hass.async_block_till_done()
-        rooms = [s for s in registered.values() if any("Cuisine" in x for x in s)]
-        assert len(registered) == 4 and len(rooms) == 1
-        # Changement d'état sans nouvelle pièce : pas de réenregistrement.
-        before = dict(registered)
-        hass.states.async_set("vacuum.a", "cleaning")
-        await hass.async_block_till_done()
-        assert registered == before
-        device.status.map_data_list[3] = _device({4: "Bureau"}).status.map_data_list[3]
-        hass.states.async_set("vacuum.a", "docked")
-        await hass.async_block_till_done()
-        assert len(registered) == 4
-        assert not any("Cuisine" in x for s in registered.values() for x in s)
-        unregister()
-    assert registered == {}
-
-
 def test_documented_dock_sentences_are_recognised():
     # Le README annonce « renvoie-le à la base » et « send the vacuum home » : reconnues,
     # avec ou sans tiret (la reconnaissance vocale l'omet). « send it home » est trop
     # générique (il passerait avant les autres intentions de HA) : non reconnu.
-    from custom_components.dreame_control.control.assist import DOCK, START, STOP, sentences_compile
+    from custom_components.dreame_control.control.assist import DOCK, START, STOP
+    from custom_components.dreame_control.control.assist_setup import sentences_compile
 
     assert sentences_compile(DOCK + START + STOP)
     matches = _recognizer(DOCK)
@@ -357,6 +294,7 @@ async def test_zone_named_with_the_word_zone(hass, monkeypatch):
         cleaned.extend(zones)
 
     monkeypatch.setattr(assist_zones, "loaded_coordinators", lambda _hass: {"e1": None})
+    monkeypatch.setattr(assist_zones, "exposed_vacuum", lambda _hass, _entry_id: "vacuum.robot")
     monkeypatch.setattr(assist_zones, "get_local_map", lambda _hass, _entry: SimpleNamespace(async_floors=lambda: _value(floors)))
     monkeypatch.setattr(assist_zones, "async_clean_zones", clean)
     fr = assist_zones.ZONE_ANSWERS["fr"]
@@ -381,6 +319,7 @@ async def test_zones_reply_cleans_the_named_zone(hass):
     floors = {"e1": {"3": {"zones": [{"id": "a1b2c3", "name": "Canapé"}]}}, "e2": {"1": {"zones": [{"id": "d4e5f6", "name": "Bureau"}]}}}
     calls = []
     contexts = []
+    hidden = set()
 
     async def clean(_hass, entry_id, names, repeats=1, context=None):
         calls.append((entry_id, names, repeats))
@@ -393,6 +332,7 @@ async def test_zones_reply_cleans_the_named_zone(hass):
     fr = assist_zones.ZONE_ANSWERS["fr"]
     with (
         patch.object(assist_zones, "loaded_coordinators", return_value={"e1": None, "e2": None}),
+        patch.object(assist_zones, "exposed_vacuum", lambda _hass, entry_id: entry_id not in hidden and "vacuum.robot"),
         patch.object(assist_zones, "get_local_map", local),
         patch.object(assist_zones, "async_clean_zones", clean),
     ):
@@ -408,148 +348,28 @@ async def test_zones_reply_cleans_the_named_zone(hass):
         floors["e2"]["1"]["zones"].append({"id": "f0f0f0", "name": "Canape"})
         assert await assist_zones.zones_reply(hass, "nettoie la zone canapé", fr) == fr["several"]
         assert await assist_zones.known_zone_names(hass) == {"Canapé", "Bureau", "Canape"}
+        # Robot retiré des entités exposées à Assist : ses zones ne sont plus proposées.
+        hidden.add("e2")
+        assert await assist_zones.known_zone_names(hass) == {"Canapé"}
 
 
 async def _value(value):
     return value
 
 
-async def test_zone_sentences_follow_the_zones(hass):
-    from unittest.mock import patch
-
-    from homeassistant.helpers.dispatcher import async_dispatcher_send
-
-    from custom_components.dreame_control.control import assist_zones
-    from custom_components.dreame_control.control.local_map import SIGNAL_ANY_UPDATED
-
-    registered: dict[int, list[str]] = {}
-
-    class Manager:
-        def register_trigger(self, sentences, callback):
-            key = len(registered) + 100
-            registered[key] = sentences
-            return lambda: registered.pop(key)
-
-    names = {"Canapé"}
-
-    async def known(_hass):
-        return set(names)
-
-    with patch.object(assist_zones, "known_zone_names", known):
-        unregister = assist_zones.async_setup_zone_sentences(hass, Manager(), lambda _u: "fr")
-        await hass.async_block_till_done()
-        assert len(registered) == 1 and any("Canapé" in s for s in next(iter(registered.values())))
-        names.add("Bureau")
-        async_dispatcher_send(hass, SIGNAL_ANY_UPDATED)
-        await hass.async_block_till_done()
-        assert len(registered) == 1 and any("Bureau" in s for s in next(iter(registered.values())))
-        names.clear()
-        hass.states.async_set("vacuum.a", "docked")
-        await hass.async_block_till_done()
-        assert registered == {}
-        unregister()
-
-
-async def test_zone_sentences_refresh_is_quiet_and_guarded(hass, caplog):
-    """Pas de recalcul à chaque mise à jour du robot ; zones illisibles : une erreur
-    journalisée une fois, pas une tâche en échec à chaque mise à jour."""
-    from unittest.mock import patch
-
-    from custom_components.dreame_control.control import assist_zones
-
-    class Manager:
-        def register_trigger(self, sentences, callback):
-            return lambda: None
-
-    calls = 0
-
-    async def known(_hass):
-        nonlocal calls
-        calls += 1
-        raise OSError("zones illisibles")
-
-    with patch.object(assist_zones, "known_zone_names", known):
-        unregister = assist_zones.async_setup_zone_sentences(hass, Manager(), lambda _u: "fr")
-        await hass.async_block_till_done()
-        hass.states.async_set("vacuum.a", "docked")  # aspirateur apparu : relu
-        await hass.async_block_till_done()
-        for state in ("cleaning", "returning", "docked"):  # simples changements d'état : rien
-            hass.states.async_set("vacuum.a", state)
-            await hass.async_block_till_done()
-        unregister()
-    assert calls == 2
-    assert sum("phrases Assist des zones" in r.getMessage() for r in caplog.records) == 1
-
-
-async def test_zone_sentences_registered_once_the_device_is_loaded(hass):
-    """Au démarrage, l'aspirateur apparaît avant que l'appareil soit « chargé » : les zones ne
-    sont lisibles qu'ensuite. Le passage de l'entrée à « chargée » doit relancer le calcul."""
-    from types import SimpleNamespace
-    from unittest.mock import patch
-
-    from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange
-    from homeassistant.helpers.dispatcher import async_dispatcher_send
-
-    from custom_components.dreame_control.control import assist_zones
-
-    registered: list[list[str]] = []
-
-    class Manager:
-        def register_trigger(self, sentences, callback):
-            registered.append(sentences)
-            return lambda: registered.remove(sentences)
-
-    loaded: dict = {}
-    floors = {"3": {"zones": [{"id": "a1b2c3", "name": "Canapé"}]}}
-
-    async def async_floors():
-        return floors
-
-    with (
-        patch.object(assist_zones, "loaded_coordinators", lambda _hass: loaded),
-        patch.object(assist_zones, "get_local_map", lambda _hass, _entry: SimpleNamespace(async_floors=async_floors)),
-    ):
-        unregister = assist_zones.async_setup_zone_sentences(hass, Manager(), lambda _u: "fr")
-        hass.states.async_set("vacuum.robot", "docked")  # aspirateur ajouté, appareil pas encore chargé
-        await hass.async_block_till_done()
-        assert registered == []
-        loaded["e1"] = SimpleNamespace()
-        async_dispatcher_send(hass, SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange.UPDATED, SimpleNamespace(domain="dreame_control", entry_id="e1"))
-        await hass.async_block_till_done()
-        assert len(registered) == 1 and any("Canapé" in s for s in registered[0])
-        unregister()
-
-
-# --- Appareils réels, handlers des phrases et erreurs --------------------------------
-
-
-def _loaded_vacuum(hass, device, mac="aa:bb:cc:dd:ee:01", object_id="robot", loaded=True):
-    """Appareil chargé (entrée LOADED, coordinateur rangé) avec son entité aspirateur."""
-    from homeassistant.config_entries import ConfigEntryState
-    from homeassistant.helpers import entity_registry as er
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-    from custom_components.dreame_control.const import DOMAIN
-
-    entry = MockConfigEntry(domain=DOMAIN, unique_id=mac)
-    entry.add_to_hass(hass)
-    entry.mock_state(hass, ConfigEntryState.LOADED if loaded else ConfigEntryState.SETUP_IN_PROGRESS)
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = device
-    registry = er.async_get(hass)
-    registry.async_get_or_create("vacuum", DOMAIN, f"{mac}_{DOMAIN}", config_entry=entry, suggested_object_id=object_id)
-    # Autre entité du même appareil : ignorée.
-    registry.async_get_or_create("sensor", DOMAIN, f"{mac}_battery", config_entry=entry, suggested_object_id=f"{object_id}_battery")
-    hass.states.async_set(f"vacuum.{object_id}", "docked")
-    return entry
-
-
 async def test_known_rooms_read_from_loaded_devices(hass):
     """Pièces connues = celles de l'étage sélectionné des aspirateurs chargés (pas d'un autre étage)."""
+    from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
+    from homeassistant.setup import async_setup_component
+
     from custom_components.dreame_control.control import assist
 
-    _loaded_vacuum(hass, _device({1: "Cuisine", 2: "Séjour"}, other={7: "Grenier"}))
+    assert await async_setup_component(hass, "homeassistant", {})
+    loaded_robot(hass, robot_with_rooms({1: "Cuisine", 2: "Séjour"}, other={7: "Grenier"}))
     assert assist.known_room_names(hass) == {"Cuisine", "Séjour"}
-    assert assist._vacuums(hass) == ["vacuum.robot"]
+    # Retiré des entités exposées à Assist : la voix ne le connaît plus.
+    async_expose_entity(hass, assist.ASSISTANT, "vacuum.robot", False)
+    assert assist.known_room_names(hass) == set()
 
 
 def test_rooms_without_selected_map():
@@ -557,26 +377,15 @@ def test_rooms_without_selected_map():
     (on ne devine pas l'étage), et une pièce masquée n'est jamais proposée."""
     from custom_components.dreame_control.control.assist import _device_rooms
 
-    one = _device({1: "Cuisine", 2: "Séjour"}, selected=None)
+    one = robot_with_rooms({1: "Cuisine", 2: "Séjour"}, selected=None)
     one.status.map_data_list[3].segments[2].visibility = False
     assert _device_rooms(one) == [{"id": 1, "name": "Cuisine"}]
-    two = _device({1: "Cuisine"}, selected=None, other={5: "Bureau"})
+    two = robot_with_rooms({1: "Cuisine"}, selected=None, other={5: "Bureau"})
     assert _device_rooms(two) == []
 
 
 def test_room_without_name_is_skipped():
     assert _rooms_by_name([{"id": 1, "name": ""}, {"id": 2, "name": None}, {"id": 3, "name": "Cuisine"}]) == {"cuisine": (3, "Cuisine")}
-
-
-def test_sentences_considered_valid_without_hassil():
-    """hassil absent : pas de conversation non plus, les phrases ne sont pas rejetées."""
-    import sys
-    from unittest.mock import patch
-
-    from custom_components.dreame_control.control.assist import sentences_compile
-
-    with patch.dict(sys.modules, {"hassil": None}):
-        assert sentences_compile(["nettoie (la cuisine)"]) is True
 
 
 async def test_failed_room_cleaning_is_answered_and_logged(hass, caplog):
@@ -593,89 +402,10 @@ async def test_failed_room_cleaning_is_answered_and_logged(hass, caplog):
 
     hass.services.async_register(DOMAIN, "vacuum_clean_segment", refuse)
     hass.states.async_set("vacuum.a", "docked")
-    with patch.object(assist, "_vacuum_coordinators", return_value=[("vacuum.a", _device({4: "Cuisine"}))]):
+    with patch.object(assist, "_vacuum_coordinators", return_value=[("vacuum.a", robot_with_rooms({4: "Cuisine"}))]):
         reply = await assist.rooms_reply(hass, "la cuisine", assist.ANSWERS["fr"])
     assert reply == "L'aspirateur n'a pas pu exécuter la commande : robot injoignable"
     assert "commande vocale dreame_control.vacuum_clean_segment en échec" in caplog.text
-
-
-def _fake_conversation():
-    """Gestionnaire de conversation factice : garde chaque fonction inscrite par phrases."""
-    import sys
-    from types import ModuleType
-    from unittest.mock import patch
-
-    handlers: dict[str, object] = {}
-
-    class Manager:
-        def register_trigger(self, sentences, callback):
-            handlers[sentences[0]] = callback
-            return lambda: handlers.pop(sentences[0], None)
-
-    package = ModuleType("homeassistant.components.conversation")
-    module = ModuleType("homeassistant.components.conversation.agent_manager")
-    module.get_agent_manager = lambda _hass: Manager()
-    package.agent_manager = module
-    return handlers, patch.dict(sys.modules, {package.__name__: package, module.__name__: module})
-
-
-async def test_start_stop_dock_sentences(hass):
-    """« Lance l'aspirateur » : un seul aspirateur Dreame Control et aucun autre aspirateur
-    dans HA → commande envoyée avec le contexte de la personne ; sinon réponse explicative."""
-    from types import SimpleNamespace
-
-    from homeassistant.core import Context
-    from pytest_homeassistant_custom_component.common import async_mock_service
-
-    from custom_components.dreame_control.control import assist
-
-    start = async_mock_service(hass, "vacuum", "start")
-    handlers, fake = _fake_conversation()
-    with fake:
-        unregister = assist.async_setup_assist(hass)
-        await hass.async_block_till_done()
-        handler = handlers[assist.START[0]]
-        spoken = Context(user_id="u1")
-        fr = SimpleNamespace(text="lance l'aspirateur", language="fr-FR", context=spoken)
-        en = SimpleNamespace(text="start the vacuum", language="en", context=None)
-        # Aucun appareil chargé.
-        assert await handler(fr, None) == assist.ANSWERS["fr"]["none"]
-        assert await handler(en, None) == assist.ANSWERS["en"]["none"]
-        _loaded_vacuum(hass, _device({}))
-        assert await handler(fr, None) == "Nettoyage lancé."
-        assert [c.data for c in start] == [{"entity_id": "vacuum.robot"}]
-        assert start[0].context is spoken
-        # Un autre aspirateur dans HA (autre marque) : « l'aspirateur » est ambigu.
-        hass.states.async_set("vacuum.autre_marque", "docked")
-        assert await handler(fr, None) == assist.ANSWERS["fr"]["several"]
-        assert len(start) == 1
-        unregister()
-    assert handlers == {}
-
-
-async def test_room_sentence_handler_cleans_the_rooms(hass):
-    """Phrase de pièces reconnue : verbe retiré, pièces nettoyées avec le contexte de la personne."""
-    from types import SimpleNamespace
-
-    from homeassistant.core import Context
-    from pytest_homeassistant_custom_component.common import async_mock_service
-
-    from custom_components.dreame_control.const import DOMAIN
-    from custom_components.dreame_control.control import assist
-
-    clean = async_mock_service(hass, DOMAIN, "vacuum_clean_segment")
-    _loaded_vacuum(hass, _device({4: "Cuisine", 5: "Séjour"}))
-    handlers, fake = _fake_conversation()
-    with fake:
-        unregister = assist.async_setup_assist(hass)
-        await hass.async_block_till_done()
-        [on_rooms] = [h for key, h in handlers.items() if key not in (assist.START[0], assist.STOP[0], assist.DOCK[0])]
-        spoken = Context(user_id="u1")
-        reply = await on_rooms(SimpleNamespace(text="Nettoie la cuisine et le séjour deux fois", language="fr", context=spoken), None)
-        unregister()
-    assert reply == "C'est parti : Cuisine, Séjour."
-    assert [c.data for c in clean] == [{"entity_id": "vacuum.robot", "segments": [4, 5], "repeats": 2}]
-    assert clean[0].context is spoken
 
 
 async def test_zone_cleaning_failures_are_answered(hass, caplog):
@@ -700,6 +430,7 @@ async def test_zone_cleaning_failures_are_answered(hass, caplog):
     fr = assist_zones.ZONE_ANSWERS["fr"]
     with (
         patch.object(assist_zones, "loaded_coordinators", return_value={"e1": None}),
+        patch.object(assist_zones, "exposed_vacuum", return_value="vacuum.robot"),
         patch.object(assist_zones, "get_local_map", lambda _hass, entry_id: SimpleNamespace(async_floors=lambda: _value(floors[entry_id]))),
         patch.object(assist_zones, "async_clean_zones", clean),
     ):
@@ -719,96 +450,7 @@ def test_zone_request_without_the_word_zone():
     assert zone_request("nettoie canapé") == (["canape"], 1)
 
 
-async def test_zone_sentence_handler_cleans_the_zone(hass):
-    """Phrase de zone reconnue : la zone est nettoyée avec le contexte de la personne qui parle."""
-    from types import SimpleNamespace
-    from unittest.mock import patch
-
-    from homeassistant.core import Context
-
-    from custom_components.dreame_control.control import assist_zones
-
-    handlers = []
-
-    class Manager:
-        def register_trigger(self, sentences, callback):
-            handlers.append(callback)
-            return lambda: handlers.remove(callback)
-
-    floors = {"3": {"zones": [{"id": "a1b2c3", "name": "Canapé"}]}}
-    calls = []
-
-    async def clean(_hass, entry_id, names, repeats=1, context=None):
-        calls.append((entry_id, names, repeats, context))
-
-    with (
-        patch.object(assist_zones, "loaded_coordinators", return_value={"e1": None}),
-        patch.object(assist_zones, "get_local_map", lambda _hass, _entry: SimpleNamespace(async_floors=lambda: _value(floors))),
-        patch.object(assist_zones, "async_clean_zones", clean),
-    ):
-        unregister = assist_zones.async_setup_zone_sentences(hass, Manager(), lambda u: "en" if u.language == "en" else "fr")
-        await hass.async_block_till_done()
-        [on_zone] = handlers
-        spoken = Context(user_id="u1")
-        reply = await on_zone(SimpleNamespace(text="clean the sofa zone", language="en", context=spoken), None)
-        assert reply == "I can't find the zone “sofa”."
-        reply = await on_zone(SimpleNamespace(text="nettoie la zone canapé deux fois", language="fr", context=spoken), None)
-        unregister()
-    assert reply == "C'est parti : zone Canapé."
-    assert calls == [("e1", ["Canapé"], 2, spoken)]
-    assert handlers == []
-
-
-async def test_zone_refresh_requested_while_running_runs_once_more(hass):
-    """Demandes de recalcul pendant un calcul : une seule relance ensuite, avec les dernières
-    zones ; un changement d'entrée d'une autre intégration ne relance rien."""
-    import asyncio
-    from types import SimpleNamespace
-    from unittest.mock import patch
-
-    from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange
-    from homeassistant.helpers.dispatcher import async_dispatcher_send
-
-    from custom_components.dreame_control.control import assist_zones
-    from custom_components.dreame_control.control.local_map import SIGNAL_ANY_UPDATED
-
-    registered = []
-
-    class Manager:
-        def register_trigger(self, sentences, callback):
-            registered.append(sentences)
-            return lambda: registered.remove(sentences)
-
-    names = {"Canapé"}
-    calls = 0
-    release = asyncio.Event()
-
-    async def known(_hass):
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            await release.wait()
-        return set(names)
-
-    with patch.object(assist_zones, "known_zone_names", known):
-        unregister = assist_zones.async_setup_zone_sentences(hass, Manager(), lambda _u: "fr")
-        await asyncio.sleep(0)
-        assert calls == 1
-        names.add("Bureau")
-        async_dispatcher_send(hass, SIGNAL_ANY_UPDATED)
-        async_dispatcher_send(hass, SIGNAL_ANY_UPDATED)
-        release.set()
-        await hass.async_block_till_done()
-        assert calls == 2
-        assert len(registered) == 1 and any("Bureau" in s for s in registered[0])
-        async_dispatcher_send(hass, SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange.UPDATED, SimpleNamespace(domain="autre", entry_id="x"))
-        await hass.async_block_till_done()
-        assert calls == 2
-        unregister()
-    assert registered == []
-
-
-# --- Noms affichés, robot injoignable, phrases après un démarrage ------------------------
+# --- Noms affichés ------------------------------------------------------------------------
 
 
 def _typed_rooms(language="fr"):
@@ -859,56 +501,3 @@ def test_displayed_name_wins_over_the_name_of_another_room():
     # Deux pièces de même nom affiché (« Bureau ») : le nom anglais les distingue encore.
     rooms = [{"id": 1, "name": "Bureau"}, {"id": 1, "name": "Study", "alias": True}, {"id": 2, "name": "Bureau"}, {"id": 2, "name": "Office", "alias": True}]
     assert _rooms_by_name(rooms) == {"study": (1, "Study"), "office": (2, "Office")}
-
-
-@pytest.mark.parametrize("state", ["unavailable", None])
-async def test_unreachable_robot_is_never_announced_as_started(hass, state):
-    """HA ignore, sans erreur, une action sur un aspirateur indisponible : Assist répondait
-    « Nettoyage lancé » alors que rien ne partait."""
-    from types import SimpleNamespace
-
-    from pytest_homeassistant_custom_component.common import async_mock_service
-
-    from custom_components.dreame_control.control import assist
-
-    sent = [async_mock_service(hass, "vacuum", s) for s in ("start", "stop", "return_to_base")]
-    sent.append(async_mock_service(hass, "dreame_control", "vacuum_clean_segment"))
-    _loaded_vacuum(hass, _device({4: "Cuisine"}))
-    if state:
-        hass.states.async_set("vacuum.robot", state)
-    else:
-        hass.states.async_remove("vacuum.robot")
-    handlers, fake = _fake_conversation()
-    with fake:
-        unregister = assist.async_setup_assist(hass)
-        await hass.async_block_till_done()
-        said = SimpleNamespace(text="nettoie la cuisine", language="fr", context=None)
-        answers = {await handler(said, None) for handler in handlers.values()}
-        unregister()
-    assert answers == {"L'aspirateur est injoignable : la commande n'est pas partie."}
-    assert sent == [[], [], [], []]
-
-
-async def test_room_sentences_registered_once_the_device_is_loaded(hass):
-    """Robot à sa base, HA redémarré ou intégration rechargée : le dernier état de l'aspirateur
-    est écrit avant que l'appareil soit « chargé », et le suivant peut tarder des heures. Les
-    phrases de pièces manquaient jusque-là."""
-    from homeassistant.config_entries import ConfigEntryState
-
-    from custom_components.dreame_control.control import assist
-
-    def rooms():
-        return [key for key in handlers if "Cuisine" in key]
-
-    handlers, fake = _fake_conversation()
-    with fake:
-        unregister = assist.async_setup_assist(hass)
-        entry = _loaded_vacuum(hass, _device({4: "Cuisine"}), loaded=False)
-        assert rooms() == []
-        entry.mock_state(hass, ConfigEntryState.LOADED)
-        assert len(rooms()) == 1
-        entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
-        assert rooms() == []
-        entry.mock_state(hass, ConfigEntryState.LOADED)
-        unregister()
-    assert handlers == {}

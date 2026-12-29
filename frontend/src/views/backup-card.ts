@@ -2,7 +2,8 @@
 // (zones et murs, versions sauvegardées, programmations) dans un fichier.
 
 import { html, nothing } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
+import { property, state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { type DeviceInfo, errorCode, errorText, importHistory, listHistory, type Restrictions, saveRestrictions, type Snapshot, vacuumEntityOf } from "../api";
 import { type StringKey } from "../i18n";
 import type { MapModel, Polygon } from "../map/model";
@@ -16,6 +17,9 @@ import {
   newAutomationId,
   notifySchedulesChanged,
   ORGANISE_ENTITY_NOT_FOUND,
+  parseConfig,
+  parseEditable,
+  readAutomationFile,
   saveAutomation,
   targetsOf,
   usesMap,
@@ -28,10 +32,11 @@ import { type Message, renderError, renderMessage } from "./widgets";
 import { DcElement } from "./dc-element";
 
 const FORMAT = "dreame-control-backup";
+const VERSION = 1;
 
 interface Backup {
   format: typeof FORMAT;
-  version: 1;
+  version: typeof VERSION;
   created: string;
   device: string;
   /** Robot et carte d'origine (absents des anciennes sauvegardes). */
@@ -44,10 +49,11 @@ interface Backup {
 }
 
 const isList = (v: unknown): v is unknown[] => Array.isArray(v);
-/** Fichier complet et lisible (sinon l'affichage ou la restauration plantent). */
+/** Fichier complet et lisible (sinon l'affichage ou la restauration plantent), d'une version connue. */
 const validBackup = (d: Partial<Backup> | null): d is Backup =>
   !!d &&
   d.format === FORMAT &&
+  d.version === VERSION &&
   isList(d.automations) &&
   isList(d.history ?? []) &&
   (d.restrictions == null || (isList(d.restrictions.walls) && isList(d.restrictions.zones) && isList(d.restrictions.no_mops)));
@@ -79,7 +85,7 @@ export class DcBackupCard extends DcElement {
       const automations = listed.filter((a) => (a.simple || a.editable) && a.config).map((a) => a.config!);
       const backup: Backup = {
         format: FORMAT,
-        version: 1,
+        version: VERSION,
         created: new Date().toISOString(),
         device: this.device.name,
         robot_id: this.device.robot_id,
@@ -209,14 +215,17 @@ export class DcBackupCard extends DcElement {
         foreignIds: foreignAutomationIds(this.hass.states, existing),
       });
       for (const [i, step] of steps.entries()) {
-        if (step.action === "skip") {
+        // Même identifiant : relue juste avant de l'écrire. Changée dans Home Assistant depuis la
+        // liste, elle garde ses ajouts ; devenue « avancée », elle n'est pas touchée.
+        const file = step.action === "save" && step.id === items[i].id ? await readAutomationFile(this.hass, step.id) : undefined;
+        if (step.action === "skip" || (file && !parseConfig(file) && !parseEditable(file))) {
           skipped++;
           continue;
         }
         const built = buildConfig(step.schedule, targets, step.id, defaultScheduleName(scheduleRobotName(this.device, this.t("robot_name")), step.schedule.time));
         // Import : la présence du fichier n'est pas un choix fait dans l'éditeur ; une condition
         // modifiée dans HA n'est remplacée que si elle est l'une des nôtres (comportement par défaut).
-        const config = mergeConfig(step.current?.config, built, step.schedule.presenceEntities === null ? true : undefined);
+        const config = mergeConfig(file, built, step.schedule.presenceEntities === null ? true : undefined);
         const warning = await saveAutomation(this.hass, config, () => this.hass);
         if (warning) warnings.push(warning);
         if (step.dropped || losesTouches(items[i].config, config)) incomplete++;

@@ -3,6 +3,7 @@
 // nommées. Fonctions de rendu : l'état reste à la section, qui fournit le contexte.
 
 import { html, nothing } from "lit";
+import { guard } from "lit/directives/guard.js";
 import type { DeviceInfo } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import type { StringKey } from "../i18n";
@@ -12,6 +13,7 @@ import { isOff, SETTING_ALIAS, type SimpleSchedule } from "./automations";
 import { MAX_ZONES } from "./clean-section";
 import { choicesOf, SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
 import { entityLabel } from "./entity-controls";
+import { entityName } from "./entity-options";
 import { presenceCandidates, presentNow } from "./presence-rules";
 import { renderChoice } from "./widgets";
 
@@ -42,8 +44,8 @@ export const renderPresenceBasis = (ctx: ScheduleEditorCtx, d: SimpleSchedule) =
     </div>`;
   }
   const present = presentNow(hass, chosen);
-  const candidates = presenceCandidates(hass).filter((c) => !chosen.includes(c.id));
-  const nameOf = (id: string) => String(hass.states[id]?.attributes.friendly_name ?? id);
+  const known = presenceCandidates(hass);
+  const candidates = known.filter((c) => !chosen.includes(c.id));
   return html`<div class="presence">
     <div class="hint">${ctx.t(chosen.length ? "presence_basis_entities" : "presence_basis_zone")}</div>
     <div class="hint now">${present.length ? ctx.t("presence_now_present", { names: present.join(", ") }) : ctx.t("presence_now_empty")}</div>
@@ -51,11 +53,11 @@ export const renderPresenceBasis = (ctx: ScheduleEditorCtx, d: SimpleSchedule) =
       ? html`<div class="chips">
           ${chosen.map(
             (id) => html`<span class="chip">
-              ${nameOf(id)}
+              ${entityName(hass, id)}
               <button
                 class="icon-button"
                 title=${ctx.t("delete")}
-                aria-label=${ctx.t("label_value", { label: ctx.t("delete"), value: nameOf(id) })}
+                aria-label=${ctx.t("label_value", { label: ctx.t("delete"), value: entityName(hass, id) })}
                 @click=${() => ctx.patch({ presenceEntities: chosen.filter((e) => e !== id) })}
               >
                 ${icon(mdiClose, 16)}
@@ -74,7 +76,7 @@ export const renderPresenceBasis = (ctx: ScheduleEditorCtx, d: SimpleSchedule) =
           }}
         >
           <option value="" selected>${ctx.t(chosen.length ? "presence_add" : "presence_choose")}</option>
-          ${candidates.map((c) => html`<option value=${c.id}>${c.name} (${c.id})</option>`)}
+          ${guard([known, chosen], () => candidates.map((c) => html`<option value=${c.id}>${c.name} (${c.id})</option>`))}
         </select>`
       : nothing}
   </div>`;

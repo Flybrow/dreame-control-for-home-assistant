@@ -32,7 +32,6 @@ from homeassistant.config_entries import (
     OptionsFlow,
 )
 
-from . import frontend
 from .dreame import DreameVacuumProtocol, MAP_COLOR_SCHEME_LIST, MAP_ICON_SET_LIST, DEVICE_INFO, VERSION
 from .const import (
     DOMAIN,
@@ -50,7 +49,6 @@ from .const import (
     CONF_LOW_RESOLUTION,
     CONF_SQUARE,
     CONF_VERSION,
-    CONF_DVC_KEY,
     MAP_OBJECTS,
     NOTIFICATION,
 )
@@ -90,24 +88,13 @@ class DreameVacuumOptionsFlowHandler(OptionsFlow):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Manage Dreame Vacuum options."""
-        errors = {}
-        dvc = frontend is not None or bool(self._config_entry.options.get(CONF_DVC_KEY))
         if user_input is not None:
-            if dvc:
-                key = (user_input.get(CONF_DVC_KEY) or "").strip().lower()
-                user_input[CONF_DVC_KEY] = key
-                if key and not re.fullmatch(
-                    r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", key
-                ):
-                    errors["base"] = "invalid_key"
-
             if CONF_COLOR_SCHEME in user_input:
                 user_input[CONF_COLOR_SCHEME] = COLOR_SCHEME_KEYS[user_input[CONF_COLOR_SCHEME]]
             if CONF_ICON_SET in user_input:
                 user_input[CONF_ICON_SET] = ICON_SET_KEYS[user_input[CONF_ICON_SET]]
 
-            if not errors:
-                return self.async_create_entry(title="", data={**self._config_entry.options, **user_input})
+            return self.async_create_entry(title="", data={**self._config_entry.options, **user_input})
 
         notify = self._config_entry.options[CONF_NOTIFY]
         if isinstance(notify, bool):
@@ -121,19 +108,6 @@ class DreameVacuumOptionsFlowHandler(OptionsFlow):
                 vol.Required(CONF_NOTIFY, default=notify): SelectSelector(SelectSelectorConfig(options=NOTIFICATION, multiple=True, translation_key='notifications')),
             }
         )
-        if dvc:
-            data_schema = data_schema.extend(
-                {
-                    vol.Optional(
-                        CONF_DVC_KEY,
-                        default=(
-                            user_input.get(CONF_DVC_KEY, "")
-                            if user_input
-                            else self._config_entry.options.get(CONF_DVC_KEY, "")
-                        ),
-                    ): str,
-                }
-            )
         if self._config_entry.data[CONF_USERNAME]:
             data_schema = data_schema.extend(
                 {
@@ -173,7 +147,6 @@ class DreameVacuumOptionsFlowHandler(OptionsFlow):
         return self.async_show_form(
             step_id="init",
             data_schema=data_schema,
-            errors=errors,
         )
 
 
@@ -331,7 +304,7 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
                         reload_on_update=not (configured and configured.update_listeners),
                     )
 
-                self.load_devices()
+                await self.hass.async_add_executor_job(self.load_devices)
                 if self.model in self.models:
                     if self.name is None:
                         self.name = self.model
@@ -604,7 +577,7 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
 
         if user_input is None:
             if not self.devices:
-                self.load_devices()
+                await self.hass.async_add_executor_job(self.load_devices)
                 supported_devices, self.unsupported_devices = await self.hass.async_add_executor_job(
                     self.protocol.cloud.get_supported_devices, self.models, self.host, self.mac, self.device_id
                 )
@@ -658,11 +631,25 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
                 CONF_SQUARE: user_input.get(CONF_SQUARE),
                 CONF_LOW_RESOLUTION: user_input.get(CONF_LOW_RESOLUTION),
                 CONF_PREFER_CLOUD: self.prefer_cloud,
+                CONF_VERSION: VERSION,
             }
 
-            if frontend is None:
-                return await self.async_step_dvc({})
-            return await self.async_step_dvc()
+            return self.async_create_entry(
+                title=self.name,
+                data={
+                    CONF_NAME: self.name,
+                    CONF_HOST: self.host,
+                    CONF_TOKEN: self.token,
+                    CONF_USERNAME: self.username,
+                    CONF_PASSWORD: self.password,
+                    CONF_COUNTRY: self.country,
+                    CONF_MAC: self.mac,
+                    CONF_DID: self.device_id,
+                    CONF_AUTH_KEY: self.protocol.cloud.auth_key if self.protocol and self.protocol.cloud else None,
+                    CONF_ACCOUNT_TYPE: self.account_type,
+                },
+                options=self.options,
+            )
 
         data_schema = vol.Schema(
             {
@@ -671,7 +658,7 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
             }
         )
 
-        self.load_devices()
+        await self.hass.async_add_executor_job(self.load_devices)
         hidden_map_objects = []
         if self.models[self.model] == 1:
             default_color_scheme = "mijia_light"
@@ -702,43 +689,6 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
             )
 
         return self.async_show_form(step_id="options", data_schema=data_schema, errors={})
-
-    async def async_step_dvc(self, user_input: dict[str, Any] | None = None) -> FlowResult:
-        if user_input is not None:
-            key = (user_input.get(CONF_DVC_KEY) or "").strip().lower()
-            errors = {}
-
-            if key and not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", key):
-                errors["base"] = "invalid_key"
-
-            if errors:
-                return self.async_show_form(
-                    step_id="dvc",
-                    data_schema=vol.Schema({vol.Optional(CONF_DVC_KEY, default=key): str}),
-                    errors=errors,
-                )
-
-            self.options = self.options | {CONF_DVC_KEY: key, CONF_VERSION: VERSION}
-
-            return self.async_create_entry(
-                title=self.name,
-                data={
-                    CONF_NAME: self.name,
-                    CONF_HOST: self.host,
-                    CONF_TOKEN: self.token,
-                    CONF_USERNAME: self.username,
-                    CONF_PASSWORD: self.password,
-                    CONF_COUNTRY: self.country,
-                    CONF_MAC: self.mac,
-                    CONF_DID: self.device_id,
-                    CONF_AUTH_KEY: self.protocol.cloud.auth_key if self.protocol and self.protocol.cloud else None,
-                    CONF_ACCOUNT_TYPE: self.account_type,
-                },
-                options=self.options,
-            )
-
-        # Carte payante non reprise : pas de formulaire de clé.
-        return await self.async_step_dvc({})
 
     def extract_info(self, device_info: dict[str, Any]) -> None:
         """Extract the device info."""
@@ -777,14 +727,15 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
 
     def load_devices(self):
         if self.models is None:
-            self.models = {}
+            models = {}
             device_info = json.loads(zlib.decompress(base64.b64decode(DEVICE_INFO), zlib.MAX_WBITS | 32))
             for k in device_info[3]:
                 info = device_info[0][device_info[3][k]]
                 if info:
-                    self.models[
+                    models[
                         f"{"xiaomi" if info[0] == 1 else ACCOUNT_TYPE_MOVA if info[0] == 2 else ACCOUNT_TYPE_TROUVER if info[0] == 3 else ACCOUNT_TYPE_DREAME}.vacuum.{k}"
                     ] = info[1]
+            self.models = models
 
     @property
     def login_schema(self):

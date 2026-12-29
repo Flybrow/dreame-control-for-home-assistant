@@ -14,11 +14,9 @@ import json
 import math
 import time
 from collections.abc import Callable
-from types import SimpleNamespace
 from typing import Any
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later
 
 from ..const import (
@@ -27,7 +25,6 @@ from ..const import (
     CONF_ICON_SET,
     CONF_LOW_RESOLUTION,
     CONF_SQUARE,
-    DOMAIN,
     LOGGER,
 )
 from ..dreame.map import DreameVacuumMapRenderer
@@ -50,24 +47,14 @@ class RenderFailed(Exception):
     """Le moteur de rendu a échoué (il l'a journalisé et renvoyé son image précédente)."""
 
 
-def map_camera(hass: HomeAssistant, device) -> Any:
-    """Entité caméra de la carte en direct (celle des notifications), sinon NoMapCamera."""
-    entity_id = er.async_get(hass).async_get_entity_id("camera", DOMAIN, f"{device.mac}_map_map")
-    component = hass.data.get("camera")
-    camera = component.get_entity(entity_id) if entity_id and component else None
-    if camera is None:
-        raise NoMapCamera
-    return camera
-
-
 def hidden_by_user(options: dict) -> list[str]:
     """Robot ou trajet masqués dans les options : l'interface ne les dessine pas non plus."""
     hidden = options.get(CONF_HIDDEN_MAP_OBJECTS) or []
     return [key for key in HIDDEN_BY_INTERFACE if key in hidden]
 
 
-def native_renderer(options: dict, device, camera) -> DreameVacuumMapRenderer:
-    """Moteur de rendu réglé comme celui de la caméra, robot et trajet en moins."""
+def native_renderer(options: dict, device, labels: dict[str, Any]) -> DreameVacuumMapRenderer:
+    """Moteur de rendu réglé comme celui de la caméra (`labels` : ses textes), robot et trajet en moins."""
     hidden = list(options.get(CONF_HIDDEN_MAP_OBJECTS) or [])
     hidden += [key for key in HIDDEN_BY_INTERFACE if key not in hidden]
     return DreameVacuumMapRenderer(
@@ -77,9 +64,7 @@ def native_renderer(options: dict, device, camera) -> DreameVacuumMapRenderer:
         device.capability.robot_type,
         options.get(CONF_LOW_RESOLUTION, False),
         options.get(CONF_SQUARE, False),
-        segment_names=camera._segment_names,
-        locale=camera._locale,
-        imperial=camera._imperial,
+        **labels,
     )
 
 
@@ -88,14 +73,13 @@ def async_subscribe_native(
     hass: HomeAssistant, entry_id: str, coordinator, options: dict, send: Send
 ) -> CALLBACK_TYPE:
     """Abonne un client à la carte native ; NoMapCamera si l'appareil n'en a pas."""
-    camera = map_camera(hass, coordinator.device)
+    if coordinator.live_map is None:
+        raise NoMapCamera
 
     def factory(on_empty: Callable) -> NativeStream:
         # Noms traduits lus ici (boucle d'événements) ; moteur créé au premier rendu, dans
         # l'exécuteur (il décode ses icônes).
-        labels = SimpleNamespace(
-            _segment_names=camera._segment_names, _locale=camera._locale, _imperial=camera._imperial
-        )
+        labels = coordinator.live_map.labels
         device = coordinator.device
         return NativeStream(
             hass, coordinator, lambda: native_renderer(options, device, labels), hidden_by_user(options), on_empty
@@ -126,7 +110,7 @@ class NativeStream(MapStream):
         hidden: list[str],
         on_empty: Callable,
     ) -> None:
-        super().__init__(hass, coordinator, 0, 0, on_empty)
+        super().__init__(hass, coordinator, 0, on_empty)
         self._make_renderer = make_renderer
         self._renderer: DreameVacuumMapRenderer | None = None
         self._hidden = hidden

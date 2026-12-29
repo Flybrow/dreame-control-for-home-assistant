@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .tools import WORK, edit, regex_sub, replace_once
+from .tools import WORK, edit, replace_once
 
 
 def patch_coordinator() -> None:
@@ -45,9 +45,7 @@ def patch_coordinator() -> None:
             "                return\n"
             "            self._completion_announced = completed\n"
             "            if completed:\n"
-            "                from homeassistant.util import dt as dt_util\n"
-            "\n"
-            "                from .control.task_summary import finished_line, is_false_start\n"
+            "                from .control.task_summary import finished_line, is_false_start  # .control imports this module\n"
             "\n"
             "                job = self._device.status.job or {}\n"
             "                area, minutes = job.get(\"cleaned_area\"), job.get(\"cleaning_time\")\n"
@@ -108,12 +106,11 @@ def patch_coordinator() -> None:
             "            self._entry.async_start_reauth(self.hass)  # Once: ignored while it is in progress\n",
             "coordinator.py",
         )
-        # Publicité de la Dreame Vacuum Card (non reprise) : bloc retiré, lien compris.
-        t = regex_sub(
+        t = replace_once(
             t,
-            r"\n            # Version check to ensure each user only sees dvc notification once\n"
-            r"            if \(\n                frontend is not None\n.*?notification_id=f\"\{DOMAIN\}_dvc\",\n                \)\n",
-            "\n",
+            "from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed\n",
+            "from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed\n"
+            "from homeassistant.util import dt as dt_util\n",
             "coordinator.py",
         )
         return t

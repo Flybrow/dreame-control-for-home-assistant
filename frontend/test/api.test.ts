@@ -1,7 +1,7 @@
 // Fonctions d'accès partagées : noms de pièces selon l'étage, messages d'erreur.
 
 import { beforeAll, describe, expect, it } from "vitest";
-import { type DeviceInfo, devicesStale, errorText, forgetWearThreshold, isDisplayedFloorSelected, keepStarting, roomNamesFor, wearThreshold } from "../src/api";
+import { type DeviceInfo, devicesStale, errorText, isDisplayedFloorSelected, keepStarting, roomNamesFor } from "../src/api";
 import type { HassEntity, HomeAssistant } from "../src/ha-types";
 import { fr } from "../src/i18n/fr";
 import { loadLanguage } from "../src/i18n";
@@ -76,38 +76,6 @@ describe("errorText", () => {
 
   it("liste des versions changée : message traduit", () => {
     expect(errorText({ code: "recovery_changed", message: "Recovery list changed" }, hass)).not.toBe("Recovery list changed");
-  });
-});
-
-describe("wearThreshold", () => {
-  const admin = (callWS: (msg: unknown) => Promise<unknown>) =>
-    ({ user: { is_admin: true }, callWS } as unknown as HomeAssistant);
-
-  it("une erreur passagère n'est pas mise en cache", async () => {
-    let calls = 0;
-    const hass = admin(async () => {
-      calls++;
-      if (calls === 1) throw new Error("connexion perdue");
-      return { settings: { consumable_threshold: 25 } };
-    });
-    expect(await wearThreshold(hass, "e1")).toBeUndefined();
-    expect(await wearThreshold(hass, "e1")).toBe(25);
-    expect(calls).toBe(2);
-  });
-
-  it("valeur mise en cache, relue après forgetWearThreshold", async () => {
-    let value = 15;
-    let calls = 0;
-    const hass = admin(async () => {
-      calls++;
-      return { settings: { consumable_threshold: value } };
-    });
-    expect(await wearThreshold(hass, "e2")).toBe(15);
-    value = 30;
-    expect(await wearThreshold(hass, "e2")).toBe(15);
-    forgetWearThreshold("e2");
-    expect(await wearThreshold(hass, "e2")).toBe(30);
-    expect(calls).toBe(2);
   });
 });
 

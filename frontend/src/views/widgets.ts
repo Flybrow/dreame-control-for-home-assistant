@@ -25,7 +25,7 @@ export const renderRoomButtons = (
   </div>`;
 };
 
-export interface ChoiceOption<T> {
+interface ChoiceOption<T> {
   value: T;
   label: string;
 }

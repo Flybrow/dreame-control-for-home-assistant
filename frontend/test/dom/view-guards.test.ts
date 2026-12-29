@@ -24,7 +24,7 @@ const RAW = {
 const robot = (entry: string, capabilities: Record<string, unknown> = {}) =>
   fakeDevice({ vacuum: { vacuum: `vacuum.${entry}` }, camera: { map_map: `camera.${entry}_map` } }, { entry_id: entry, capabilities } as never);
 
-const mount = async (opts: { state?: string; admin?: boolean; wifi?: boolean } = {}) => {
+const mount = async (opts: { state?: string; admin?: boolean; wifi?: boolean; tabs?: string[] } = {}) => {
   const fake = fakeHass({
     states: [
       ...["e1", "e2"].map((e) => entity(`vacuum.${e}`, opts.state ?? "docked", { started: false })),
@@ -33,7 +33,7 @@ const mount = async (opts: { state?: string; admin?: boolean; wifi?: boolean } =
     admin: opts.admin,
   });
   const el = document.createElement("dc-vacuum-view") as DcVacuumView;
-  Object.assign(el, { hass: fake.hass, device: robot("e1", { wifi_map: !!opts.wifi, ai_detection: true }), tabs: ["clean", "history"] });
+  Object.assign(el, { hass: fake.hass, device: robot("e1", { wifi_map: !!opts.wifi, ai_detection: true }), tabs: opts.tabs ?? ["clean", "history"] });
   document.body.append(el);
   await settle(el);
   return { el, ...fake };
@@ -166,6 +166,18 @@ describe("appui long sur la carte", () => {
     await settle(el, 12);
     expect(tabs(el)[0].getAttribute("aria-selected")).toBe("true");
     expect([...section(el).mapState().selected]).toEqual([1]);
+  });
+
+  it.each([
+    ["administrateur", true, ["clean", "edit"], true],
+    ["autre utilisateur", false, ["clean", "edit"], false],
+    ["autre utilisateur, carte limitée à l'Édition", false, ["edit"], false],
+  ])("%s : « Réglages » de la pièce proposés seulement si l'onglet Édition lui est ouvert", async (_who, admin, onlyTabs, shown) => {
+    const mounted = await mount({ admin, tabs: onlyTabs });
+    await sendMap(mounted);
+    const labels = (await hold(mounted.el)).map((b) => b.textContent!.trim());
+    expect(labels).toContain(fr("clean_this_room"));
+    expect(labels.includes(fr("room_menu_settings"))).toBe(shown);
   });
 
   it.each([

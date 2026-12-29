@@ -3,7 +3,8 @@
 // clés inconnues tombent dans « Autres » (nouveaux modèles compris).
 
 import { html, nothing } from "lit";
-import { customElement, state } from "lit/decorators.js";
+import { state } from "lit/decorators.js";
+import { customElement } from "../custom-element";
 import { isAdmin } from "../api";
 import type { StringKey } from "../i18n";
 import { entityLabel, isUsable, renderEntityControl } from "./entity-controls";

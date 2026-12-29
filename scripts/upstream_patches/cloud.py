@@ -1,4 +1,4 @@
-"""Protocole cloud amont : serveur MQTT de Dreame, délais, chaînes en clair."""
+"""Protocole cloud amont : serveur MQTT de Dreame, chiffrement, délais, chaînes en clair."""
 
 from __future__ import annotations
 
@@ -54,15 +54,16 @@ def check_broker_name(t: str) -> str:
 
 
 def broker_address(t: str) -> str:
-    """Adresse du serveur MQTT (v2.0.5) : l'amont la demande au DNS HTTP qu'utilise l'appli
-    Dreamehome (Dreame peut ainsi déplacer son serveur), puis la garde. Deux compléments :
-    - une adresse locale donnée par le DNS du réseau (cloud local, réécriture Pi-hole ou
-      AdGuard, VPN) reste prioritaire, l'amont la contournait (Tasshack/dreame-vacuum#2027).
-      Elle peut porter sur ce nouveau nom ou sur celui que donne le cloud, le seul utilisé
-      jusqu'à la v2.0.3 ;
-    - adresse qui ne répond plus (serveur déplacé) : le DNS du réseau prend le relais, au lieu
-      de tentatives sans fin sur la même adresse jusqu'au rechargement de l'intégration.
-    L'identité du serveur ne dépend pas de l'adresse : son certificat est toujours vérifié."""
+    """Adresse du serveur MQTT : celle que donne le DNS du système.
+
+    L'amont (v2.0.5) la demandait d'abord à un service extérieur, le DNS HTTP d'Alibaba, avec un
+    compte et un secret écrits en dur : l'adresse IP du logement partait chez un tiers, le DNS du
+    réseau (cloud local, réécriture Pi-hole ou AdGuard) était contourné (Tasshack/dreame-vacuum#2027),
+    et l'adresse reçue restait la même après un déplacement du serveur.
+
+    Le nom est celui qu'utilise l'appli ; si le réseau donne une adresse locale à celui qu'annonce le
+    cloud, le seul utilisé jusqu'à la v2.0.3 (cloud local), c'est lui qui sert."""
+    where = "protocol.py"
     t = replace_once(
         t,
         "from .types import RestartableTimer\n",
@@ -81,60 +82,146 @@ def broker_address(t: str) -> str:
         "    return bool(found) and not any(\n"
         "        address.is_global or any(address in network for network in RELAYED) for address in found\n"
         "    )\n\n",
-        "protocol.py",
+        where,
     )
-    t = replace_once(t, "import hashlib\n", "import hashlib\nimport ipaddress\n", "protocol.py")
-    t = replace_once(
-        t,
-        '                            host_name = f"{self._strings[91]}{self._region or self._country}{self._strings[0]}"\n',
-        '                            host_name = f"{self._strings[91]}{self._region or self._country}{self._strings[0]}"\n'
+    t = replace_once(t, "import hashlib\n", "import hashlib\nimport ipaddress\n", where)
+    lookup = re.compile(
+        r"                            resolved_ip = None\n"
+        r"                            s = self\._strings\n"
+        r"                            try:\n"
+        r"                                response = requests\.get\(\n"
+        r'                                    f"https://\{s\[92\]\}\{s\[95\]\}",\n'
+        r"(?:                                .*\n)+"
+        r"                            except Exception:\n"
+        r"                                pass\n"
+        r"                            self\._client\._resolved_ip = resolved_ip\n"
+    )
+    t, count = lookup.subn(
         "                            if _set_by_local_dns(host[0]):\n"
         "                                host_name = host[0]\n",
-        "protocol.py",
+        t,
     )
+    if count != 1:
+        fail(f"recherche de l'adresse du serveur MQTT introuvable dans {where}")
+    return replace_once(
+        t, '                getattr(self, "_resolved_ip", None) or self._host,\n', "                self._host,\n", where
+    )
+
+
+def broker_only_through_tls(t: str) -> str:
+    """Serveur MQTT : le jeton du compte ne part que par notre connexion chiffrée.
+
+    Elle est ouverte par une méthode privée de paho-mqtt que l'amont remplace : renommée dans une
+    version suivante, la connexion partirait en clair, sans erreur. paho appelle `on_socket_open`
+    (interface publique) juste avant d'envoyer les identifiants : tout autre transport y est refusé."""
+    where = "protocol.py"
     t = replace_once(
         t,
-        "                                response = requests.get(\n"
-        '                                    f"https://{s[92]}{s[95]}",\n',
-        "                                response = not _set_by_local_dns(host_name) and requests.get(\n"
-        '                                    f"https://{s[92]}{s[95]}",\n',
-        "protocol.py",
-    )
-    t = replace_once(
-        t,
-        "                                if response.status_code == 200:\n"
-        "                                    for answer in reversed(response.json().get(s[102], [])):\n",
-        "                                if response and response.status_code == 200:\n"
-        "                                    for answer in reversed(response.json().get(s[102], [])):\n",
-        "protocol.py",
+        "    @staticmethod\n    def _on_client_connect(client, self, flags, rc):\n",
+        "    @staticmethod\n"
+        "    def _on_client_socket_open(client, self, sock):\n"
+        '        """Appelé avant l\'envoi des identifiants : uniquement à travers TLS."""\n'
+        "        if not isinstance(sock, DreameVacuumDreameHomeCloudProtocol.DreameTLSSocket):\n"
+        '            raise ConnectionError("Device client: refusing to send credentials without TLS")\n'
+        "\n"
+        "    @staticmethod\n    def _on_client_connect(client, self, flags, rc):\n",
+        where,
     )
     return replace_once(
         t,
-        "            return DreameVacuumDreameHomeCloudProtocol.DreameTLSSocket(\n"
-        '                getattr(self, "_resolved_ip", None) or self._host,\n'
-        "                int(self._port),\n"
-        "                self._host,\n"
-        '                getattr(self, "_connect_timeout", 15) or 15,\n'
+        "                            self._client.on_connect = DreameVacuumDreameHomeCloudProtocol._on_client_connect\n",
+        "                            self._client.on_socket_open = (\n"
+        "                                DreameVacuumDreameHomeCloudProtocol._on_client_socket_open\n"
+        "                            )\n"
+        "                            self._client.on_connect = DreameVacuumDreameHomeCloudProtocol._on_client_connect\n",
+        where,
+    )
+
+
+def left_without_waiting(t: str) -> str:
+    """Serveur MQTT quitté sans attendre une connexion en cours. S'il ne répondait pas, le déchargement
+    de l'intégration et l'arrêt de Home Assistant étaient bloqués jusqu'à la fin des délais (40 s). Une
+    connexion qui aboutit après coup est refermée."""
+    where = "protocol.py"
+    t = replace_once(
+        t,
+        "    class DreameClient(Client):\n"
+        "        def _create_socket_connection(self):\n"
+        "            return DreameVacuumDreameHomeCloudProtocol.DreameTLSSocket(\n",
+        "    class DreameClient(Client):\n"
+        "        closing = False\n"
+        "\n"
+        "        def close(self):\n"
+        '            """Leave the server; a connection in progress is not waited for."""\n'
+        "            self.closing = True\n"
+        "            self.disconnect()\n"
+        "            stop = Thread(target=self.loop_stop, daemon=True)\n"
+        "            stop.start()\n"
+        "            stop.join(2)\n"
+        "\n"
+        "        def _create_socket_connection(self):\n"
+        "            sock = DreameVacuumDreameHomeCloudProtocol.DreameTLSSocket(\n",
+        where,
+    )
+    t = replace_once(
+        t,
         "                self._userdata._strings,\n"
         "                private_ca=True,\n"
         "            ).connect()\n",
-        "            def connect(address):\n"
-        "                return DreameVacuumDreameHomeCloudProtocol.DreameTLSSocket(\n"
-        "                    address,\n"
-        "                    int(self._port),\n"
-        "                    self._host,\n"
-        '                    getattr(self, "_connect_timeout", 15) or 15,\n'
-        "                    self._userdata._strings,\n"
-        "                    private_ca=True,\n"
-        "                ).connect()\n"
-        "\n"
-        '            resolved = getattr(self, "_resolved_ip", None)\n'
-        "            if resolved:\n"
-        "                try:\n"
-        "                    return connect(resolved)\n"
-        "                except OSError as ex:\n"
-        '                    _LOGGER.debug("Device client: no answer from %s (%s), using the system DNS", resolved, ex)\n'
-        "            return connect(self._host)\n",
+        "                self._userdata._strings,\n"
+        "                private_ca=True,\n"
+        "            ).connect()\n"
+        "            if self.closing:\n"
+        "                sock.close()\n"
+        '                raise ConnectionError("disconnected meanwhile")\n'
+        "            return sock\n",
+        where,
+    )
+    t = replace_once(
+        t,
+        "        if self._client is not None:\n"
+        "            self._client.disconnect()\n"
+        "            self._client.loop_stop()\n"
+        "            self._client = None\n"
+        "            self._client_connected = False\n",
+        "        client, self._client = self._client, None\n"
+        "        if client is not None:\n"
+        "            client.close()\n"
+        "            self._client_connected = False\n",
+        where,
+    )
+    return replace_once(
+        t,
+        '                            _LOGGER.error("Connecting to the device client failed: %s", ex)\n',
+        "                            ## Not an error when the robot was left meanwhile\n"
+        "                            level = logging.ERROR if self._logged_in else logging.DEBUG\n"
+        '                            _LOGGER.log(level, "Connecting to the device client failed: %s", ex)\n',
+        where,
+    )
+
+
+def no_sha1(t: str) -> str:
+    """Signature du serveur en SHA-1 (TLS 1.2) : refusée, comme dans les navigateurs."""
+    where = "protocol.py"
+    t = replace_once(
+        t, "                elif scheme in (0x0201, 0x0401, 0x0501, 0x0601):\n",
+        "                elif scheme in (0x0401, 0x0501, 0x0601):\n", where,
+    )
+    return replace_once(
+        t, "h = {2: hashes.SHA1, 4: hashes.SHA256, 5: hashes.SHA384, 6: hashes.SHA512}[scheme >> 8]()",
+        "h = {4: hashes.SHA256, 5: hashes.SHA384, 6: hashes.SHA512}[scheme >> 8]()", where,
+    )
+
+
+def private_authority(t: str) -> str:
+    """L'autorité embarquée se présente comme celle de GlobalSign : dire ce qu'elle est."""
+    return replace_once(
+        t,
+        'DREAME_CLIENT_ROOT_CA: Final = b"""-----BEGIN CERTIFICATE-----\n',
+        "# Autorité privée des serveurs MQTT de Dreame, celle que contient l'appli. Autosignée (1969-2969) :\n"
+        "# malgré son nom, ce n'est pas celle de GlobalSign. Elle ne sert que pour ces serveurs, dont le\n"
+        "# certificat doit en plus porter le nom (_private_ca_names_server).\n"
+        'DREAME_CLIENT_ROOT_CA: Final = b"""-----BEGIN CERTIFICATE-----\n',
         "protocol.py",
     )
 
@@ -301,6 +388,13 @@ def plain_strings(t: str) -> str:
     strings = json.loads(zlib.decompress(base64.b64decode(blob), zlib.MAX_WBITS | 32))
     if not isinstance(strings, list) or not all(isinstance(s, str) for s in strings):
         fail("DREAME_STRINGS : liste de textes attendue")
+    # Les dernières ne servaient qu'à la recherche de l'adresse du serveur MQTT (broker_address) :
+    # le service interrogé, le compte et le secret de l'appli.
+    cut = strings.index("223.6.6.6")
+    still_used = sorted({int(n) for n in re.findall(r"\b(?:s|_?strings)\[(\d+)\]", t) if int(n) >= cut})
+    if still_used:
+        fail(f"DREAME_STRINGS : textes {still_used} encore utilisés")
+    strings = strings[:cut]
     plain = (
         "\n# Chaînes du protocole cloud (adresses, identifiants client de l'appli, en-têtes), en clair.\n"
         "DREAME_STRINGS: Final = (\n" + "".join(f"    {s!r},\n" for s in strings) + ")\n"
@@ -314,10 +408,17 @@ def plain_strings(t: str) -> str:
     )
 
 
+def language_of_the_system(t: str) -> str:
+    """Langue donnée au compte Xiaomi : même valeur, sans la fonction que Python 3.15 retire."""
+    return replace_once(t, "locale.getdefaultlocale()[0]", "locale.getlocale()[0]", "dreame/protocol.py")
+
+
 def patch_protocol() -> None:
     def fn(t: str) -> str:
         for change in (
-            check_broker_name, broker_address, handshake_limits, captcha_timeout, xiaomi_outage, plain_strings,
+            private_authority, check_broker_name, no_sha1, broker_address, broker_only_through_tls,
+            left_without_waiting, handshake_limits, captcha_timeout, xiaomi_outage, plain_strings,
+            language_of_the_system,
         ):
             t = change(t)
         return t

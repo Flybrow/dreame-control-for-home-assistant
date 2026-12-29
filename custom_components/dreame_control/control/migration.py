@@ -33,8 +33,6 @@ STORAGE_VERSION = 1
 DATA_RUNNING = f"{DOMAIN}_migration_running"
 # Entité que l'utilisateur utilisait : activée, ou désactivée seulement avec Dreame Vacuum.
 WAS_ENABLED = (None, er.RegistryEntryDisabler.CONFIG_ENTRY, er.RegistryEntryDisabler.DEVICE)
-# Alias « nom calculé » du registre HA (None une fois enregistré en JSON).
-_COMPUTED_NAME = getattr(er, "COMPUTED_NAME", None)
 
 
 def register(hass: HomeAssistant) -> None:
@@ -75,7 +73,7 @@ def _plan(hass: HomeAssistant, entry_id: str) -> dict[str, Any]:
     }
     new = {(e.domain, _key(e.unique_id, mac, DOMAIN)): e for e in er.async_entries_for_config_entry(registry, entry_id)}
     renames = [
-        {"key": f"{key[0]}.{key[1]}", "from": new[key].entity_id, "to": old[key].entity_id}
+        {"from": new[key].entity_id, "to": old[key].entity_id}
         for key in sorted(set(old) & set(new))
         if new[key].entity_id != old[key].entity_id
     ]
@@ -114,8 +112,9 @@ def _customizations(hass: HomeAssistant, plan: dict[str, Any]) -> dict[str, Any]
                 # l'intégration) et catégories.
                 "device_class": old.device_class,
                 "categories": dict(old.categories),
-                # Alias vocaux et options (exposition à Assist, unités, précision…).
-                "aliases": [None if a is _COMPUTED_NAME else a for a in old.aliases],
+                # Alias vocaux (None : le nom de l'entité) et options (exposition à Assist, unités,
+                # précision…).
+                "aliases": [None if a is er.COMPUTED_NAME else a for a in old.aliases],
                 "options": {domain: dict(values) for domain, values in old.options.items()},
             }
     source_devices = dr.async_entries_for_config_entry(devices, plan["source_entry_id"])
@@ -134,9 +133,14 @@ def _customizations(hass: HomeAssistant, plan: dict[str, Any]) -> dict[str, Any]
 def _changes(custom: dict[str, Any]) -> dict[str, Any]:
     """Valeurs renseignées seulement, dans les types attendus par les registres.
 
-    Les options d'entité ne passent pas par là (mise à jour à part, domaine par domaine).
+    Les options d'entité ne passent pas par là (mise à jour à part, domaine par domaine). Alias
+    vides gardés : l'utilisateur a retiré le nom que Home Assistant met d'office.
     """
-    changes = {k: v for k, v in custom.items() if v not in (None, [], {}) and k not in ("options", "enabled")}
+    changes = {
+        k: v
+        for k, v in custom.items()
+        if k not in ("options", "enabled") and (v not in (None, [], {}) or (k == "aliases" and v is not None))
+    }
     if "labels" in changes:
         changes["labels"] = set(changes["labels"])
     if "hidden_by" in changes:
@@ -144,23 +148,31 @@ def _changes(custom: dict[str, Any]) -> dict[str, Any]:
     if "disabled_by" in changes:
         changes["disabled_by"] = er.RegistryEntryDisabler(changes["disabled_by"])
     if "aliases" in changes:
-        # None = alias « nom calculé » (rétabli seulement si cette version de HA le connaît).
-        changes["aliases"] = [
-            _COMPUTED_NAME if alias is None else alias
-            for alias in changes["aliases"]
-            if alias is not None or _COMPUTED_NAME is not None
-        ]
+        changes["aliases"] = [er.COMPUTED_NAME if alias is None else alias for alias in changes["aliases"]]
     return changes
 
 
+def _set_area(hass: HomeAssistant, entity_id: str, area_id: str) -> None:
+    """Pièce choisie pour une entité. Sans nom à elle (l'aspirateur), l'entité représente son
+    appareil et Home Assistant la refuse : la pièce va à l'appareil, s'il n'en a pas déjà une."""
+    registry, devices = er.async_get(hass), dr.async_get(hass)
+    entry = registry.async_get(entity_id)
+    device = devices.async_get(entry.device_id) if entry.device_id else None
+    if device is None or er.async_get_unprefixed_name(hass, entry):
+        registry.async_update_entity(entity_id, area_id=area_id)
+    elif device.area_id is None:
+        devices.async_update_device(device.id, area_id=area_id)
+
+
 def _apply(hass: HomeAssistant, entry_id: str, pending: dict[str, Any]) -> tuple[list[str], list[dict[str, str]]]:
-    """Renommages et personnalisations ; à la reprise, un renommage déjà fait n'est pas
+    """Renommages puis personnalisations ; à la reprise, un renommage déjà fait n'est pas
     refait, mais personnalisations et options sont réappliquées (idempotent)."""
     registry = er.async_get(hass)
     devices = dr.async_get(hass)
     done, failed = [], []
     for item in pending["renames"]:
         custom = pending["custom"]["entities"].get(item["to"], {})
+        entity_id = item["from"]
         try:
             current = registry.async_get(item["to"])
             renamed = current is not None and current.config_entry_id == entry_id
@@ -169,17 +181,20 @@ def _apply(hass: HomeAssistant, entry_id: str, pending: dict[str, Any]) -> tuple
             if custom.get("enabled") and target and target.disabled_by is er.RegistryEntryDisabler.INTEGRATION:
                 changes["disabled_by"] = None
             if not renamed:
-                registry.async_update_entity(item["from"], new_entity_id=item["to"], **changes)
-            elif changes:
-                # Reprise : déjà renommée, mais ses personnalisations ou options avaient pu
-                # échouer ; on les réapplique (mêmes valeurs : sans effet si déjà en place).
-                registry.async_update_entity(item["to"], **changes)
+                # Seul d'abord : une personnalisation refusée ne prive pas l'entité de son identifiant.
+                registry.async_update_entity(item["from"], new_entity_id=item["to"])
+            entity_id = item["to"]
+            area_id = changes.pop("area_id", None)
+            if changes:
+                registry.async_update_entity(entity_id, **changes)
+            if area_id:
+                _set_area(hass, entity_id, area_id)
             for domain, options in (custom.get("options") or {}).items():
-                registry.async_update_entity_options(item["to"], domain, options)
-            done.append(item["to"])
+                registry.async_update_entity_options(entity_id, domain, options)
+            done.append(entity_id)
         except Exception as err:  # noqa: BLE001 - on continue et on rend compte
-            LOGGER.warning("Dreame Control : bascule de %s impossible : %s", item["from"], err)
-            failed.append({"entity": item["from"], "error": str(err)})
+            LOGGER.warning("Dreame Control : bascule de %s impossible : %s", entity_id, err)
+            failed.append({"entity": entity_id, "error": str(err)})
 
     if device_custom := pending["custom"]["device"]:
         for device in dr.async_entries_for_config_entry(devices, entry_id):
@@ -259,7 +274,7 @@ async def _run(hass, connection, msg, entry_id: str) -> None:
     if failed:
         # Reprise possible plus tard (après un redémarrage) pour les seules entités restantes.
         left = {f["entity"] for f in failed}
-        pending["renames"] = [r for r in pending["renames"] if r["from"] in left]
+        pending["renames"] = [r for r in pending["renames"] if left & {r["from"], r["to"]}]
         await store.async_save(pending)
     else:
         await store.async_remove()

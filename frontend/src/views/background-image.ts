@@ -3,7 +3,7 @@
 // accepté par l'intégration image_upload de Home Assistant.
 
 /** Plus grand côté gardé (px) : assez fin pour un plan, léger à charger sur une tablette. */
-export const MAX_SIDE = 3000;
+const MAX_SIDE = 3000;
 /** Poids maximal envoyé : image_upload refuse au-delà de 10 Mo (marge pour l'enveloppe). */
 export const MAX_BYTES = 9.5 * 1024 * 1024;
 /** Formats acceptés tels quels par image_upload. */
@@ -17,7 +17,7 @@ export const targetSize = (width: number, height: number, max = MAX_SIDE): [numb
   return [Math.max(1, Math.round(width * k)), Math.max(1, Math.round(height * k))];
 };
 
-export interface PreparedImage {
+interface PreparedImage {
   blob: Blob;
   width: number;
   height: number;

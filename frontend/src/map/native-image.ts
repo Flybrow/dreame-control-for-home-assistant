@@ -133,7 +133,7 @@ export const nativeAllowed = (o: { enabled: boolean; tilted: boolean; preview: b
   o.enabled && !o.tilted && !o.preview && !o.editingZones;
 
 /** Image native reçue du serveur, avec l'identifiant de la carte qu'elle montre. */
-export interface NativeFrame extends NativeImage {
+interface NativeFrame extends NativeImage {
   mapId: number;
 }
 
@@ -207,11 +207,12 @@ export class NativeFeed {
     });
   }
 
-  stop(): void {
+  /** @param lost liaison coupée depuis : abonnement oublié, sans rien envoyer (voir `MapSubscription`). */
+  stop(lost = false): void {
     const unsub = this._unsub;
     this._unsub = undefined;
     this._token = undefined;
-    unsub?.then((fn) => fn()).catch(() => undefined);
+    if (!lost) unsub?.then((fn) => fn()).catch(() => undefined);
   }
 
   /** Oublie l'image (carte native quittée, autre robot). */
@@ -310,7 +311,7 @@ export class NativeImageLoader {
 }
 
 /** Image native posée sur le plateau (adresse et matrice de calage). */
-export interface PlacedNative {
+interface PlacedNative {
   src: string;
   transform: string;
 }

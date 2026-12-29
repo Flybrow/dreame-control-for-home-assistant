@@ -4,6 +4,7 @@ Seul le transport est remplacé (`Transport`, qui répond de mémoire). L'intég
 être mise en place comme dans Home Assistant : `__init__.py`, les plateformes, `control/`."""
 
 import json
+import threading
 import time
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -237,3 +238,10 @@ async def started(hass, **options):
     await async_setup_component(hass, DOMAIN, {})
     await hass.async_block_till_done()
     return entry
+
+
+async def last_redraw(hass):
+    """Carte redessinée 0,2 s après un ordre : ce minuteur finit seul, parfois après le déchargement."""
+    for timer in threading.enumerate():
+        if getattr(getattr(timer, "function", None), "__name__", "") == "_refresh_map":
+            await hass.async_add_executor_job(timer.join, 5)

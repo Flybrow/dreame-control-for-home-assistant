@@ -16,7 +16,7 @@ from homeassistant.setup import async_setup_component
 from custom_components.dreame_control.const import DOMAIN
 
 from .ha_tools import async_capture_events
-from .simulated_robot import simulated, started
+from .simulated_robot import last_redraw, simulated, started
 
 
 async def _say(hass, text, language="fr", user=None):
@@ -49,3 +49,4 @@ async def test_sentence_becomes_an_order(hass, hass_admin_user, text, language, 
         assert await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
         assert await _say(hass, text, language, hass_admin_user) != reply
+        await last_redraw(hass)

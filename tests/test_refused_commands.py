@@ -9,7 +9,6 @@ import copy
 import itertools
 import json
 import logging
-import threading
 from contextlib import asynccontextmanager
 from unittest.mock import patch
 
@@ -31,7 +30,7 @@ from custom_components.dreame_control.dreame.types import (
     Wall,
 )
 
-from .simulated_robot import VALUES, simulated, started
+from .simulated_robot import VALUES, last_redraw, simulated, started
 
 VACUUM = "vacuum.robot"
 # Robot sans base de lavage, avec base de lavage, et l'un des derniers.
@@ -157,10 +156,7 @@ async def robot(hass, model):
             yield device
         finally:
             assert await hass.config_entries.async_unload(entry.entry_id)
-            # Carte redessinée 0,2 s après un changement : ce minuteur finit après le déchargement.
-            for timer in threading.enumerate():
-                if getattr(getattr(timer, "function", None), "__name__", "") == "_refresh_map":
-                    await hass.async_add_executor_job(timer.join, 5)
+            await last_redraw(hass)
 
 
 def changes(hass):

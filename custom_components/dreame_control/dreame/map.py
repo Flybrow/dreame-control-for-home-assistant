@@ -3396,7 +3396,7 @@ class DreameMapVacuumMapEditor:
                                         wall[5],
                                         wall[6],
                                         wall[7],
-                                        wall[8],
+                                        known.type if wall[8] is None else wall[8],
                                         None,
                                         known.x if wall[9] is None else wall[9],
                                         known.y if wall[10] is None else wall[10],

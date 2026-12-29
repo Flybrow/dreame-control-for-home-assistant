@@ -412,7 +412,7 @@ def walls(t: str) -> str:
 
 
 def known_direction(t: str) -> str:
-    """Mur donné sans sa direction (la carte exportée ne l'a pas toujours) : il garde celle qu'il a."""
+    """Mur donné sans son type ou sa direction (la carte exportée ne les a pas toujours) : il garde les siens."""
     where = "dreame/map.py"
     t = replace_once(
         t,
@@ -420,9 +420,11 @@ def known_direction(t: str) -> str:
         "                            for wall, known in zip(walls[id], map_data.walls[segment_id]):\n",
         where,
     )
-    given = "                                        wall[9],\n                                        wall[10],\n"
-    kept = given.replace("wall[9]", "known.x if wall[9] is None else wall[9]")
-    return replace_once(t, given, kept.replace("wall[10]", "known.y if wall[10] is None else wall[10]"), where)
+    line = "                                        {},\n"
+    given = kept = line.format("wall[8]") + line.format("None") + line.format("wall[9]") + line.format("wall[10]")
+    for value, field in (("wall[8]", "type"), ("wall[9]", "x"), ("wall[10]", "y")):
+        kept = kept.replace(value, f"known.{field} if {value} is None else {value}")
+    return replace_once(t, given, kept, where)
 
 
 def restoration(t: str) -> str:

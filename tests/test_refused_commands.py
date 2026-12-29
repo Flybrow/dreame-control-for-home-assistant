@@ -428,15 +428,15 @@ async def test_mop_of_each_room(hass):
 
 async def test_moved_wall_keeps_its_direction(hass):
     """Mur en biais déplacé : sa direction, un nombre à virgule, part telle quelle ; pas donnée, elle reste celle
-    du mur. Un autre nombre de murs ou de portes que celui de la carte était ignoré, et l'action réussissait."""
+    du mur, comme son type. Un autre nombre de murs ou de portes que celui de la carte était ignoré, et l'action réussissait."""
     tilted = [0, 0, 500, 500]
     async with robot(hass, "r2538a") as device:
         device.capability.walls_v3 = False
         for data in (*device._map_manager._saved_map_data.values(), device._map_manager._map_data):
             data.walls = {1: [Wall(*tilted, *tilted, 0, None, 0.7071, -0.7071)]}
-        for end, direction in ((600, [0.7071, -0.7071]), (700, [None, None])):
+        for end, rest in ((600, [0, 0.7071, -0.7071]), (700, [None, None, None])):
             device._protocol.orders.clear()
-            action = {"entity_id": VACUUM, "walls": {1: [[0, 0, end, end, *tilted, 0, *direction]]}, "doors": []}
+            action = {"entity_id": VACUUM, "walls": {1: [[0, 0, end, end, *tilted, *rest]]}, "doors": []}
             await hass.services.async_call(DOMAIN, "vacuum_set_walls", action, blocking=True)
             [order] = device._protocol.orders
             [room] = json.loads(order[2][0]["value"])["wallInfoV2"]["storeys"][0]["r"]

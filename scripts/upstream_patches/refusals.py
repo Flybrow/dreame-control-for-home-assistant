@@ -14,10 +14,10 @@ FAILED = 'raise DeviceException(key="property_not_updated", parameter=prop.name,
 
 def patch_refusals() -> None:
     edit(WORK / "dreame" / "protocol.py", lambda t: local_robot(answers(t)))
-    edit(WORK / "dreame" / "map.py", map_request)
+    edit(WORK / "dreame" / "map.py", lambda t: known_direction(map_request(t)))
 
     def fn(t: str) -> str:
-        for change in (settings, own_orders, map_changes, restoration, shortcuts, actions, self_repair, one_drying_at_a_time):
+        for change in (settings, own_orders, map_changes, walls, restoration, shortcuts, actions, self_repair, one_drying_at_a_time):
             t = change(t)
         return t
 
@@ -385,6 +385,44 @@ def map_changes(t: str) -> str:
         "            return\n",
         DEVICE,
     )
+
+
+def walls(t: str) -> str:
+    """Murs et portes : le pilote ne sait que déplacer ceux de la carte. Un autre nombre était ignoré, et l'action
+    réussissait. Une liste vide ne change rien."""
+    before, start, after = t.partition("    def set_walls(self, walls, doors, map_id=None)")
+    body, end, after = after.partition("\n    def ")
+    body = replace_once(
+        body,
+        "            if map_id != self._map_manager.selected_map.map_id:\n",
+        "            known = map_data_list[map_id]\n"
+        "            for room, given in walls.items():\n"
+        "                expected = len((known.walls or {}).get(int(room), []))\n"
+        "                if given and len(given) != expected:\n"
+        '                    value = f"{room}: {len(given)}/{expected}"\n'
+        '                    raise InvalidActionException(key="invalid_value", parameter="walls", value=value)\n'
+        "            if doors and len(doors) != len(known.doors or []):\n"
+        '                value = f"{len(doors)}/{len(known.doors or [])}"\n'
+        '                raise InvalidActionException(key="invalid_value", parameter="doors", value=value)\n'
+        "\n"
+        "            if map_id != self._map_manager.selected_map.map_id:\n",
+        f"{DEVICE} (set_walls)",
+    )
+    return before + start + body + end + after
+
+
+def known_direction(t: str) -> str:
+    """Mur donné sans sa direction (la carte exportée ne l'a pas toujours) : il garde celle qu'il a."""
+    where = "dreame/map.py"
+    t = replace_once(
+        t,
+        "                            for wall in walls[id]:\n",
+        "                            for wall, known in zip(walls[id], map_data.walls[segment_id]):\n",
+        where,
+    )
+    given = "                                        wall[9],\n                                        wall[10],\n"
+    kept = given.replace("wall[9]", "known.x if wall[9] is None else wall[9]")
+    return replace_once(t, given, kept.replace("wall[10]", "known.y if wall[10] is None else wall[10]"), where)
 
 
 def restoration(t: str) -> str:

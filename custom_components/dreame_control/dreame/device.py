@@ -7245,6 +7245,16 @@ class DreameVacuumDevice:
             if not map_data_list or map_id not in map_data_list:
                 raise NotFoundException(item="map", id=map_id)
 
+            known = map_data_list[map_id]
+            for room, given in walls.items():
+                expected = len((known.walls or {}).get(int(room), []))
+                if given and len(given) != expected:
+                    value = f"{room}: {len(given)}/{expected}"
+                    raise InvalidActionException(key="invalid_value", parameter="walls", value=value)
+            if doors and len(doors) != len(known.doors or []):
+                value = f"{len(doors)}/{len(known.doors or [])}"
+                raise InvalidActionException(key="invalid_value", parameter="doors", value=value)
+
             if map_id != self._map_manager.selected_map.map_id:
                 self.set_selected_map(map_id)
 

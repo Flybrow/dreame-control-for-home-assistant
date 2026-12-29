@@ -431,18 +431,26 @@ async def test_mop_of_each_room(hass):
 
 
 async def test_moved_wall_keeps_its_direction(hass):
-    """Mur en biais déplacé : sa direction, un nombre à virgule, part telle quelle."""
+    """Mur en biais déplacé : sa direction, un nombre à virgule, part telle quelle ; pas donnée, elle reste celle
+    du mur. Un autre nombre de murs ou de portes que celui de la carte était ignoré, et l'action réussissait."""
     tilted = [0, 0, 500, 500]
     async with robot(hass, "r2538a") as device:
         device.capability.walls_v3 = False
         for data in (*device._map_manager._saved_map_data.values(), device._map_manager._map_data):
             data.walls = {1: [Wall(*tilted, *tilted, 0, None, 0.7071, -0.7071)]}
+        for end, direction in ((600, [0.7071, -0.7071]), (700, [None, None])):
+            device._protocol.orders.clear()
+            action = {"entity_id": VACUUM, "walls": {1: [[0, 0, end, end, *tilted, 0, *direction]]}, "doors": []}
+            await hass.services.async_call(DOMAIN, "vacuum_set_walls", action, blocking=True)
+            [order] = device._protocol.orders
+            [room] = json.loads(order[2][0]["value"])["wallInfoV2"]["storeys"][0]["r"]
+            assert room["w"] == [[0, *tilted, 0.7071, -0.7071, 0, 0, end, end]]
         device._protocol.orders.clear()
-        action = {"entity_id": VACUUM, "walls": {1: [[0, 0, 600, 600, *tilted, 0, 0.7071, -0.7071]]}, "doors": []}
-        await hass.services.async_call(DOMAIN, "vacuum_set_walls", action, blocking=True)
-        [order] = device._protocol.orders
-        [room] = json.loads(order[2][0]["value"])["wallInfoV2"]["storeys"][0]["r"]
-        assert room["w"] == [[0, *tilted, 0.7071, -0.7071, 0, 0, 600, 600]]
+        wall = action["walls"][1][0]
+        for wrong in ({"walls": {1: [wall, wall]}}, {"walls": {9: [wall]}}, {"doors": [[0] * 11]}):
+            with pytest.raises(HomeAssistantError):
+                await hass.services.async_call(DOMAIN, "vacuum_set_walls", {**action, "map_id": 2, **wrong}, blocking=True)
+        assert not device._protocol.orders  # Pas même le choix de l'étage
 
 
 async def test_every_action_is_tried(hass):

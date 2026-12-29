@@ -3383,7 +3383,7 @@ class DreameMapVacuumMapEditor:
                     new_walls = []
                     if id in walls:
                         if len(walls[id]) == len(map_data.walls[segment_id]):
-                            for wall in walls[id]:
+                            for wall, known in zip(walls[id], map_data.walls[segment_id]):
                                 if len(wall) != 11:
                                     return
                                 new_walls.append(
@@ -3398,8 +3398,8 @@ class DreameMapVacuumMapEditor:
                                         wall[7],
                                         wall[8],
                                         None,
-                                        wall[9],
-                                        wall[10],
+                                        known.x if wall[9] is None else wall[9],
+                                        known.y if wall[10] is None else wall[10],
                                     )
                                 )
                             new_wall[segment_id] = new_walls
